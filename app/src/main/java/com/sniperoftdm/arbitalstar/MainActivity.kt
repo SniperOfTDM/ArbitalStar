@@ -9,10 +9,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sniperoftdm.arbitalstar.ui.library.LibraryScreen
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalNavGraph
 import com.sniperoftdm.arbitalstar.ui.permission.AudioPermissionGate
 import com.sniperoftdm.arbitalstar.ui.player.PlayerScreen
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
+import com.sniperoftdm.arbitalstar.ui.viewmodel.LibraryViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import com.sniperoftdm.arbitalstar.ui.wheel.WheelScreen
 
@@ -51,6 +54,15 @@ class MainActivity : ComponentActivity() {
                                 playbackViewModel = playbackViewModel,
                                 onSelectRoute = onSelectRoute,
                                 onReturnToPlayer = onReturnToPlayer
+                            )
+                        },
+                        libraryContent = { _ ->
+                            val libraryViewModel: LibraryViewModel = viewModel(
+                                factory = appContainer.viewModelFactory
+                            )
+                            LibraryScreen(
+                                libraryViewModel = libraryViewModel,
+                                playbackViewModel = playbackViewModel
                             )
                         }
                     )

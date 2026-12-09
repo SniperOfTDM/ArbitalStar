@@ -1,0 +1,370 @@
+package com.sniperoftdm.arbitalstar.ui.library
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sniperoftdm.arbitalstar.app.ArtworkLoader
+import com.sniperoftdm.arbitalstar.library.model.Track
+import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.ClayButton
+import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
+import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.viewmodel.ResolvedLibraryDetail
+
+/**
+ * Full-screen glass detail overlay for an Album, Artist, or Playlist.
+ * Consumes system Back first via BackHandler so Library stays underneath.
+ */
+@Composable
+fun LibraryDetailOverlay(
+    detail: ResolvedLibraryDetail,
+    currentTrackId: Long?,
+    isPlaying: Boolean,
+    artworkLoader: ArtworkLoader,
+    onClose: () -> Unit,
+    onPlayTrack: (tracks: List<Track>, index: Int) -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
+    onShuffleAll: (List<Track>) -> Unit,
+    onMoreTrack: (Track) -> Unit,
+    onDeletePlaylist: ((Long) -> Unit)? = null
+) {
+    BackHandler(onBack = onClose)
+
+    val accent = LocalArtworkPalette.current.accent
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(Color(0xF50E1326), Color(0xFC080B16))
+                )
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        // Top bar with clay Back pill + optional Delete action for Playlists
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ClayButton(
+                onClick = onClose,
+                cornerRadius = 999.dp,
+                contentPadding = PaddingValues(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+            ) {
+                AppIcons.ChevronLeft(color = GlassClayTokens.TextPrimary, size = 18.dp)
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "Library",
+                    color = GlassClayTokens.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            if (detail is ResolvedLibraryDetail.PlaylistView && onDeletePlaylist != null) {
+                ClayButton(
+                    onClick = { onDeletePlaylist(detail.playlist.id) },
+                    cornerRadius = 999.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    AppIcons.Trash(color = GlassClayTokens.Danger, size = 16.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Delete",
+                        color = GlassClayTokens.Danger,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item(key = "hero") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    DetailHeroArt(detail = detail, artworkLoader = artworkLoader)
+
+                    Spacer(Modifier.height(16.dp))
+
+                    Text(
+                        text = detail.title,
+                        color = GlassClayTokens.TextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.5).sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Spacer(Modifier.height(4.dp))
+
+                    Text(
+                        text = detail.subtitle,
+                        color = GlassClayTokens.TextSecondary,
+                        fontSize = 13.5.sp,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(Modifier.height(18.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ClayButton(
+                            onClick = { onPlayAll(detail.tracks) },
+                            enabled = detail.tracks.isNotEmpty(),
+                            isAccent = true,
+                            modifier = Modifier.weight(1f),
+                            cornerRadius = 18.dp,
+                            contentPadding = PaddingValues(vertical = 13.dp)
+                        ) {
+                            AppIcons.PlaySolid(color = GlassClayTokens.TextOnAccent, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Play all",
+                                color = GlassClayTokens.TextOnAccent,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        ClayButton(
+                            onClick = { onShuffleAll(detail.tracks) },
+                            enabled = detail.tracks.isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                            cornerRadius = 18.dp,
+                            contentPadding = PaddingValues(vertical = 13.dp)
+                        ) {
+                            AppIcons.Shuffle(color = accent, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Shuffle",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (detail.tracks.isEmpty()) {
+                item(key = "empty") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 42.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "No tracks yet",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Use the ••• menu on any song to add it here.",
+                            color = GlassClayTokens.TextMuted,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    items = detail.tracks,
+                    key = { index, track -> "${track.id}_$index" }
+                ) { index, track ->
+                    LibrarySongRow(
+                        track = track,
+                        isCurrent = track.id == currentTrackId,
+                        isPlaying = isPlaying,
+                        artworkLoader = artworkLoader,
+                        onClick = { onPlayTrack(detail.tracks, index) },
+                        onMoreClick = { onMoreTrack(track) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailHeroArt(
+    detail: ResolvedLibraryDetail,
+    artworkLoader: ArtworkLoader
+) {
+    when (detail) {
+        is ResolvedLibraryDetail.AlbumView -> {
+            TrackArtworkBox(
+                track = detail.tracks.firstOrNull(),
+                artworkLoader = artworkLoader,
+                shape = RoundedCornerShape(28.dp),
+                showMusicFallbackIcon = true,
+                modifier = Modifier.size(192.dp)
+            )
+        }
+
+        is ResolvedLibraryDetail.ArtistView -> {
+            val palette = TrackArtworkPalette.fromTitleHash(detail.artist.name)
+            Box(
+                modifier = Modifier
+                    .size(176.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(palette.accent.copy(alpha = 0.85f), palette.orb1, palette.orb2)
+                        )
+                    )
+                    .border(1.5.dp, Color(0x45FFFFFF), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = artistInitials(detail.artist.name),
+                    color = Color.White,
+                    fontSize = 52.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-2).sp
+                )
+            }
+        }
+
+        is ResolvedLibraryDetail.PlaylistView -> {
+            PlaylistCollageCover(
+                tracks = detail.tracks,
+                artworkLoader = artworkLoader,
+                modifier = Modifier.size(192.dp),
+                cornerRadius = 28.dp
+            )
+        }
+    }
+}
+
+@Composable
+fun PlaylistCollageCover(
+    tracks: List<Track>,
+    artworkLoader: ArtworkLoader,
+    modifier: Modifier = Modifier,
+    cornerRadius: androidx.compose.ui.unit.Dp = 15.dp
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val cells = List(4) { idx -> tracks.getOrNull(idx) }
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(Color(0x66000000))
+            .border(1.dp, Color(0x2EFFFFFF), shape),
+        verticalArrangement = Arrangement.spacedBy(1.5.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+        ) {
+            TrackArtworkBox(
+                track = cells[0],
+                artworkLoader = artworkLoader,
+                shape = RoundedCornerShape(0.dp),
+                borderWidth = 0.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+            )
+            TrackArtworkBox(
+                track = cells[1],
+                artworkLoader = artworkLoader,
+                shape = RoundedCornerShape(0.dp),
+                borderWidth = 0.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+        ) {
+            TrackArtworkBox(
+                track = cells[2],
+                artworkLoader = artworkLoader,
+                shape = RoundedCornerShape(0.dp),
+                borderWidth = 0.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+            )
+            TrackArtworkBox(
+                track = cells[3],
+                artworkLoader = artworkLoader,
+                shape = RoundedCornerShape(0.dp),
+                borderWidth = 0.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+            )
+        }
+    }
+}
+
+fun artistInitials(name: String): String {
+    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return when {
+        parts.isEmpty() -> "?"
+        parts.size == 1 -> parts[0].take(2).uppercase()
+        else -> "${parts[0].first()}${parts[1].first()}".uppercase()
+    }
+}
