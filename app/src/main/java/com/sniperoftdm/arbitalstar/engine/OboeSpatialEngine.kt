@@ -1,0 +1,357 @@
+package com.sniperoftdm.arbitalstar.engine
+
+import android.content.Context
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+
+class OboeSpatialEngine(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val bridge: SpatialBridge = OboeNativeSpatialBridge(),
+    private val requireHeadphonesForSpatial: Boolean = true
+) : SpatialEngine {
+
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private val _isPlaying = MutableStateFlow(false)
+    override val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    private val _isEnabled = MutableStateFlow(false)
+    override val isEnabled: StateFlow<Boolean> = _isEnabled.asStateFlow()
+
+    private val _activeMode = MutableStateFlow(SpatialMode.MANUAL)
+    override val activeMode: StateFlow<SpatialMode> = _activeMode.asStateFlow()
+
+    private val _sourcePosition = MutableStateFlow(SpatialPosition.FRONT)
+    override val sourcePosition: StateFlow<SpatialPosition> = _sourcePosition.asStateFlow()
+
+    private val _outputDeviceType = MutableStateFlow(OutputDeviceType.SPEAKER)
+    override val outputDeviceType: StateFlow<OutputDeviceType> = _outputDeviceType.asStateFlow()
+
+    private val _positionMs = MutableStateFlow(0L)
+    override val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    private val _durationMs = MutableStateFlow(0L)
+    override val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
+
+    private var currentPfd: ParcelFileDescriptor? = null
+    private var algorithmicJob: Job? = null
+    private var playbackPollJob: Job? = null
+    private var onTrackCompleted: (() -> Unit)? = null
+    private var completionNotified = false
+    private var initialized = false
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            updateOutputDevice()
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            updateOutputDevice()
+        }
+    }
+
+    override fun initialize(): Boolean {
+        if (initialized) return true
+        bridge.create()
+        val hrtfLoaded = bridge.initHrtfAssets(context.assets)
+        audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
+        updateOutputDevice()
+        startPlaybackPoller()
+        initialized = true
+        return hrtfLoaded
+    }
+
+    override fun loadTrack(uri: String, startPositionMs: Long, autoPlay: Boolean): Boolean {
+        if (!initialized) initialize()
+
+        closeCurrentPfd()
+        completionNotified = false
+
+        val pfd = openFileDescriptor(uri) ?: return false
+        currentPfd = pfd
+
+        val length = pfd.statSize.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val ok = bridge.load(pfd.fd, 0L, length, startPositionMs.coerceAtLeast(0L), autoPlay)
+        if (ok) {
+            _durationMs.value = bridge.getDurationMs()
+            _positionMs.value = startPositionMs.coerceAtLeast(0L)
+            _isPlaying.value = autoPlay
+        } else {
+            closeCurrentPfd()
+            _isPlaying.value = false
+        }
+        return ok
+    }
+
+    override fun start() {
+        bridge.start()
+        _isPlaying.value = bridge.isPlaying()
+    }
+
+    override fun pause() {
+        bridge.pause()
+        _isPlaying.value = false
+        _positionMs.value = bridge.getPositionMs()
+    }
+
+    override fun stop() {
+        bridge.stop()
+        closeCurrentPfd()
+        _isPlaying.value = false
+        _positionMs.value = 0L
+        completionNotified = false
+    }
+
+    override fun seekTo(positionMs: Long) {
+        val clamped = positionMs.coerceAtLeast(0L)
+        completionNotified = false
+        bridge.seekTo(clamped)
+        _positionMs.value = clamped
+    }
+
+    override fun setVolume(volume: Float) {
+        bridge.setVolume(volume.coerceIn(0f, 1f))
+    }
+
+    override fun setSourcePosition(azimuthDeg: Float, elevationDeg: Float, distance: Float) {
+        stopAlgorithmicPath()
+        val cartesian = SphericalPosition(azimuthDeg, elevationDeg, distance).toCartesian()
+        _sourcePosition.value = cartesian
+        bridge.setSphericalPosition(azimuthDeg, elevationDeg, distance)
+    }
+
+    override fun setSourceCartesian(position: SpatialPosition) {
+        stopAlgorithmicPath()
+        _sourcePosition.value = position
+        bridge.setPosition(position.x, position.y, position.z)
+    }
+
+    override fun setEnabled(enabled: Boolean) {
+        _isEnabled.value = enabled
+        syncNativeSpatialEnabled()
+    }
+
+    override fun startAlgorithmicPath(path: SpatialPath) {
+        stopAlgorithmicPath()
+        _activeMode.value = SpatialMode.ALGORITHMIC
+
+        algorithmicJob = scope.launch {
+            val generator = SpatialPathGenerator(path.config)
+            val keyframes = path.keyframes.toMutableList()
+            var index = 0
+            var direction = 1
+            var prevPosition = _sourcePosition.value
+            var elapsedMs = 0L
+
+            while (isActive) {
+                if (path.loopBehavior == LoopBehavior.CONTINUE_GENERATING) {
+                    while (keyframes.size - index < 5) {
+                        val prev = keyframes.lastOrNull()
+                        val beforePrev = keyframes.getOrNull(keyframes.size - 2)
+                        keyframes.add(generator.generateNextStep(prev, beforePrev))
+                    }
+                    val keepStart = (index - 5).coerceAtLeast(0)
+                    if (keepStart > 0) {
+                        val trimmed = keyframes.subList(keepStart, keyframes.size).toList()
+                        keyframes.clear()
+                        keyframes.addAll(trimmed)
+                        index -= keepStart
+                    }
+                } else {
+                    while (keyframes.size < path.config.stepCount && keyframes.size - index < 5) {
+                        val prev = keyframes.lastOrNull()
+                        val beforePrev = keyframes.getOrNull(keyframes.size - 2)
+                        keyframes.add(generator.generateNextStep(prev, beforePrev))
+                    }
+                }
+
+                if (index >= keyframes.size || index < 0) {
+                    when (path.loopBehavior) {
+                        LoopBehavior.LOOP -> if (keyframes.isNotEmpty()) {
+                            index = 0
+                            direction = 1
+                        }
+                        LoopBehavior.PING_PONG -> if (keyframes.isNotEmpty()) {
+                            direction *= -1
+                            index = (index + direction * 2).coerceIn(0, keyframes.lastIndex)
+                        }
+                        LoopBehavior.HOLD -> {
+                            delay(33L)
+                            continue
+                        }
+                        LoopBehavior.CONTINUE_GENERATING -> Unit
+                    }
+                }
+
+                val target = keyframes.getOrNull(index)
+                if (target == null) {
+                    delay(33L)
+                    continue
+                }
+
+                delay(33L)
+                elapsedMs += 33L
+                val t = (elapsedMs.toFloat() / target.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                val interpolated = interpolate(prevPosition, target.position, t, target.transitionProfile)
+
+                _sourcePosition.value = interpolated
+                if (isSpatialEffectivelyActive()) {
+                    bridge.setPosition(interpolated.x, interpolated.y, interpolated.z)
+                }
+
+                if (t >= 1f) {
+                    prevPosition = target.position
+                    index += direction
+                    elapsedMs = 0L
+                }
+            }
+        }
+    }
+
+    override fun stopAlgorithmicPath() {
+        algorithmicJob?.cancel()
+        algorithmicJob = null
+        _activeMode.value = SpatialMode.MANUAL
+    }
+
+    override fun getPositionMs(): Long = bridge.getPositionMs()
+
+    override fun getDurationMs(): Long = bridge.getDurationMs()
+
+    override fun getVisualizationState(): SpatialVisualizationState {
+        val metrics = bridge.getVisualizationMetrics()
+        val pos = if (metrics.size >= 3) {
+            SpatialPosition(metrics[0], metrics[1], metrics[2])
+        } else {
+            _sourcePosition.value
+        }
+        val rmsL = metrics.getOrElse(3) { 0f }
+        val rmsR = metrics.getOrElse(4) { 0f }
+        return SpatialVisualizationState(
+            cartesian = pos,
+            spherical = pos.toSpherical(),
+            rmsLeft = rmsL,
+            rmsRight = rmsR,
+            isSpatialActive = isSpatialEffectivelyActive()
+        )
+    }
+
+    override fun setOnTrackCompletedListener(listener: (() -> Unit)?) {
+        onTrackCompleted = listener
+    }
+
+    override fun release() {
+        stopAlgorithmicPath()
+        playbackPollJob?.cancel()
+        playbackPollJob = null
+        if (initialized) {
+            audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
+        }
+        stop()
+        bridge.destroy()
+        initialized = false
+    }
+
+    private fun startPlaybackPoller() {
+        playbackPollJob?.cancel()
+        playbackPollJob = scope.launch {
+            while (isActive) {
+                val playing = bridge.isPlaying()
+                if (_isPlaying.value != playing) {
+                    _isPlaying.value = playing
+                }
+                if (playing) {
+                    _positionMs.value = bridge.getPositionMs()
+                    if (!completionNotified && bridge.isTrackFinished()) {
+                        completionNotified = true
+                        _isPlaying.value = false
+                        onTrackCompleted?.invoke()
+                    }
+                }
+                delay(100L)
+            }
+        }
+    }
+
+    private fun updateOutputDevice() {
+        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        var detected = OutputDeviceType.SPEAKER
+        for (device in devices) {
+            when (device.type) {
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_USB_HEADSET -> {
+                    detected = OutputDeviceType.WIRED_HEADPHONES
+                    break
+                }
+                AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_HEARING_AID -> {
+                    detected = OutputDeviceType.BLUETOOTH_A2DP
+                    break
+                }
+            }
+        }
+        _outputDeviceType.value = detected
+        bridge.notifyOutputDeviceType(detected.toNativeInt())
+        syncNativeSpatialEnabled()
+    }
+
+    private fun isSpatialEffectivelyActive(): Boolean {
+        return _isEnabled.value && (!requireHeadphonesForSpatial || _outputDeviceType.value.isHeadphones)
+    }
+
+    private fun syncNativeSpatialEnabled() {
+        bridge.setSpatialEnabled(isSpatialEffectivelyActive())
+    }
+
+    private fun openFileDescriptor(uri: String): ParcelFileDescriptor? {
+        return runCatching {
+            when {
+                uri.startsWith("content://") ->
+                    context.contentResolver.openFileDescriptor(Uri.parse(uri), "r")
+                uri.startsWith("file://") -> {
+                    val path = Uri.parse(uri).path ?: uri.removePrefix("file://")
+                    ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
+                }
+                else -> ParcelFileDescriptor.open(File(uri), ParcelFileDescriptor.MODE_READ_ONLY)
+            }
+        }.getOrNull()
+    }
+
+    private fun closeCurrentPfd() {
+        runCatching { currentPfd?.close() }
+        currentPfd = null
+    }
+
+    private fun interpolate(
+        prev: SpatialPosition,
+        target: SpatialPosition,
+        t: Float,
+        profile: TransitionProfile
+    ): SpatialPosition {
+        val factor = when (profile) {
+            TransitionProfile.SNAP -> 1f
+            TransitionProfile.GLIDE -> t * t * (3f - 2f * t)
+            TransitionProfile.PULL -> t * t * t
+        }
+        return SpatialPosition(
+            x = prev.x + (target.x - prev.x) * factor,
+            y = prev.y + (target.y - prev.y) * factor,
+            z = prev.z + (target.z - prev.z) * factor
+        )
+    }
+}

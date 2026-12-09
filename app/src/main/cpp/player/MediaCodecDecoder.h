@@ -1,0 +1,55 @@
+#pragma once
+
+#include "RingAudioBuffer.h"
+#include <atomic>
+#include <cstdint>
+#include <media/NdkMediaCodec.h>
+#include <media/NdkMediaExtractor.h>
+#include <media/NdkMediaFormat.h>
+#include <thread>
+
+namespace arbiter {
+
+class MediaCodecDecoder {
+public:
+    MediaCodecDecoder(int fd, int64_t offset, int64_t length, RingAudioBuffer* outputBuffer);
+    ~MediaCodecDecoder();
+
+    bool setupExtractorAndCodec(int64_t startPositionMs = 0);
+    void start();
+    void stop();
+    void seekTo(int64_t positionMs);
+
+    int getSampleRate() const { return mSampleRate; }
+    int64_t getDurationMs() const { return mDurationMs; }
+    bool isFinished() const { return mFinished.load(std::memory_order_acquire); }
+
+private:
+    void decodeLoop();
+    void cleanup();
+
+    int mFd;
+    int64_t mOffset;
+    int64_t mLength;
+    RingAudioBuffer* mOutputBuffer;
+
+    std::thread mDecodeThread;
+    std::atomic<bool> mIsDecoding{false};
+    std::atomic<bool> mShouldStop{false};
+    std::atomic<bool> mSeekRequested{false};
+    std::atomic<int64_t> mSeekTargetMs{0};
+    std::atomic<bool> mFinished{false};
+
+    AMediaExtractor* mExtractor{nullptr};
+    AMediaCodec* mCodec{nullptr};
+    AMediaFormat* mFormat{nullptr};
+    int mTrackIndex{-1};
+    int mSampleRate{48000};
+    int mChannelCount{2};
+    int mPcmEncoding{2}; // AudioFormat.ENCODING_PCM_16BIT
+    int64_t mDurationMs{0};
+    bool mSawInputEOS{false};
+    bool mSawOutputEOS{false};
+};
+
+} // namespace arbiter

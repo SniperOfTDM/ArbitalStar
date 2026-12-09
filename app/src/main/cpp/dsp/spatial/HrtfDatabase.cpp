@@ -1,0 +1,162 @@
+#include "HrtfDatabase.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+
+namespace arbiter {
+
+bool HrtfDatabase::parseBuffer(const uint8_t* ptr, size_t len) {
+    if (!ptr || len < 12) return false;
+
+    uint32_t entryCount = 0;
+    uint32_t irLength = 0;
+    uint32_t sampleRate = 0;
+    std::memcpy(&entryCount, ptr, 4); ptr += 4;
+    std::memcpy(&irLength, ptr, 4); ptr += 4;
+    std::memcpy(&sampleRate, ptr, 4); ptr += 4;
+    (void)sampleRate;
+
+    size_t entryBytes = 8 + static_cast<size_t>(irLength) * sizeof(int16_t) * 2;
+    if (12 + static_cast<size_t>(entryCount) * entryBytes > len) {
+        return false;
+    }
+
+    mIrLength = irLength;
+    mEntries.resize(entryCount);
+    for (uint32_t i = 0; i < entryCount; ++i) {
+        std::memcpy(&mEntries[i].elevationDeg, ptr, 4); ptr += 4;
+        std::memcpy(&mEntries[i].azimuthDeg, ptr, 4); ptr += 4;
+
+        mEntries[i].leftIr.resize(mIrLength);
+        std::memcpy(mEntries[i].leftIr.data(), ptr, mIrLength * sizeof(int16_t));
+        ptr += mIrLength * sizeof(int16_t);
+
+        mEntries[i].rightIr.resize(mIrLength);
+        std::memcpy(mEntries[i].rightIr.data(), ptr, mIrLength * sizeof(int16_t));
+        ptr += mIrLength * sizeof(int16_t);
+    }
+    return true;
+}
+
+#ifdef __ANDROID__
+bool HrtfDatabase::loadFromAsset(AAssetManager* mgr, const char* path) {
+    if (!mgr || !path) return false;
+    AAsset* asset = AAssetManager_open(mgr, path, AASSET_MODE_BUFFER);
+    if (!asset) return false;
+
+    const auto* buf = static_cast<const uint8_t*>(AAsset_getBuffer(asset));
+    off_t len = AAsset_getLength(asset);
+    bool ok = len > 0 && parseBuffer(buf, static_cast<size_t>(len));
+
+    AAsset_close(asset);
+    return ok;
+}
+#endif
+
+bool HrtfDatabase::loadFromFile(const char* path) {
+    if (!path) return false;
+    std::ifstream file(path, std::ios::binary | std::ios::ate);
+    if (!file.is_open()) return false;
+
+    std::streamsize len = file.tellg();
+    if (len < 12) return false;
+    file.seekg(0, std::ios::beg);
+
+    std::vector<uint8_t> buf(static_cast<size_t>(len));
+    if (!file.read(reinterpret_cast<char*>(buf.data()), len)) return false;
+
+    return parseBuffer(buf.data(), buf.size());
+}
+
+void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
+                                      const HrirEntry* nearest[4], float weights[4]) const {
+    if (mEntries.empty()) {
+        for (int i = 0; i < 4; ++i) {
+            nearest[i] = nullptr;
+            weights[i] = 0.0f;
+        }
+        return;
+    }
+
+    struct DistEntry {
+        float distSq;
+        const HrirEntry* entry;
+    };
+
+    DistEntry dists[4] = {
+        {1e9f, nullptr}, {1e9f, nullptr}, {1e9f, nullptr}, {1e9f, nullptr}
+    };
+
+    for (const auto& entry : mEntries) {
+        float dAzim = entry.azimuthDeg - azimuthDeg;
+        while (dAzim > 180.0f) dAzim -= 360.0f;
+        while (dAzim < -180.0f) dAzim += 360.0f;
+
+        float dElev = entry.elevationDeg - elevationDeg;
+        float distSq = dAzim * dAzim + dElev * dElev;
+
+        for (int i = 0; i < 4; ++i) {
+            if (distSq < dists[i].distSq) {
+                for (int j = 3; j > i; --j) {
+                    dists[j] = dists[j - 1];
+                }
+                dists[i] = {distSq, &entry};
+                break;
+            }
+        }
+    }
+
+    float sumWeights = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        nearest[i] = dists[i].entry;
+        if (!nearest[i]) {
+            weights[i] = 0.0f;
+            continue;
+        }
+        if (dists[i].distSq < 1e-6f) {
+            for (int j = 0; j < 4; ++j) weights[j] = (j == i) ? 1.0f : 0.0f;
+            return;
+        }
+        weights[i] = 1.0f / dists[i].distSq;
+        sumWeights += weights[i];
+    }
+
+    if (sumWeights > 0.0f) {
+        for (int i = 0; i < 4; ++i) {
+            weights[i] /= sumWeights;
+        }
+    }
+}
+
+void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
+                                       float* outLeftIr, float* outRightIr, int irLength) const {
+    if (mEntries.empty() || irLength <= 0 || irLength > static_cast<int>(mIrLength)) {
+        if (irLength > 0) {
+            std::memset(outLeftIr, 0, static_cast<size_t>(irLength) * sizeof(float));
+            std::memset(outRightIr, 0, static_cast<size_t>(irLength) * sizeof(float));
+        }
+        return;
+    }
+
+    const HrirEntry* nearest[4] = {nullptr, nullptr, nullptr, nullptr};
+    float weights[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    findNearestEntries(azimuthDeg, elevationDeg, nearest, weights);
+
+    constexpr float kScale = 1.0f / 32768.0f;
+
+    for (int i = 0; i < irLength; ++i) {
+        float lSum = 0.0f;
+        float rSum = 0.0f;
+        for (int j = 0; j < 4; ++j) {
+            if (nearest[j]) {
+                lSum += nearest[j]->leftIr[i] * kScale * weights[j];
+                rSum += nearest[j]->rightIr[i] * kScale * weights[j];
+            }
+        }
+        outLeftIr[i] = lSum;
+        outRightIr[i] = rSum;
+    }
+}
+
+} // namespace arbiter

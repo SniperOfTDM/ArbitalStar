@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.22.1)
+
+project("arbiter-spatial-engine")
+
+find_package(oboe REQUIRED CONFIG)
+
+add_library(
+        arbiter-spatial-engine
+        SHARED
+        jni/SpatialEngineBridge.cpp
+        player/OboeAudioPlayer.cpp
+        player/MediaCodecDecoder.cpp
+        player/RingAudioBuffer.cpp
+        dsp/spatial/HrtfDatabase.cpp
+        dsp/spatial/PartitionedConvolver.cpp
+        dsp/spatial/SpatializerNode.cpp
+        third_party/pffft/pffft.c
+)
+
+find_library(mediandk-lib mediandk)
+find_library(log-lib log)
+find_library(android-lib android)
+
+target_link_libraries(
+        arbiter-spatial-engine
+        oboe::oboe
+        ${mediandk-lib}
+        ${log-lib}
+        ${android-lib}
+)
+
+target_include_directories(
+        arbiter-spatial-engine
+        PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/player
+        ${CMAKE_CURRENT_SOURCE_DIR}/dsp
+        ${CMAKE_CURRENT_SOURCE_DIR}/dsp/spatial
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/pffft
+)

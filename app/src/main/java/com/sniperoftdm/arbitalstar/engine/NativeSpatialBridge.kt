@@ -1,0 +1,150 @@
+package com.sniperoftdm.arbitalstar.engine
+
+import android.content.res.AssetManager
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Low-level JNI bindings matching `SpatialEngineBridge.cpp`.
+ */
+class NativeSpatialEngine {
+    companion object {
+        init {
+            System.loadLibrary("arbiter-spatial-engine")
+        }
+    }
+
+    external fun create()
+    external fun destroy()
+    external fun initHrtfAssets(assetManager: AssetManager): Boolean
+
+    external fun loadAndStart(
+        fd: Int,
+        offset: Long,
+        length: Long,
+        startPositionMs: Long,
+        autoPlay: Boolean
+    ): Boolean
+
+    external fun start()
+    external fun pause()
+    external fun stop()
+    external fun seekTo(positionMs: Long)
+    external fun setVolume(volume: Float)
+
+    external fun getPositionMs(): Long
+    external fun getDurationMs(): Long
+    external fun isPlaying(): Boolean
+    external fun isTrackFinished(): Boolean
+
+    external fun setSpatialPosition(x: Float, y: Float, z: Float)
+    external fun setSpatialSphericalPosition(azimuthDeg: Float, elevationDeg: Float, distance: Float)
+    external fun getSpatialPosition(): FloatArray
+    external fun setSpatialEnabled(enabled: Boolean)
+    external fun notifyOutputDeviceType(type: Int)
+    external fun getVisualizationMetrics(): FloatArray
+}
+
+/**
+ * Abstraction over [NativeSpatialEngine] so callers and tests can swap in a fake bridge.
+ */
+interface SpatialBridge {
+    fun create()
+    fun destroy()
+    fun initHrtfAssets(assetManager: AssetManager): Boolean
+    fun load(fd: Int, offset: Long, length: Long, startPositionMs: Long, autoPlay: Boolean): Boolean
+    fun start()
+    fun pause()
+    fun stop()
+    fun seekTo(positionMs: Long)
+    fun setVolume(volume: Float)
+    fun getPositionMs(): Long
+    fun getDurationMs(): Long
+    fun isPlaying(): Boolean
+    fun isTrackFinished(): Boolean
+    fun setPosition(x: Float, y: Float, z: Float)
+    fun setSphericalPosition(azimuthDeg: Float, elevationDeg: Float, distance: Float)
+    fun getPosition(): FloatArray
+    fun setSpatialEnabled(enabled: Boolean)
+    fun notifyOutputDeviceType(type: Int)
+    fun getVisualizationMetrics(): FloatArray
+}
+
+class OboeNativeSpatialBridge(
+    private val native: NativeSpatialEngine = NativeSpatialEngine()
+) : SpatialBridge {
+    override fun create() = native.create()
+    override fun destroy() = native.destroy()
+    override fun initHrtfAssets(assetManager: AssetManager): Boolean = native.initHrtfAssets(assetManager)
+    override fun load(fd: Int, offset: Long, length: Long, startPositionMs: Long, autoPlay: Boolean): Boolean =
+        native.loadAndStart(fd, offset, length, startPositionMs, autoPlay)
+
+    override fun start() = native.start()
+    override fun pause() = native.pause()
+    override fun stop() = native.stop()
+    override fun seekTo(positionMs: Long) = native.seekTo(positionMs)
+    override fun setVolume(volume: Float) = native.setVolume(volume)
+    override fun getPositionMs(): Long = native.getPositionMs()
+    override fun getDurationMs(): Long = native.getDurationMs()
+    override fun isPlaying(): Boolean = native.isPlaying()
+    override fun isTrackFinished(): Boolean = native.isTrackFinished()
+    override fun setPosition(x: Float, y: Float, z: Float) = native.setSpatialPosition(x, y, z)
+    override fun setSphericalPosition(azimuthDeg: Float, elevationDeg: Float, distance: Float) =
+        native.setSpatialSphericalPosition(azimuthDeg, elevationDeg, distance)
+
+    override fun getPosition(): FloatArray = native.getSpatialPosition()
+    override fun setSpatialEnabled(enabled: Boolean) = native.setSpatialEnabled(enabled)
+    override fun notifyOutputDeviceType(type: Int) = native.notifyOutputDeviceType(type)
+    override fun getVisualizationMetrics(): FloatArray = native.getVisualizationMetrics()
+}
+
+class FakeSpatialBridge : SpatialBridge {
+    private val position = AtomicReference(floatArrayOf(0f, 0f, -1f))
+    private val enabled = AtomicBoolean(false)
+    private val playing = AtomicBoolean(false)
+    private val deviceType = AtomicInteger(OutputDeviceType.SPEAKER.toNativeInt())
+    private val positionMs = AtomicLong(0L)
+    private val durationMs = AtomicLong(180_000L)
+
+    override fun create() = Unit
+    override fun destroy() { playing.set(false) }
+    override fun initHrtfAssets(assetManager: AssetManager): Boolean = true
+    override fun load(fd: Int, offset: Long, length: Long, startPositionMs: Long, autoPlay: Boolean): Boolean {
+        positionMs.set(startPositionMs)
+        playing.set(autoPlay)
+        return true
+    }
+
+    override fun start() { playing.set(true) }
+    override fun pause() { playing.set(false) }
+    override fun stop() {
+        playing.set(false)
+        positionMs.set(0L)
+    }
+
+    override fun seekTo(positionMs: Long) { this.positionMs.set(positionMs) }
+    override fun setVolume(volume: Float) = Unit
+    override fun getPositionMs(): Long = positionMs.get()
+    override fun getDurationMs(): Long = durationMs.get()
+    override fun isPlaying(): Boolean = playing.get()
+    override fun isTrackFinished(): Boolean = false
+
+    override fun setPosition(x: Float, y: Float, z: Float) {
+        position.set(floatArrayOf(x, y, z))
+    }
+
+    override fun setSphericalPosition(azimuthDeg: Float, elevationDeg: Float, distance: Float) {
+        val c = SphericalPosition(azimuthDeg, elevationDeg, distance).toCartesian()
+        setPosition(c.x, c.y, c.z)
+    }
+
+    override fun getPosition(): FloatArray = position.get().clone()
+    override fun setSpatialEnabled(enabled: Boolean) { this.enabled.set(enabled) }
+    override fun notifyOutputDeviceType(type: Int) { deviceType.set(type) }
+    override fun getVisualizationMetrics(): FloatArray {
+        val p = position.get()
+        return floatArrayOf(p[0], p[1], p[2], 0f, 0f)
+    }
+}

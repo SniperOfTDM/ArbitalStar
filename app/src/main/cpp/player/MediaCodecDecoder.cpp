@@ -1,0 +1,259 @@
+#include "MediaCodecDecoder.h"
+#include <android/log.h>
+#include <chrono>
+#include <cstring>
+#include <vector>
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MediaCodecDecoder", __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "MediaCodecDecoder", __VA_ARGS__)
+
+namespace arbiter {
+
+MediaCodecDecoder::MediaCodecDecoder(int fd, int64_t offset, int64_t length, RingAudioBuffer* outputBuffer)
+    : mFd(fd), mOffset(offset), mLength(length), mOutputBuffer(outputBuffer) {}
+
+MediaCodecDecoder::~MediaCodecDecoder() {
+    stop();
+}
+
+bool MediaCodecDecoder::setupExtractorAndCodec(int64_t startPositionMs) {
+    mExtractor = AMediaExtractor_new();
+    if (AMediaExtractor_setDataSourceFd(mExtractor, mFd, mOffset, mLength) != AMEDIA_OK) {
+        LOGE("Failed to set data source FD=%d", mFd);
+        cleanup();
+        return false;
+    }
+
+    size_t numTracks = AMediaExtractor_getTrackCount(mExtractor);
+    for (size_t i = 0; i < numTracks; ++i) {
+        AMediaFormat* format = AMediaExtractor_getTrackFormat(mExtractor, i);
+        const char* mime = nullptr;
+        if (AMediaFormat_getString(format, AMEDIAFORMAT_KEY_MIME, &mime) && mime != nullptr) {
+            if (std::strncmp(mime, "audio/", 6) == 0) {
+                mTrackIndex = static_cast<int>(i);
+                mFormat = format;
+                break;
+            }
+        }
+        AMediaFormat_delete(format);
+    }
+
+    if (mTrackIndex < 0 || !mFormat) {
+        LOGE("No audio track found");
+        cleanup();
+        return false;
+    }
+
+    AMediaExtractor_selectTrack(mExtractor, static_cast<size_t>(mTrackIndex));
+    AMediaFormat_getInt32(mFormat, AMEDIAFORMAT_KEY_SAMPLE_RATE, &mSampleRate);
+    AMediaFormat_getInt32(mFormat, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &mChannelCount);
+    AMediaFormat_getInt32(mFormat, "pcm-encoding", &mPcmEncoding);
+
+    int64_t durationUs = 0;
+    if (AMediaFormat_getInt64(mFormat, AMEDIAFORMAT_KEY_DURATION, &durationUs) && durationUs > 0) {
+        mDurationMs = durationUs / 1000;
+    }
+
+    if (startPositionMs > 0) {
+        AMediaExtractor_seekTo(mExtractor, startPositionMs * 1000, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
+    }
+
+    const char* mime = nullptr;
+    AMediaFormat_getString(mFormat, AMEDIAFORMAT_KEY_MIME, &mime);
+    mCodec = AMediaCodec_createDecoderByType(mime);
+    if (!mCodec) {
+        LOGE("Failed to create codec for MIME: %s", mime ? mime : "null");
+        cleanup();
+        return false;
+    }
+
+    if (AMediaCodec_configure(mCodec, mFormat, nullptr, nullptr, 0) != AMEDIA_OK) {
+        LOGE("Failed to configure codec");
+        cleanup();
+        return false;
+    }
+
+    if (AMediaCodec_start(mCodec) != AMEDIA_OK) {
+        LOGE("Failed to start codec");
+        cleanup();
+        return false;
+    }
+
+    mSawInputEOS = false;
+    mSawOutputEOS = false;
+    mFinished.store(false, std::memory_order_release);
+    LOGI("Decoder ready: %d Hz, %d ch, %lld ms", mSampleRate, mChannelCount, static_cast<long long>(mDurationMs));
+    return true;
+}
+
+void MediaCodecDecoder::start() {
+    if (!mIsDecoding.exchange(true)) {
+        mShouldStop.store(false, std::memory_order_release);
+        mDecodeThread = std::thread(&MediaCodecDecoder::decodeLoop, this);
+    }
+}
+
+void MediaCodecDecoder::stop() {
+    if (mIsDecoding.exchange(false)) {
+        mShouldStop.store(true, std::memory_order_release);
+        if (mDecodeThread.joinable()) {
+            mDecodeThread.join();
+        }
+    }
+    cleanup();
+}
+
+void MediaCodecDecoder::seekTo(int64_t positionMs) {
+    mSeekTargetMs.store(positionMs, std::memory_order_relaxed);
+    mSeekRequested.store(true, std::memory_order_release);
+}
+
+void MediaCodecDecoder::cleanup() {
+    if (mCodec) {
+        AMediaCodec_stop(mCodec);
+        AMediaCodec_delete(mCodec);
+        mCodec = nullptr;
+    }
+    if (mExtractor) {
+        AMediaExtractor_delete(mExtractor);
+        mExtractor = nullptr;
+    }
+    if (mFormat) {
+        AMediaFormat_delete(mFormat);
+        mFormat = nullptr;
+    }
+}
+
+void MediaCodecDecoder::decodeLoop() {
+    if (!mCodec || !mExtractor) {
+        return;
+    }
+
+    std::vector<float> stereoBuf;
+
+    while (!mShouldStop.load(std::memory_order_acquire) && !mSawOutputEOS) {
+        if (mSeekRequested.exchange(false, std::memory_order_acq_rel)) {
+            int64_t targetMs = mSeekTargetMs.load(std::memory_order_relaxed);
+            AMediaExtractor_seekTo(mExtractor, targetMs * 1000, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
+            AMediaCodec_flush(mCodec);
+            mOutputBuffer->clear();
+            mSawInputEOS = false;
+            mSawOutputEOS = false;
+            mFinished.store(false, std::memory_order_release);
+        }
+
+        if (!mSawInputEOS) {
+            ssize_t bufIdx = AMediaCodec_dequeueInputBuffer(mCodec, 2000);
+            if (bufIdx >= 0) {
+                size_t bufSize = 0;
+                uint8_t* buf = AMediaCodec_getInputBuffer(mCodec, static_cast<size_t>(bufIdx), &bufSize);
+                ssize_t sampleSize = AMediaExtractor_readSampleData(mExtractor, buf, bufSize);
+                if (sampleSize < 0) {
+                    sampleSize = 0;
+                    mSawInputEOS = true;
+                }
+                int64_t ptsUs = AMediaExtractor_getSampleTime(mExtractor);
+                AMediaCodec_queueInputBuffer(
+                    mCodec,
+                    static_cast<size_t>(bufIdx),
+                    0,
+                    static_cast<size_t>(sampleSize),
+                    static_cast<uint64_t>(ptsUs < 0 ? 0 : ptsUs),
+                    mSawInputEOS ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0
+                );
+                AMediaExtractor_advance(mExtractor);
+            }
+        }
+
+        if (!mSawOutputEOS) {
+            AMediaCodecBufferInfo info;
+            ssize_t status = AMediaCodec_dequeueOutputBuffer(mCodec, &info, 2000);
+            if (status >= 0) {
+                if (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) {
+                    mSawOutputEOS = true;
+                }
+                if (info.size > 0) {
+                    size_t bufSize = 0;
+                    uint8_t* buf = AMediaCodec_getOutputBuffer(mCodec, static_cast<size_t>(status), &bufSize);
+                    const uint8_t* raw = buf + info.offset;
+                    int channels = mChannelCount > 0 ? mChannelCount : 2;
+                    int numFrames = 0;
+
+                    auto readSample = [&](const uint8_t* ptr, int sampleIndex) -> float {
+                        switch (mPcmEncoding) {
+                            case 4: { // ENCODING_PCM_FLOAT
+                                float v = 0.0f;
+                                std::memcpy(&v, ptr + sampleIndex * 4, 4);
+                                return v;
+                            }
+                            case 21: { // ENCODING_PCM_24BIT_PACKED (little-endian signed 24-bit)
+                                const uint8_t* p = ptr + sampleIndex * 3;
+                                int32_t s = (static_cast<int32_t>(p[0]) << 8) |
+                                            (static_cast<int32_t>(p[1]) << 16) |
+                                            (static_cast<int32_t>(p[2]) << 24);
+                                return static_cast<float>(s >> 8) / 8388608.0f;
+                            }
+                            case 22: { // ENCODING_PCM_32BIT
+                                int32_t s = 0;
+                                std::memcpy(&s, ptr + sampleIndex * 4, 4);
+                                return static_cast<float>(s) / 2147483648.0f;
+                            }
+                            default: { // ENCODING_PCM_16BIT
+                                int16_t s = 0;
+                                std::memcpy(&s, ptr + sampleIndex * 2, 2);
+                                return static_cast<float>(s) / 32768.0f;
+                            }
+                        }
+                    };
+
+                    int bytesPerSample = (mPcmEncoding == 4 || mPcmEncoding == 22) ? 4
+                                       : (mPcmEncoding == 21 ? 3 : 2);
+                    int numSamples = info.size / bytesPerSample;
+                    numFrames = numSamples / channels;
+
+                    stereoBuf.resize(static_cast<size_t>(numFrames) * 2);
+                    if (channels == 1) {
+                        for (int i = 0; i < numFrames; ++i) {
+                            float s = readSample(raw, i);
+                            stereoBuf[i * 2] = s;
+                            stereoBuf[i * 2 + 1] = s;
+                        }
+                    } else {
+                        for (int i = 0; i < numFrames; ++i) {
+                            stereoBuf[i * 2] = readSample(raw, i * channels);
+                            stereoBuf[i * 2 + 1] = readSample(raw, i * channels + 1);
+                        }
+                    }
+
+                    size_t written = 0;
+                    while (written < static_cast<size_t>(numFrames) &&
+                           !mShouldStop.load(std::memory_order_acquire) &&
+                           !mSeekRequested.load(std::memory_order_acquire)) {
+                        size_t chunk = mOutputBuffer->write(
+                            stereoBuf.data() + (written * 2),
+                            static_cast<size_t>(numFrames) - written,
+                            2
+                        );
+                        written += chunk;
+                        if (written < static_cast<size_t>(numFrames)) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                        }
+                    }
+                }
+                AMediaCodec_releaseOutputBuffer(mCodec, static_cast<size_t>(status), false);
+            } else if (status == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+                AMediaFormat* format = AMediaCodec_getOutputFormat(mCodec);
+                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_SAMPLE_RATE, &mSampleRate);
+                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &mChannelCount);
+                AMediaFormat_getInt32(format, "pcm-encoding", &mPcmEncoding);
+                AMediaFormat_delete(format);
+            }
+        }
+    }
+
+    if (mSawOutputEOS) {
+        mFinished.store(true, std::memory_order_release);
+    }
+}
+
+} // namespace arbiter

@@ -1,0 +1,49 @@
+package com.sniperoftdm.arbitalstar.engine
+
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Snapshot read by UI visualizers (radar / 3D orb / VU meter) without touching audio threads.
+ */
+data class SpatialVisualizationState(
+    val cartesian: SpatialPosition,
+    val spherical: SphericalPosition,
+    val rmsLeft: Float,
+    val rmsRight: Float,
+    val isSpatialActive: Boolean
+)
+
+/**
+ * Clean UI-free public API for the HRTF spatial audio playback engine.
+ */
+interface SpatialEngine {
+    val isPlaying: StateFlow<Boolean>
+    val isEnabled: StateFlow<Boolean>
+    val activeMode: StateFlow<SpatialMode>
+    val sourcePosition: StateFlow<SpatialPosition>
+    val outputDeviceType: StateFlow<OutputDeviceType>
+    val positionMs: StateFlow<Long>
+    val durationMs: StateFlow<Long>
+
+    fun initialize(): Boolean
+    fun loadTrack(uri: String, startPositionMs: Long = 0L, autoPlay: Boolean = true): Boolean
+    fun start()
+    fun pause()
+    fun stop()
+    fun seekTo(positionMs: Long)
+    fun setVolume(volume: Float)
+
+    fun setSourcePosition(azimuthDeg: Float, elevationDeg: Float, distance: Float)
+    fun setSourceCartesian(position: SpatialPosition)
+    fun setEnabled(enabled: Boolean)
+
+    fun startAlgorithmicPath(path: SpatialPath)
+    fun stopAlgorithmicPath()
+
+    fun getPositionMs(): Long
+    fun getDurationMs(): Long
+    fun getVisualizationState(): SpatialVisualizationState
+
+    fun setOnTrackCompletedListener(listener: (() -> Unit)?)
+    fun release()
+}
