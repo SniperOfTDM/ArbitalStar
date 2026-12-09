@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalNavGraph
 import com.sniperoftdm.arbitalstar.ui.permission.AudioPermissionGate
+import com.sniperoftdm.arbitalstar.ui.player.PlayerScreen
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 
@@ -36,7 +37,15 @@ class MainActivity : ComponentActivity() {
                 AudioPermissionGate(
                     onPermissionGranted = { playbackViewModel.onPermissionGranted() }
                 ) {
-                    ArbitalNavGraph()
+                    ArbitalNavGraph(
+                        playerContent = { onOpenWheel, onOpenLibrary ->
+                            PlayerScreen(
+                                playbackViewModel = playbackViewModel,
+                                onOpenWheel = onOpenWheel,
+                                onOpenLibrary = onOpenLibrary
+                            )
+                        }
+                    )
                 }
             }
         }
