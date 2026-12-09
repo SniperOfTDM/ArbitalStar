@@ -46,6 +46,14 @@ class OboeSpatialEngine(
     private val _durationMs = MutableStateFlow(0L)
     override val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
 
+    private val _eqEnabled = MutableStateFlow(false)
+    override val eqEnabled: StateFlow<Boolean> = _eqEnabled.asStateFlow()
+
+    override val eqBandFrequenciesHz: List<Float> = listOf(60f, 230f, 910f, 3600f, 14000f)
+
+    private val _eqBandGainsDb = MutableStateFlow(List(eqBandFrequenciesHz.size) { 0f })
+    override val eqBandGainsDb: StateFlow<List<Float>> = _eqBandGainsDb.asStateFlow()
+
     private var currentPfd: ParcelFileDescriptor? = null
     private var algorithmicJob: Job? = null
     private var playbackPollJob: Job? = null
@@ -124,6 +132,24 @@ class OboeSpatialEngine(
 
     override fun setVolume(volume: Float) {
         bridge.setVolume(volume.coerceIn(0f, 1f))
+    }
+
+    override fun setEqEnabled(enabled: Boolean) {
+        _eqEnabled.value = enabled
+        bridge.setEqEnabled(enabled)
+    }
+
+    override fun setEqBandGain(bandIndex: Int, gainDb: Float) {
+        if (bandIndex !in eqBandFrequenciesHz.indices) return
+        val clamped = gainDb.coerceIn(-12f, 12f)
+        val updated = _eqBandGainsDb.value.toMutableList()
+        updated[bandIndex] = clamped
+        _eqBandGainsDb.value = updated
+        bridge.setEqBandLevel(bandIndex, clamped)
+    }
+
+    override fun resetEq() {
+        eqBandFrequenciesHz.indices.forEach { setEqBandGain(it, 0f) }
     }
 
     override fun setSourcePosition(azimuthDeg: Float, elevationDeg: Float, distance: Float) {

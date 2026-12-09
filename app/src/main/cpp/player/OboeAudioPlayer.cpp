@@ -15,6 +15,10 @@ OboeAudioPlayer::OboeAudioPlayer() {
     auto gainNode = std::make_unique<GainNode>();
     mGainNode = gainNode.get();
 
+    auto eqNode = std::make_unique<EqualizerNode>();
+    eqNode->setEnabled(false);
+    mEqualizerNode = eqNode.get();
+
     auto spatializerNode = std::make_unique<SpatializerNode>();
     mSpatializerNode = spatializerNode.get();
 
@@ -22,6 +26,7 @@ OboeAudioPlayer::OboeAudioPlayer() {
     mLimiterNode = limiterNode.get();
 
     mDspChain.addNode(std::move(gainNode));
+    mDspChain.addNode(std::move(eqNode));
     mDspChain.addNode(std::move(spatializerNode));
     mDspChain.addNode(std::move(limiterNode));
 }
@@ -150,6 +155,18 @@ void OboeAudioPlayer::seekTo(int64_t positionMs) {
 void OboeAudioPlayer::setVolume(float volume) {
     if (mGainNode) {
         mGainNode->setVolume(volume);
+    }
+}
+
+void OboeAudioPlayer::setEqEnabled(bool enabled) {
+    if (mEqualizerNode) {
+        mEqualizerNode->setEnabled(enabled);
+    }
+}
+
+void OboeAudioPlayer::setEqBandLevel(int bandIndex, float levelDb) {
+    if (mEqualizerNode) {
+        mEqualizerNode->setBandGain(bandIndex, levelDb);
     }
 }
 

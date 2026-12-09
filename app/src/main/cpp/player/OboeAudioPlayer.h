@@ -3,6 +3,7 @@
 #include "../dsp/DspChain.h"
 #include "../dsp/dynamics/GainNode.h"
 #include "../dsp/dynamics/Limiter.h"
+#include "../dsp/eq/EqualizerNode.h"
 #include "../dsp/spatial/SpatializerNode.h"
 #include "MediaCodecDecoder.h"
 #include "RingAudioBuffer.h"
@@ -24,6 +25,8 @@ public:
     void stop();
     void seekTo(int64_t positionMs);
     void setVolume(float volume);
+    void setEqEnabled(bool enabled);
+    void setEqBandLevel(int bandIndex, float levelDb);
 
     int64_t getCurrentPositionMs() const;
     int64_t getDurationMs() const;
@@ -62,6 +65,7 @@ private:
 
     DspChain mDspChain;
     GainNode* mGainNode = nullptr;
+    EqualizerNode* mEqualizerNode = nullptr;
     SpatializerNode* mSpatializerNode = nullptr;
     Limiter* mLimiterNode = nullptr;
 };

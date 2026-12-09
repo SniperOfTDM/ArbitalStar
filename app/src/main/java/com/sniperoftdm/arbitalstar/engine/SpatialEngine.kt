@@ -24,6 +24,9 @@ interface SpatialEngine {
     val outputDeviceType: StateFlow<OutputDeviceType>
     val positionMs: StateFlow<Long>
     val durationMs: StateFlow<Long>
+    val eqEnabled: StateFlow<Boolean>
+    val eqBandGainsDb: StateFlow<List<Float>>
+    val eqBandFrequenciesHz: List<Float>
 
     fun initialize(): Boolean
     fun loadTrack(uri: String, startPositionMs: Long = 0L, autoPlay: Boolean = true): Boolean
@@ -32,6 +35,10 @@ interface SpatialEngine {
     fun stop()
     fun seekTo(positionMs: Long)
     fun setVolume(volume: Float)
+
+    fun setEqEnabled(enabled: Boolean)
+    fun setEqBandGain(bandIndex: Int, gainDb: Float)
+    fun resetEq()
 
     fun setSourcePosition(azimuthDeg: Float, elevationDeg: Float, distance: Float)
     fun setSourceCartesian(position: SpatialPosition)

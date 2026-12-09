@@ -33,6 +33,8 @@ class NativeSpatialEngine {
     external fun stop()
     external fun seekTo(positionMs: Long)
     external fun setVolume(volume: Float)
+    external fun setEqEnabled(enabled: Boolean)
+    external fun setEqBandLevel(bandIndex: Int, levelDb: Float)
 
     external fun getPositionMs(): Long
     external fun getDurationMs(): Long
@@ -60,6 +62,8 @@ interface SpatialBridge {
     fun stop()
     fun seekTo(positionMs: Long)
     fun setVolume(volume: Float)
+    fun setEqEnabled(enabled: Boolean)
+    fun setEqBandLevel(bandIndex: Int, levelDb: Float)
     fun getPositionMs(): Long
     fun getDurationMs(): Long
     fun isPlaying(): Boolean
@@ -86,6 +90,8 @@ class OboeNativeSpatialBridge(
     override fun stop() = native.stop()
     override fun seekTo(positionMs: Long) = native.seekTo(positionMs)
     override fun setVolume(volume: Float) = native.setVolume(volume)
+    override fun setEqEnabled(enabled: Boolean) = native.setEqEnabled(enabled)
+    override fun setEqBandLevel(bandIndex: Int, levelDb: Float) = native.setEqBandLevel(bandIndex, levelDb)
     override fun getPositionMs(): Long = native.getPositionMs()
     override fun getDurationMs(): Long = native.getDurationMs()
     override fun isPlaying(): Boolean = native.isPlaying()
@@ -126,6 +132,8 @@ class FakeSpatialBridge : SpatialBridge {
 
     override fun seekTo(positionMs: Long) { this.positionMs.set(positionMs) }
     override fun setVolume(volume: Float) = Unit
+    override fun setEqEnabled(enabled: Boolean) = Unit
+    override fun setEqBandLevel(bandIndex: Int, levelDb: Float) = Unit
     override fun getPositionMs(): Long = positionMs.get()
     override fun getDurationMs(): Long = durationMs.get()
     override fun isPlaying(): Boolean = playing.get()

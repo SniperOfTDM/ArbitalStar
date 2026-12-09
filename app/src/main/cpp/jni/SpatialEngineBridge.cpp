@@ -62,6 +62,16 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setVolume(JNIEnv*, j
     if (gAudioPlayer) gAudioPlayer->setVolume(volume);
 }
 
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setEqEnabled(JNIEnv*, jobject, jboolean enabled) {
+    if (gAudioPlayer) gAudioPlayer->setEqEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setEqBandLevel(JNIEnv*, jobject, jint bandIndex, jfloat levelDb) {
+    if (gAudioPlayer) gAudioPlayer->setEqBandLevel(bandIndex, levelDb);
+}
+
 JNIEXPORT jlong JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getPositionMs(JNIEnv*, jobject) {
     return gAudioPlayer ? static_cast<jlong>(gAudioPlayer->getCurrentPositionMs()) : 0L;

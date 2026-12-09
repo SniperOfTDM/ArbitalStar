@@ -11,6 +11,8 @@ add_library(
         player/OboeAudioPlayer.cpp
         player/MediaCodecDecoder.cpp
         player/RingAudioBuffer.cpp
+        dsp/eq/BiquadFilter.cpp
+        dsp/eq/EqualizerNode.cpp
         dsp/spatial/HrtfDatabase.cpp
         dsp/spatial/PartitionedConvolver.cpp
         dsp/spatial/SpatializerNode.cpp
