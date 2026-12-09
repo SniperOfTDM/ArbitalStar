@@ -15,10 +15,12 @@ import com.sniperoftdm.arbitalstar.ui.library.LibraryScreen
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalNavGraph
 import com.sniperoftdm.arbitalstar.ui.permission.AudioPermissionGate
 import com.sniperoftdm.arbitalstar.ui.player.PlayerScreen
+import com.sniperoftdm.arbitalstar.ui.spatial.SpatialScreen
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
 import com.sniperoftdm.arbitalstar.ui.viewmodel.EqViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.LibraryViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
+import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
 import com.sniperoftdm.arbitalstar.ui.wheel.WheelScreen
 
 class MainActivity : ComponentActivity() {
@@ -72,6 +74,12 @@ class MainActivity : ComponentActivity() {
                                 factory = appContainer.viewModelFactory
                             )
                             EqualizerScreen(eqViewModel = eqViewModel)
+                        },
+                        spatialContent = { _ ->
+                            val spatialViewModel: SpatialViewModel = viewModel(
+                                factory = appContainer.viewModelFactory
+                            )
+                            SpatialScreen(spatialViewModel = spatialViewModel)
                         }
                     )
                 }
