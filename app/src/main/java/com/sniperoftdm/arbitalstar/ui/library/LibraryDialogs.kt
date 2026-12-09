@@ -19,8 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.maxLengthReject
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -211,8 +214,9 @@ fun NewPlaylistDialog(
     onCreate: (String) -> Unit
 ) {
     val accent = LocalArtworkPalette.current.accent
-    var name by remember { mutableStateOf("") }
+    val nameState = rememberTextFieldState()
     val focusRequester = remember { FocusRequester() }
+    val currentText = nameState.text.toString()
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -249,13 +253,13 @@ fun NewPlaylistDialog(
                     .background(Color(0x0FFFFFFF))
                     .border(
                         width = 1.dp,
-                        color = if (name.isNotBlank()) accent.copy(alpha = 0.65f) else GlassClayTokens.GlassBorderStrong,
+                        color = if (currentText.isNotBlank()) accent.copy(alpha = 0.65f) else GlassClayTokens.GlassBorderStrong,
                         shape = inputShape
                     )
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (name.isEmpty()) {
+                if (currentText.isEmpty()) {
                     Text(
                         text = "Midnight Drive...",
                         color = GlassClayTokens.TextMuted,
@@ -263,9 +267,9 @@ fun NewPlaylistDialog(
                     )
                 }
                 BasicTextField(
-                    value = name,
-                    onValueChange = { if (it.length <= 40) name = it },
-                    singleLine = true,
+                    state = nameState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    inputTransformation = InputTransformation.maxLengthReject(40),
                     cursorBrush = SolidColor(accent),
                     textStyle = TextStyle(
                         color = GlassClayTokens.TextPrimary,
@@ -273,14 +277,13 @@ fun NewPlaylistDialog(
                         fontWeight = FontWeight.Medium
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (name.isNotBlank()) {
-                                onCreate(name.trim())
-                                onDismiss()
-                            }
+                    onKeyboardAction = {
+                        val trimmed = nameState.text.toString().trim()
+                        if (trimmed.isNotEmpty()) {
+                            onCreate(trimmed)
+                            onDismiss()
                         }
-                    ),
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
@@ -308,12 +311,13 @@ fun NewPlaylistDialog(
                 }
                 ClayButton(
                     onClick = {
-                        if (name.isNotBlank()) {
-                            onCreate(name.trim())
+                        val trimmed = nameState.text.toString().trim()
+                        if (trimmed.isNotEmpty()) {
+                            onCreate(trimmed)
                             onDismiss()
                         }
                     },
-                    enabled = name.isNotBlank(),
+                    enabled = currentText.isNotBlank(),
                     isAccent = true,
                     modifier = Modifier.weight(1f),
                     cornerRadius = 15.dp,

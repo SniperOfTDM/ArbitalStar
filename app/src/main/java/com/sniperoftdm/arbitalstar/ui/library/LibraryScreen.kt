@@ -47,6 +47,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +58,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -125,10 +131,10 @@ fun LibraryScreen(
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { LIBRARY_TABS.size })
     val accent = LocalArtworkPalette.current.accent
 
-    var searchExpanded by remember { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var contextMenuTrack by remember { mutableStateOf<Track?>(null) }
-    var showNewPlaylistDialog by remember { mutableStateOf(false) }
-    var pendingPlaylistTrackId by remember { mutableStateOf<Long?>(null) }
+    var showNewPlaylistDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingPlaylistTrackId by rememberSaveable { mutableStateOf<Long?>(null) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
     fun showToast(msg: String) {
@@ -347,6 +353,22 @@ private fun LibraryTopHeader(
     onCloseSearch: () -> Unit
 ) {
     val focusRequester = remember { FocusRequester() }
+    val searchFieldState = rememberTextFieldState(initialText = searchQuery)
+
+    LaunchedEffect(searchFieldState) {
+        snapshotFlow { searchFieldState.text.toString() }.collect { text ->
+            if (text != searchQuery) {
+                onQueryChange(text)
+            }
+        }
+    }
+
+    LaunchedEffect(searchQuery) {
+        if (searchFieldState.text.toString() != searchQuery) {
+            searchFieldState.setTextAndPlaceCursorAtEnd(searchQuery)
+        }
+    }
+
     val titleAlpha by animateFloatAsState(
         targetValue = if (searchExpanded) 0f else 1f,
         animationSpec = tween(200),
@@ -439,9 +461,8 @@ private fun LibraryTopHeader(
                         )
                     }
                     BasicTextField(
-                        value = searchQuery,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
+                        state = searchFieldState,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         cursorBrush = SolidColor(accent),
                         textStyle = TextStyle(
                             color = GlassClayTokens.TextPrimary,
@@ -459,7 +480,10 @@ private fun LibraryTopHeader(
                             .size(24.dp)
                             .clip(CircleShape)
                             .background(Color(0x1FFFFFFF))
-                            .clickable(onClick = onClearQuery),
+                            .clickable {
+                                searchFieldState.clearText()
+                                onClearQuery()
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         AppIcons.Close(color = GlassClayTokens.TextPrimary, size = 12.dp)
@@ -473,7 +497,10 @@ private fun LibraryTopHeader(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable(onClick = onCloseSearch)
+                        .clickable {
+                            searchFieldState.clearText()
+                            onCloseSearch()
+                        }
                         .padding(horizontal = 4.dp, vertical = 4.dp)
                 )
             }
