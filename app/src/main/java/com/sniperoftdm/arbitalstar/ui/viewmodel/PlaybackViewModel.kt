@@ -267,6 +267,11 @@ class PlaybackViewModel(
         }
     }
 
+    override fun onCleared() {
+        savePositionNow()
+        super.onCleared()
+    }
+
     companion object {
         private const val CHECKPOINT_SAVE_INTERVAL_MS = 5_000L
         private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L

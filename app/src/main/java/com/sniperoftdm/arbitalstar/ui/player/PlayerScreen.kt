@@ -294,13 +294,13 @@ private fun AlbumCoverCarousel(
 
         HorizontalPager(
             state = pagerState,
-            key = { idx -> items[idx].uid },
+            key = { idx -> items.getOrNull(idx)?.uid ?: idx },
             contentPadding = PaddingValues(horizontal = horizontalPadding),
             pageSpacing = 8.dp,
             beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
-            val item = items[page]
+            val item = items.getOrNull(page) ?: return@HorizontalPager
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -167,19 +168,20 @@ fun WheelScreen(
     val tapMaxMovePx = with(density) { WheelPhysics.TAP_MAX_MOVE_DP.dp.toPx() }
 
     // Continuous physics state (read in graphicsLayer for 60fps zero-recomposition transforms)
-    var scrollPos by remember { mutableFloatStateOf(0f) }
+    var savedSlotIndex by rememberSaveable { mutableIntStateOf(0) }
+    var scrollPos by remember { mutableFloatStateOf(savedSlotIndex.toFloat()) }
     var focusGain by remember { mutableFloatStateOf(1f) }
     var isFastScrolling by remember { mutableStateOf(false) }
-    var nearestVirtual by remember { mutableIntStateOf(0) }
+    var nearestVirtual by remember { mutableIntStateOf(savedSlotIndex) }
     var slideDirection by remember { mutableIntStateOf(1) }
-    var hasInteracted by remember { mutableStateOf(false) }
+    var hasInteracted by rememberSaveable { mutableStateOf(false) }
 
     // Mutable physics controller kept off composition state
     val physics = remember {
         object {
             var mode = WheelMotionMode.IDLE
             var velocityItemsPerSec = 0f
-            var targetIndex = 0
+            var targetIndex = savedSlotIndex
             var focusGainVel = 0f
             var lastSampleTimeNs = 0L
         }
@@ -262,6 +264,7 @@ fun WheelScreen(
                 if (newNearest != nearestVirtual) {
                     slideDirection = if (newNearest > nearestVirtual) 1 else -1
                     nearestVirtual = newNearest
+                    savedSlotIndex = positiveMod(newNearest, WHEEL_ITEMS.size)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
