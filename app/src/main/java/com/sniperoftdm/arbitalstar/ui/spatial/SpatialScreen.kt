@@ -1,0 +1,628 @@
+package com.sniperoftdm.arbitalstar.ui.spatial
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sniperoftdm.arbitalstar.engine.SpatialMode
+import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
+import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.ClayButton
+import com.sniperoftdm.arbitalstar.ui.common.ClaySlider
+import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
+import com.sniperoftdm.arbitalstar.ui.common.GlassCard
+import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialSnapPreset
+import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+@Composable
+fun SpatialScreen(
+    spatialViewModel: SpatialViewModel
+) {
+    val isHrtfEnabled by spatialViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
+    val activeMode by spatialViewModel.activeMode.collectAsStateWithLifecycle()
+    val outputDeviceType by spatialViewModel.outputDeviceType.collectAsStateWithLifecycle()
+    val orbitSpeed by spatialViewModel.orbitSpeed.collectAsStateWithLifecycle()
+    val isRandom3d by spatialViewModel.isRandom3d.collectAsStateWithLifecycle()
+    val activeSnapPreset by spatialViewModel.activeSnapPreset.collectAsStateWithLifecycle()
+
+    val accent = LocalArtworkPalette.current.accent
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+
+    // Live polled visualization state (per-frame while screen is visible)
+    var displayAzimuth by remember { mutableFloatStateOf(0f) }
+    var displayDistanceM by remember { mutableFloatStateOf(1.0f) }
+    var displayElevationDeg by remember { mutableFloatStateOf(0f) }
+    var liveRmsEnergy by remember { mutableFloatStateOf(0f) }
+    var lastDtSec by remember { mutableFloatStateOf(0.016f) }
+    var frameTick by remember { mutableIntStateOf(0) }
+    var snapAnimJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(Unit) {
+        var lastFrameNs = 0L
+        while (isActive) {
+            withFrameNanos { nowNs ->
+                if (lastFrameNs != 0L) {
+                    lastDtSec = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                }
+                lastFrameNs = nowNs
+
+                val viz = spatialViewModel.pollVisualizationState()
+                displayAzimuth = ((viz.spherical.azimuthDeg % 360f) + 360f) % 360f
+                displayDistanceM = viz.spherical.distance.coerceIn(0f, SpatialViewModel.MAX_DISTANCE_M)
+                displayElevationDeg = viz.spherical.elevationDeg.coerceIn(
+                    SpatialViewModel.MIN_ELEVATION,
+                    SpatialViewModel.MAX_ELEVATION
+                )
+                liveRmsEnergy = ((viz.rmsLeft + viz.rmsRight) * 0.5f).coerceIn(0f, 1f)
+                frameTick++
+            }
+        }
+    }
+
+    val isAutoOrbit = activeMode == SpatialMode.ALGORITHMIC && !isRandom3d
+    val controlsAlpha by animateFloatAsState(
+        targetValue = if (isHrtfEnabled) 1f else 0.42f,
+        animationSpec = tween(260),
+        label = "spatialControlsAlpha"
+    )
+
+    fun animateSnapTo(preset: SpatialSnapPreset) {
+        if (!isHrtfEnabled) return
+        snapAnimJob?.cancel()
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+
+        val startAz = displayAzimuth
+        val targetAz = preset.azimuthDeg
+        // Shortest signed angular delta in [-180, 180]
+        var deltaAz = targetAz - startAz
+        if (deltaAz > 180f) deltaAz -= 360f
+        if (deltaAz < -180f) deltaAz += 360f
+
+        val startDist = displayDistanceM
+        val targetDist = if (startDist > 0.75f) startDist.coerceIn(0.9f, 2.85f) else 2.16f
+        val elev = displayElevationDeg
+
+        snapAnimJob = scope.launch {
+            val anim = Animatable(0f)
+            anim.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(stiffness = 195f, dampingRatio = 0.76f)
+            ) {
+                val t = value
+                val az = ((startAz + deltaAz * t) % 360f + 360f) % 360f
+                val dist = startDist + (targetDist - startDist) * t
+                spatialViewModel.pushSnapStep(az, elev, dist, preset)
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AmbientGradientBackground()
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // TOP BAR: Title + Stereo | HRTF Segmented Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (isHrtfEnabled) accent else GlassClayTokens.TextMuted)
+                        )
+                        Text(
+                            text = "8D Audio",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp
+                        )
+                    }
+                    Text(
+                        text = if (isHrtfEnabled) "KEMAR HRTF STAGE" else "STEREO BYPASS",
+                        color = GlassClayTokens.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+
+                StereoHrtfToggle(
+                    isHrtf = isHrtfEnabled,
+                    accent = accent,
+                    onSelectHrtf = { enabled ->
+                        snapAnimJob?.cancel()
+                        spatialViewModel.setHrtfEnabled(enabled)
+                    }
+                )
+            }
+
+            // Headphone warning glass banner when speakers/non-headphones are active
+            AnimatedVisibility(
+                visible = !outputDeviceType.isHeadphones,
+                enter = fadeIn(tween(220)) + expandVertically(),
+                exit = fadeOut(tween(180)) + shrinkVertically()
+            ) {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 16.dp,
+                    backgroundColor = accent.copy(alpha = 0.10f),
+                    borderColor = accent.copy(alpha = 0.36f),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        AppIcons.Headphones(color = accent, size = 18.dp)
+                        Text(
+                            text = "Use headphones for 3D audio",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            // CENTER: Interactive Top-Down Spatial Stage
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                SpatialStageCanvas(
+                    azimuthDeg = displayAzimuth,
+                    distanceM = displayDistanceM,
+                    elevationDeg = displayElevationDeg,
+                    rmsEnergy = liveRmsEnergy,
+                    isHrtfEnabled = isHrtfEnabled,
+                    dtSec = lastDtSec,
+                    frameTick = frameTick,
+                    accent = accent,
+                    onDragStart = { snapAnimJob?.cancel() },
+                    onDragSpherical = { az, distM ->
+                        spatialViewModel.setSourceSpherical(az, displayElevationDeg, distM)
+                    },
+                    onDragEnd = {},
+                    modifier = Modifier
+                        .fillMaxWidth(0.76f)
+                        .widthIn(max = 314.dp)
+                )
+            }
+
+            // LIVE READOUTS GRID: Azimuth, Distance, Elevation
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = controlsAlpha },
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ReadoutCard(
+                    label = "AZIMUTH",
+                    value = "${displayAzimuth.roundToInt() % 360}",
+                    unit = "°",
+                    accent = accent,
+                    modifier = Modifier.weight(1f)
+                )
+                ReadoutCard(
+                    label = "DISTANCE",
+                    value = "%.1f".format(displayDistanceM),
+                    unit = "m",
+                    accent = accent,
+                    modifier = Modifier.weight(1f)
+                )
+                val roundedEl = displayElevationDeg.roundToInt()
+                ReadoutCard(
+                    label = "ELEVATION",
+                    value = "${if (roundedEl > 0) "+" else ""}$roundedEl",
+                    unit = "°",
+                    accent = accent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // CARD 1: Auto-Orbit Toggle, Optional Random 3D chip & Orbit Speed Slider
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = controlsAlpha },
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Auto-Orbit",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            // Optional Random 3D algorithmic generator mode
+                            ClayButton(
+                                onClick = {
+                                    snapAnimJob?.cancel()
+                                    spatialViewModel.setRandom3d(!isRandom3d)
+                                },
+                                enabled = isHrtfEnabled,
+                                isAccent = isRandom3d,
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Random 3D",
+                                    color = if (isRandom3d) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        ClayToggleSwitch(
+                            checked = isAutoOrbit,
+                            onCheckedChange = { enabled ->
+                                snapAnimJob?.cancel()
+                                spatialViewModel.setAutoOrbit(enabled)
+                            },
+                            enabled = isHrtfEnabled,
+                            contentDescription = "Toggle Auto-Orbit"
+                        )
+                    }
+
+                    val speedActive = isHrtfEnabled && activeMode == SpatialMode.ALGORITHMIC
+                    Column(
+                        modifier = Modifier.graphicsLayer { alpha = if (speedActive) 1f else 0.48f }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Orbit Speed",
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "%.2fx".format(orbitSpeed),
+                                color = GlassClayTokens.TextSecondary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        ClaySlider(
+                            value = orbitSpeed,
+                            onValueChange = { spatialViewModel.setOrbitSpeed(it) },
+                            valueRange = SpatialViewModel.MIN_SPEED..SpatialViewModel.MAX_SPEED,
+                            enabled = isHrtfEnabled,
+                            accentColor = accent
+                        )
+                    }
+                }
+            }
+
+            // CARD 2: Distance & Elevation Sliders
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = controlsAlpha },
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Distance",
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "%.1f m".format(displayDistanceM),
+                                color = GlassClayTokens.TextSecondary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        ClaySlider(
+                            value = displayDistanceM,
+                            onValueChange = {
+                                snapAnimJob?.cancel()
+                                spatialViewModel.setDistance(it)
+                            },
+                            valueRange = SpatialViewModel.MIN_DISTANCE_M..SpatialViewModel.MAX_DISTANCE_M,
+                            enabled = isHrtfEnabled,
+                            accentColor = accent
+                        )
+                    }
+
+                    Column {
+                        val elInt = displayElevationDeg.roundToInt()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Elevation",
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "${if (elInt > 0) "+" else ""}$elInt°",
+                                color = GlassClayTokens.TextSecondary,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        ClaySlider(
+                            value = displayElevationDeg,
+                            onValueChange = {
+                                snapAnimJob?.cancel()
+                                spatialViewModel.setElevation(it)
+                            },
+                            valueRange = SpatialViewModel.MIN_ELEVATION..SpatialViewModel.MAX_ELEVATION,
+                            enabled = isHrtfEnabled,
+                            accentColor = accent,
+                            snapZeroThreshold = 2.5f
+                        )
+                    }
+                }
+            }
+
+            // CARD 3: Clay Snap Preset Buttons (Front, Left, Right, Behind)
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = controlsAlpha },
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    SpatialSnapPreset.entries.forEach { preset ->
+                        val highlighted = activeSnapPreset == preset && isHrtfEnabled
+                        ClayButton(
+                            onClick = { animateSnapTo(preset) },
+                            enabled = isHrtfEnabled,
+                            isHighlighted = highlighted,
+                            cornerRadius = 15.dp,
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                text = preset.label,
+                                color = if (highlighted) accent else GlassClayTokens.TextPrimary,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StereoHrtfToggle(
+    isHrtf: Boolean,
+    accent: Color,
+    onSelectHrtf: (Boolean) -> Unit
+) {
+    val pillShape = RoundedCornerShape(999.dp)
+    val slideFraction by animateFloatAsState(
+        targetValue = if (isHrtf) 1f else 0f,
+        animationSpec = spring(stiffness = 360f, dampingRatio = 0.72f),
+        label = "stereoHrtfSlide"
+    )
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .width(156.dp)
+            .height(40.dp)
+            .clip(pillShape)
+            .background(Color(0x0FFFFFFF))
+            .border(1.dp, GlassClayTokens.GlassBorder, pillShape)
+            .padding(4.dp)
+    ) {
+        val halfWidth = maxWidth / 2f
+
+        Box(
+            modifier = Modifier
+                .width(halfWidth)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    translationX = slideFraction * halfWidth.toPx()
+                }
+                .clip(pillShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(accent.copy(alpha = 0.34f), accent.copy(alpha = 0.14f))
+                    )
+                )
+                .border(1.dp, accent.copy(alpha = 0.48f), pillShape)
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(pillShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onSelectHrtf(false) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Stereo",
+                    color = if (!isHrtf) GlassClayTokens.TextPrimary else GlassClayTokens.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(pillShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onSelectHrtf(true) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "HRTF",
+                    color = if (isHrtf) GlassClayTokens.TextPrimary else GlassClayTokens.TextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadoutCard(
+    label: String,
+    value: String,
+    unit: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(
+        modifier = modifier,
+        cornerRadius = 16.dp,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = label,
+                color = GlassClayTokens.TextMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
+            )
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = value,
+                    color = GlassClayTokens.TextPrimary,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.width(1.dp))
+                Text(
+                    text = unit,
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
