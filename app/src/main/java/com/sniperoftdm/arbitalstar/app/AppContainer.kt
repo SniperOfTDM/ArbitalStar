@@ -1,0 +1,48 @@
+package com.sniperoftdm.arbitalstar.app
+
+import android.content.Context
+import com.sniperoftdm.arbitalstar.engine.OboeSpatialEngine
+import com.sniperoftdm.arbitalstar.engine.SpatialEngine
+import com.sniperoftdm.arbitalstar.library.DefaultLibraryRepository
+import com.sniperoftdm.arbitalstar.library.LibraryRepository
+import com.sniperoftdm.arbitalstar.library.db.LibraryDatabase
+import com.sniperoftdm.arbitalstar.library.scanner.MediaStoreScanner
+import com.sniperoftdm.arbitalstar.queue.DefaultQueueManager
+import com.sniperoftdm.arbitalstar.queue.PlaybackCheckpointStore
+import com.sniperoftdm.arbitalstar.queue.QueueManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/**
+ * Application-scoped dependency container holding the audio engine, library,
+ * queue state machine, checkpoint store, and artwork loader.
+ */
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val libraryDatabase: LibraryDatabase = LibraryDatabase.create(appContext)
+    val mediaStoreScanner: MediaStoreScanner = MediaStoreScanner(appContext.contentResolver)
+    val libraryRepository: LibraryRepository = DefaultLibraryRepository(
+        scanner = mediaStoreScanner,
+        playlistDao = libraryDatabase.playlistDao(),
+        scope = appScope
+    )
+    val playbackCheckpointStore: PlaybackCheckpointStore = PlaybackCheckpointStore(
+        context = appContext,
+        queueEntryDao = libraryDatabase.queueEntryDao()
+    )
+    val queueManager: QueueManager = DefaultQueueManager(
+        checkpointStore = playbackCheckpointStore,
+        scope = appScope
+    )
+    val spatialEngine: SpatialEngine = OboeSpatialEngine(
+        context = appContext,
+        scope = appScope
+    )
+    val artworkLoader: ArtworkLoader = ArtworkLoader(appContext)
+
+    val viewModelFactory: AppViewModelFactory = AppViewModelFactory(this)
+}

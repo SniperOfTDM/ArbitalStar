@@ -6,10 +6,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalNavGraph
+import com.sniperoftdm.arbitalstar.ui.permission.AudioPermissionGate
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
+import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 
 class MainActivity : ComponentActivity() {
+
+    private val appContainer
+        get() = (application as ArbitalStarApp).container
+
+    private val playbackViewModel: PlaybackViewModel by viewModels {
+        appContainer.viewModelFactory
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -17,9 +30,20 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
         setContent {
-            GlassClayTheme {
-                ArbitalNavGraph()
+            val currentArtwork by playbackViewModel.currentArtwork.collectAsStateWithLifecycle()
+
+            GlassClayTheme(artworkPalette = currentArtwork.palette) {
+                AudioPermissionGate(
+                    onPermissionGranted = { playbackViewModel.onPermissionGranted() }
+                ) {
+                    ArbitalNavGraph()
+                }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        playbackViewModel.savePositionNow()
     }
 }

@@ -1,0 +1,274 @@
+package com.sniperoftdm.arbitalstar.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.sniperoftdm.arbitalstar.app.ArtworkLoader
+import com.sniperoftdm.arbitalstar.app.ArtworkResult
+import com.sniperoftdm.arbitalstar.engine.SpatialEngine
+import com.sniperoftdm.arbitalstar.library.LibraryRepository
+import com.sniperoftdm.arbitalstar.library.model.Track
+import com.sniperoftdm.arbitalstar.queue.QueueItem
+import com.sniperoftdm.arbitalstar.queue.QueueManager
+import com.sniperoftdm.arbitalstar.queue.QueueState
+import com.sniperoftdm.arbitalstar.queue.RepeatMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Activity-scoped playback coordinator — the ONLY place that talks to
+ * SpatialEngine + QueueManager for playback, checkpoint restore, and track completion.
+ */
+class PlaybackViewModel(
+    private val spatialEngine: SpatialEngine,
+    private val queueManager: QueueManager,
+    private val libraryRepository: LibraryRepository,
+    val artworkLoader: ArtworkLoader
+) : ViewModel() {
+
+    val queueState: StateFlow<QueueState> = queueManager.state
+    val currentItem: StateFlow<QueueItem?> = queueManager.currentItem
+    val isPlaying: StateFlow<Boolean> = spatialEngine.isPlaying
+    val positionMs: StateFlow<Long> = spatialEngine.positionMs
+    val durationMs: StateFlow<Long> = spatialEngine.durationMs
+
+    val shuffleEnabled: StateFlow<Boolean> = queueManager.state
+        .map { it.shuffleEnabled }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, queueManager.state.value.shuffleEnabled)
+
+    val repeatMode: StateFlow<RepeatMode> = queueManager.state
+        .map { it.repeatMode }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, queueManager.state.value.repeatMode)
+
+    private val _currentArtwork = MutableStateFlow(ArtworkResult())
+    val currentArtwork: StateFlow<ArtworkResult> = _currentArtwork.asStateFlow()
+
+    private val _sessionInitialized = MutableStateFlow(false)
+    val sessionInitialized: StateFlow<Boolean> = _sessionInitialized.asStateFlow()
+
+    private val engineMutex = Mutex()
+    @Volatile
+    private var isRestoringSession = false
+    @Volatile
+    private var lastLoadedUid: String? = null
+    private var permissionBootstrapped = false
+
+    init {
+        spatialEngine.setOnTrackCompletedListener {
+            viewModelScope.launch {
+                val prevUid = queueManager.currentItem.value?.uid
+                val nextItem = queueManager.next(userInitiated = false)
+                if (nextItem != null && nextItem.uid == prevUid) {
+                    // RepeatMode.ONE returns the exact same QueueItem so StateFlow will not re-emit
+                    engineMutex.withLock {
+                        spatialEngine.seekTo(0L)
+                        spatialEngine.start()
+                    }
+                }
+            }
+        }
+
+        // Observe queue currentItem changes and load tracks into OboeSpatialEngine
+        viewModelScope.launch {
+            queueManager.currentItem.collect { item ->
+                if (item == null) {
+                    lastLoadedUid = null
+                    _currentArtwork.value = ArtworkResult()
+                    if (!isRestoringSession && permissionBootstrapped) {
+                        engineMutex.withLock {
+                            withContext(Dispatchers.IO) { spatialEngine.stop() }
+                        }
+                    }
+                    return@collect
+                }
+
+                // Update artwork & dynamic Palette for the active track
+                launch {
+                    _currentArtwork.value = artworkLoader.getCached(item.track)
+                    _currentArtwork.value = artworkLoader.load(item.track)
+                }
+
+                // Guard against reloading during or right after cold session restore
+                if (isRestoringSession || item.uid == lastLoadedUid) {
+                    return@collect
+                }
+
+                lastLoadedUid = item.uid
+                engineMutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        spatialEngine.loadTrack(
+                            uri = item.track.contentUri,
+                            startPositionMs = 0L,
+                            autoPlay = true
+                        )
+                    }
+                }
+            }
+        }
+
+        // Periodic ~5 s checkpoint save while playing
+        viewModelScope.launch {
+            while (isActive) {
+                delay(CHECKPOINT_SAVE_INTERVAL_MS)
+                if (spatialEngine.isPlaying.value && queueManager.currentItem.value != null) {
+                    queueManager.savePosition(spatialEngine.positionMs.value)
+                }
+            }
+        }
+    }
+
+    /**
+     * Triggered once audio storage permission is granted:
+     * initializes the native engine, rescans MediaStore, and restores the saved queue + exact mm:ss paused.
+     */
+    fun onPermissionGranted() {
+        if (permissionBootstrapped) return
+        permissionBootstrapped = true
+
+        viewModelScope.launch {
+            engineMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    spatialEngine.initialize()
+                }
+            }
+            libraryRepository.rescan()
+
+            // If a queue is already active (e.g., Activity recreation in same process), keep it
+            if (queueManager.state.value.isEmpty) {
+                isRestoringSession = true
+                try {
+                    val restored = queueManager.restore { ids ->
+                        libraryRepository.getTracksByIds(ids)
+                    }
+                    val restoredItem = restored?.queueState?.currentItem
+                    if (restored != null && restoredItem != null) {
+                        lastLoadedUid = restoredItem.uid
+                        _currentArtwork.value = artworkLoader.load(restoredItem.track)
+                        engineMutex.withLock {
+                            withContext(Dispatchers.IO) {
+                                spatialEngine.loadTrack(
+                                    uri = restoredItem.track.contentUri,
+                                    startPositionMs = restored.resumePositionMs,
+                                    autoPlay = false
+                                )
+                            }
+                        }
+                    }
+                } finally {
+                    isRestoringSession = false
+                }
+            } else {
+                queueManager.currentItem.value?.let { existing ->
+                    lastLoadedUid = existing.uid
+                    _currentArtwork.value = artworkLoader.load(existing.track)
+                }
+            }
+
+            _sessionInitialized.value = true
+        }
+    }
+
+    fun play(tracks: List<Track>, startIndex: Int = 0) {
+        if (tracks.isEmpty()) return
+        queueManager.setQueue(tracks, startIndex)
+    }
+
+    fun togglePlay() {
+        val current = queueManager.currentItem.value ?: return
+        if (spatialEngine.isPlaying.value) {
+            spatialEngine.pause()
+            queueManager.savePosition(spatialEngine.getPositionMs())
+        } else {
+            val dur = spatialEngine.durationMs.value
+            val pos = spatialEngine.positionMs.value
+            if (lastLoadedUid != current.uid) {
+                lastLoadedUid = current.uid
+                viewModelScope.launch {
+                    engineMutex.withLock {
+                        withContext(Dispatchers.IO) {
+                            spatialEngine.loadTrack(
+                                uri = current.track.contentUri,
+                                startPositionMs = pos.coerceAtLeast(0L),
+                                autoPlay = true
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (dur > 0L && pos >= dur - 350L) {
+                    spatialEngine.seekTo(0L)
+                }
+                spatialEngine.start()
+            }
+        }
+    }
+
+    fun next() {
+        queueManager.next(userInitiated = true)
+    }
+
+    fun previous() {
+        if (spatialEngine.positionMs.value > PREVIOUS_RESTART_THRESHOLD_MS) {
+            spatialEngine.seekTo(0L)
+            queueManager.savePosition(0L)
+        } else {
+            queueManager.previous()
+        }
+    }
+
+    fun seekTo(ms: Long) {
+        val clamped = ms.coerceAtLeast(0L)
+        spatialEngine.seekTo(clamped)
+        queueManager.savePosition(clamped)
+    }
+
+    fun jumpTo(index: Int) {
+        queueManager.jumpTo(index)
+    }
+
+    fun addNext(track: Track) {
+        queueManager.addNext(track)
+    }
+
+    fun enqueue(tracks: List<Track>) {
+        queueManager.enqueue(tracks)
+    }
+
+    fun removeAt(index: Int) {
+        queueManager.removeAt(index)
+    }
+
+    fun move(fromIndex: Int, toIndex: Int) {
+        queueManager.move(fromIndex, toIndex)
+    }
+
+    fun toggleShuffle() {
+        queueManager.toggleShuffle()
+    }
+
+    fun cycleRepeat() {
+        queueManager.cycleRepeatMode()
+    }
+
+    /** Synchronous exact-millisecond flush for Activity.onStop(). */
+    fun savePositionNow() {
+        if (queueManager.currentItem.value != null) {
+            queueManager.savePositionNow(spatialEngine.getPositionMs())
+        }
+    }
+
+    companion object {
+        private const val CHECKPOINT_SAVE_INTERVAL_MS = 5_000L
+        private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
+    }
+}

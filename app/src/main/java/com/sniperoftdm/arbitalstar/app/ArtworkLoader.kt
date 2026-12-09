@@ -1,0 +1,232 @@
+package com.sniperoftdm.arbitalstar.app
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.util.LruCache
+import android.util.Size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.palette.graphics.Palette
+import com.sniperoftdm.arbitalstar.extractors.MetadataExtractor
+import com.sniperoftdm.arbitalstar.library.model.Track
+import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.max
+
+@Immutable
+data class ArtworkResult(
+    val imageBitmap: ImageBitmap? = null,
+    val palette: TrackArtworkPalette = TrackArtworkPalette.Default
+)
+
+/**
+ * Reliable Android 10–16 track artwork loader with multi-stage fallbacks and Palette extraction:
+ * 1) Track.artworkUri via ContentResolver
+ * 2) ContentResolver.loadThumbnail(contentUri, 512x512) on API 29+
+ * 3) MetadataExtractor embedded artwork bytes
+ * 4) MetadataExtractor folder cover image
+ * Falls back to a deterministic title-hash gradient palette if no cover image exists.
+ */
+class ArtworkLoader(private val context: Context) {
+
+    private val cache = object : LruCache<Long, ArtworkResult>(48) {}
+
+    fun getCached(track: Track?): ArtworkResult {
+        if (track == null) return ArtworkResult()
+        return cache.get(track.id) ?: ArtworkResult(
+            imageBitmap = null,
+            palette = TrackArtworkPalette.fromTitleHash(track.title)
+        )
+    }
+
+    suspend fun load(track: Track): ArtworkResult {
+        cache.get(track.id)?.let { return it }
+
+        val result = withContext(Dispatchers.IO) {
+            val bitmap = decodeTrackBitmap(track)
+            val palette = if (bitmap != null) {
+                extractPalette(bitmap, track.title)
+            } else {
+                TrackArtworkPalette.fromTitleHash(track.title)
+            }
+            ArtworkResult(
+                imageBitmap = bitmap?.asImageBitmap(),
+                palette = palette
+            )
+        }
+        cache.put(track.id, result)
+        return result
+    }
+
+    private fun decodeTrackBitmap(track: Track): Bitmap? {
+        // 1. Track.artworkUri (classic MediaStore albumart URI)
+        if (!track.artworkUri.isNullOrBlank()) {
+            decodeFromContentUri(Uri.parse(track.artworkUri))?.let { return it }
+        }
+
+        // 2. ContentResolver.loadThumbnail on Android 10+ (API 29+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && track.contentUri.isNotBlank()) {
+            runCatching {
+                context.contentResolver.loadThumbnail(
+                    Uri.parse(track.contentUri),
+                    Size(MAX_DIM_PX, MAX_DIM_PX),
+                    null
+                )
+            }.getOrNull()?.let { return it }
+        }
+
+        // 3. Embedded artwork bytes via MetadataExtractor
+        if (track.contentUri.isNotBlank()) {
+            val bytes = runCatching {
+                MetadataExtractor.extractFromUri(
+                    context = context,
+                    uri = Uri.parse(track.contentUri),
+                    includeArtwork = true
+                )?.embeddedArtworkBytes
+            }.getOrNull()
+            if (bytes != null && bytes.isNotEmpty()) {
+                decodeFromBytes(bytes)?.let { return it }
+            }
+        }
+
+        // 4. Folder cover file via MetadataExtractor
+        if (track.filePath.isNotBlank()) {
+            val folderFile = runCatching {
+                MetadataExtractor.findFolderArtworkFile(track.filePath)
+            }.getOrNull()
+            if (folderFile != null) {
+                decodeFromFile(folderFile)?.let { return it }
+            }
+        }
+
+        return null
+    }
+
+    private fun decodeFromContentUri(uri: Uri): Bitmap? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            }
+        }.getOrNull()
+    }
+
+    private fun decodeFromBytes(bytes: ByteArray): Bitmap? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        }.getOrNull()
+    }
+
+    private fun decodeFromFile(file: File): Bitmap? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        }.getOrNull()
+    }
+
+    private fun computeSampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        var w = width
+        var h = height
+        while (max(w, h) > MAX_DIM_PX * 2) {
+            sample *= 2
+            w /= 2
+            h /= 2
+        }
+        return sample
+    }
+
+    private fun extractPalette(bitmap: Bitmap, titleSeed: String): TrackArtworkPalette {
+        val fallback = TrackArtworkPalette.fromTitleHash(titleSeed)
+        val palette = runCatching { Palette.from(bitmap).maximumColorCount(12).generate() }.getOrNull()
+            ?: return fallback
+
+        val rawAccent = palette.lightVibrantSwatch?.rgb
+            ?: palette.vibrantSwatch?.rgb
+            ?: palette.dominantSwatch?.rgb
+
+        val accentColor = rawAccent?.let { ensureBrightAccent(Color(it)) } ?: fallback.accent
+        val orb1 = (palette.vibrantSwatch?.rgb ?: palette.dominantSwatch?.rgb)?.let { Color(it) } ?: fallback.orb1
+        val orb2 = (palette.darkVibrantSwatch?.rgb ?: palette.mutedSwatch?.rgb)?.let { Color(it) } ?: fallback.orb2
+        val orb3 = (palette.darkMutedSwatch?.rgb ?: palette.lightMutedSwatch?.rgb)?.let { Color(it) } ?: fallback.orb3
+
+        return TrackArtworkPalette(
+            accent = accentColor,
+            orb1 = orb1,
+            orb2 = orb2,
+            orb3 = orb3,
+            coverStart = orb2,
+            coverMid = orb1,
+            coverEnd = orb3
+        )
+    }
+
+    private fun ensureBrightAccent(color: Color): Color {
+        val luminance = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
+        return if (luminance < 0.42f) {
+            // Lift dark swatches toward electric cyan/white so text and glows stay legible on dark glass
+            Color(
+                red = (color.red * 0.55f + 0.35f).coerceIn(0f, 1f),
+                green = (color.green * 0.55f + 0.48f).coerceIn(0f, 1f),
+                blue = (color.blue * 0.55f + 0.52f).coerceIn(0f, 1f),
+                alpha = 1f
+            )
+        } else {
+            color
+        }
+    }
+
+    companion object {
+        private const val MAX_DIM_PX = 512
+    }
+}
+
+@Composable
+fun rememberTrackArtwork(
+    track: Track?,
+    artworkLoader: ArtworkLoader
+): ArtworkResult {
+    var result by remember(track?.id) {
+        mutableStateOf(artworkLoader.getCached(track))
+    }
+    LaunchedEffect(track?.id) {
+        if (track != null) {
+            result = artworkLoader.load(track)
+        } else {
+            result = ArtworkResult()
+        }
+    }
+    return result
+}
