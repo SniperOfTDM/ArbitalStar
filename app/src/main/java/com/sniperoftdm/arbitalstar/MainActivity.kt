@@ -10,11 +10,13 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sniperoftdm.arbitalstar.ui.equalizer.EqualizerScreen
 import com.sniperoftdm.arbitalstar.ui.library.LibraryScreen
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalNavGraph
 import com.sniperoftdm.arbitalstar.ui.permission.AudioPermissionGate
 import com.sniperoftdm.arbitalstar.ui.player.PlayerScreen
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
+import com.sniperoftdm.arbitalstar.ui.viewmodel.EqViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.LibraryViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import com.sniperoftdm.arbitalstar.ui.wheel.WheelScreen
@@ -64,6 +66,12 @@ class MainActivity : ComponentActivity() {
                                 libraryViewModel = libraryViewModel,
                                 playbackViewModel = playbackViewModel
                             )
+                        },
+                        equalizerContent = { _ ->
+                            val eqViewModel: EqViewModel = viewModel(
+                                factory = appContainer.viewModelFactory
+                            )
+                            EqualizerScreen(eqViewModel = eqViewModel)
                         }
                     )
                 }
