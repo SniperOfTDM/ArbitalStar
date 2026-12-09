@@ -1,0 +1,812 @@
+package com.sniperoftdm.arbitalstar.ui.wheel
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
+import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.GlassCard
+import com.sniperoftdm.arbitalstar.ui.common.PlayingBarsIndicator
+import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
+import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
+import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.hypot
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/**
+ * Single source of truth for wheel geometry, velocity thresholds, and spring physics
+ * ported directly from wheel.html :root tokens.
+ */
+object WheelPhysics {
+    val ITEM_SIZE_DP = 92.dp
+    val ITEM_SPACING_DP = 122.dp
+    val SLOT_SIZE_DP = 136.dp
+    val ARC_DEPTH_DP = 6.dp
+    val MAX_ARC_OFFSET_DP = 28.dp
+
+    const val FOCUS_SCALE = 1.30f
+    const val VELOCITY_THRESHOLD_DP_PER_SEC = 620f  // Above this: fast scroll (scale 1, dim title only)
+    const val SNAP_ENGAGE_SPEED_DP_PER_SEC = 140f   // Below this after release: spring snap
+    const val COAST_FRICTION = 0.935f               // Per-frame 60fps momentum decay
+    const val SPRING_STIFFNESS = 170f
+    const val SPRING_DAMPING = 18f
+    const val FOCUS_GAIN_STIFFNESS = 190f
+    const val FOCUS_GAIN_DAMPING = 17f
+    const val TEXT_TRANSITION_MS = 150
+    const val POOL_RADIUS = 3                       // Renders offsets -3..+3 around nearestVirtual
+    const val TAP_MAX_MOVE_DP = 10f
+    const val TAP_MAX_DURATION_MS = 320L
+}
+
+@Immutable
+private data class WheelMenuItem(
+    val route: String,
+    val name: String,
+    val description: String
+)
+
+private val WHEEL_ITEMS = listOf(
+    WheelMenuItem(
+        route = ArbitalRoutes.PLAYER,
+        name = "Player",
+        description = "Your music, front and center."
+    ),
+    WheelMenuItem(
+        route = ArbitalRoutes.LIBRARY,
+        name = "Library",
+        description = "Songs, albums, artists, playlists."
+    ),
+    WheelMenuItem(
+        route = ArbitalRoutes.EQUALIZER,
+        name = "Equalizer",
+        description = "Shape your sound."
+    ),
+    WheelMenuItem(
+        route = ArbitalRoutes.SPATIAL,
+        name = "8D Audio",
+        description = "Drag the sound around your head."
+    )
+)
+
+private enum class WheelMotionMode { IDLE, DRAGGING, COASTING, SNAPPING }
+
+private fun positiveMod(n: Int, m: Int): Int = ((n % m) + m) % m
+
+@Composable
+fun WheelScreen(
+    playbackViewModel: PlaybackViewModel,
+    onSelectRoute: (String) -> Unit,
+    onReturnToPlayer: () -> Unit
+) {
+    val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
+    val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
+    val accent = LocalArtworkPalette.current.accent
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    val itemSpacingPx = with(density) { WheelPhysics.ITEM_SPACING_DP.toPx() }
+    val arcDepthPx = with(density) { WheelPhysics.ARC_DEPTH_DP.toPx() }
+    val maxArcPx = with(density) { WheelPhysics.MAX_ARC_OFFSET_DP.toPx() }
+    val velocityThresholdPx = with(density) { WheelPhysics.VELOCITY_THRESHOLD_DP_PER_SEC.dp.toPx() }
+    val snapEngagePx = with(density) { WheelPhysics.SNAP_ENGAGE_SPEED_DP_PER_SEC.dp.toPx() }
+    val tapMaxMovePx = with(density) { WheelPhysics.TAP_MAX_MOVE_DP.dp.toPx() }
+
+    // Continuous physics state (read in graphicsLayer for 60fps zero-recomposition transforms)
+    var scrollPos by remember { mutableFloatStateOf(0f) }
+    var focusGain by remember { mutableFloatStateOf(1f) }
+    var isFastScrolling by remember { mutableStateOf(false) }
+    var nearestVirtual by remember { mutableIntStateOf(0) }
+    var slideDirection by remember { mutableIntStateOf(1) }
+    var hasInteracted by remember { mutableStateOf(false) }
+
+    // Mutable physics controller kept off composition state
+    val physics = remember {
+        object {
+            var mode = WheelMotionMode.IDLE
+            var velocityItemsPerSec = 0f
+            var targetIndex = 0
+            var focusGainVel = 0f
+            var lastSampleTimeNs = 0L
+        }
+    }
+
+    // Slot docking pulse Animatable
+    val dockPulse = remember { Animatable(0f) }
+
+    fun triggerDockPulse() {
+        scope.launch {
+            dockPulse.snapTo(1f)
+            dockPulse.animateTo(0f, tween(440))
+        }
+    }
+
+    val latestOnSelectRoute by rememberUpdatedState(onSelectRoute)
+
+    // Main 60fps physics frame loop
+    LaunchedEffect(itemSpacingPx) {
+        var lastFrameNs = 0L
+        while (isActive) {
+            withFrameNanos { nowNs ->
+                if (lastFrameNs == 0L) {
+                    lastFrameNs = nowNs
+                    return@withFrameNanos
+                }
+                val dt = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastFrameNs = nowNs
+
+                when (physics.mode) {
+                    WheelMotionMode.COASTING -> {
+                        scrollPos += physics.velocityItemsPerSec * dt
+                        physics.velocityItemsPerSec *= WheelPhysics.COAST_FRICTION.pow(dt * 60f)
+                        val speedPx = abs(physics.velocityItemsPerSec) * itemSpacingPx
+                        if (speedPx < snapEngagePx) {
+                            physics.targetIndex = (scrollPos + physics.velocityItemsPerSec * 0.11f).roundToInt()
+                            physics.mode = WheelMotionMode.SNAPPING
+                        }
+                    }
+
+                    WheelMotionMode.SNAPPING -> {
+                        val disp = physics.targetIndex - scrollPos
+                        val accel = disp * WheelPhysics.SPRING_STIFFNESS
+                        physics.velocityItemsPerSec =
+                            (physics.velocityItemsPerSec + accel * dt) * exp(-WheelPhysics.SPRING_DAMPING * dt)
+                        scrollPos += physics.velocityItemsPerSec * dt
+                        if (abs(disp) < 0.0025f && abs(physics.velocityItemsPerSec) < 0.015f) {
+                            scrollPos = physics.targetIndex.toFloat()
+                            physics.velocityItemsPerSec = 0f
+                            physics.mode = WheelMotionMode.IDLE
+                            triggerDockPulse()
+                        }
+                    }
+
+                    WheelMotionMode.DRAGGING -> {
+                        if (nowNs - physics.lastSampleTimeNs > 45_000_000L) {
+                            physics.velocityItemsPerSec *= 0.7f.pow(dt * 60f)
+                        }
+                    }
+
+                    WheelMotionMode.IDLE -> Unit
+                }
+
+                // Velocity rule: zoom ONLY when slow
+                val currentSpeedPx = abs(physics.velocityItemsPerSec) * itemSpacingPx
+                val fastNow = currentSpeedPx > velocityThresholdPx
+                if (fastNow != isFastScrolling) {
+                    isFastScrolling = fastNow
+                }
+
+                // Spring-eased focusGain (0 when fast, 1 when slow/settled)
+                val targetGain = if (fastNow) 0f else 1f
+                val gainAccel = (targetGain - focusGain) * WheelPhysics.FOCUS_GAIN_STIFFNESS
+                physics.focusGainVel =
+                    (physics.focusGainVel + gainAccel * dt) * exp(-WheelPhysics.FOCUS_GAIN_DAMPING * dt)
+                focusGain = (focusGain + physics.focusGainVel * dt).coerceIn(0f, 1.12f)
+
+                // Slot entry detection -> haptic tick + left panel crossfade
+                val newNearest = scrollPos.roundToInt()
+                if (newNearest != nearestVirtual) {
+                    slideDirection = if (newNearest > nearestVirtual) 1 else -1
+                    nearestVirtual = newNearest
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
+        }
+    }
+
+    val focusedItemIndex = positiveMod(nearestVirtual, WHEEL_ITEMS.size)
+    val focusedItem = WHEEL_ITEMS[focusedItemIndex]
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AmbientGradientBackground()
+
+        // Top "Now Playing" glass mini-bar (tapping returns to Player)
+        WheelNowPlayingBar(
+            trackTitle = currentItem?.track?.title ?: "Nothing Playing",
+            artistName = currentItem?.track?.artistName,
+            track = currentItem?.track,
+            isPlaying = isPlaying,
+            artworkLoader = playbackViewModel.artworkLoader,
+            accent = accent,
+            onClick = onReturnToPlayer,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .zIndex(20f)
+        )
+
+        // Main Split Stage: Left Info Panel + Right Vertical Looping Wheel
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left Info Panel
+            WheelInfoPanel(
+                item = focusedItem,
+                isFastScrolling = isFastScrolling,
+                slideDirection = slideDirection,
+                accent = accent,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 24.dp, end = 8.dp)
+            )
+
+            // Right Side: Vertical Infinite Looping Wheel Zone
+            Box(
+                modifier = Modifier
+                    .width(196.dp)
+                    .fillMaxHeight()
+                    .pointerInput(itemSpacingPx) {
+                        val samples = ArrayDeque<Pair<Float, Long>>()
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            hasInteracted = true
+                            val startX = down.position.x
+                            val startY = down.position.y
+                            val startTimeMs = down.uptimeMillis
+                            var lastY = startY
+                            var maxMove = 0f
+
+                            samples.clear()
+                            samples.addLast(startY to down.uptimeMillis)
+                            physics.mode = WheelMotionMode.DRAGGING
+                            physics.velocityItemsPerSec = 0f
+                            physics.lastSampleTimeNs = System.nanoTime()
+
+                            val centerY = size.height / 2f
+
+                            drag(down.id) { change ->
+                                change.consume()
+                                val dy = change.position.y - lastY
+                                lastY = change.position.y
+                                maxMove = maxOf(
+                                    maxMove,
+                                    hypot(change.position.x - startX, change.position.y - startY)
+                                )
+
+                                // Dragging up advances forward through items (+scrollPos)
+                                scrollPos += (-dy / itemSpacingPx)
+
+                                val nowMs = change.uptimeMillis
+                                physics.lastSampleTimeNs = System.nanoTime()
+                                samples.addLast(change.position.y to nowMs)
+                                while (samples.size > 2 && nowMs - samples.first().second > 90L) {
+                                    samples.removeFirst()
+                                }
+                                if (samples.size >= 2) {
+                                    val oldest = samples.first()
+                                    val dtSec = ((nowMs - oldest.second) / 1000f).coerceAtLeast(0.008f)
+                                    val dyTotal = change.position.y - oldest.first
+                                    physics.velocityItemsPerSec = (-dyTotal / itemSpacingPx) / dtSec
+                                }
+                            }
+
+                            val elapsedMs = android.os.SystemClock.uptimeMillis() - startTimeMs
+                            val isTap = maxMove < tapMaxMovePx && elapsedMs < WheelPhysics.TAP_MAX_DURATION_MS
+
+                            if (isTap) {
+                                // Determine which virtual slot was tapped relative to center
+                                val relItems = (startY - centerY) / itemSpacingPx
+                                val tappedVirtual = (scrollPos + relItems).roundToInt()
+                                val distFromCenter = abs(tappedVirtual - scrollPos)
+
+                                if (distFromCenter < 0.42f && !isFastScrolling) {
+                                    scrollPos = scrollPos.roundToInt().toFloat()
+                                    physics.velocityItemsPerSec = 0f
+                                    physics.mode = WheelMotionMode.IDLE
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val chosen = WHEEL_ITEMS[positiveMod(tappedVirtual, WHEEL_ITEMS.size)]
+                                    latestOnSelectRoute(chosen.route)
+                                } else {
+                                    physics.targetIndex = tappedVirtual
+                                    physics.velocityItemsPerSec = 0f
+                                    physics.mode = WheelMotionMode.SNAPPING
+                                }
+                            } else {
+                                val speedPx = abs(physics.velocityItemsPerSec) * itemSpacingPx
+                                if (speedPx > snapEngagePx) {
+                                    physics.mode = WheelMotionMode.COASTING
+                                } else {
+                                    physics.targetIndex = scrollPos.roundToInt()
+                                    physics.mode = WheelMotionMode.SNAPPING
+                                }
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                // Fixed center Focus Slot ("parking space")
+                FocusParkingSlot(
+                    isFastScrolling = isFastScrolling,
+                    dockPulse = dockPulse.value,
+                    accent = accent
+                )
+
+                // Pooled virtual wheel items (-3..+3 around nearestVirtual)
+                for (offset in -WheelPhysics.POOL_RADIUS..WheelPhysics.POOL_RADIUS) {
+                    val virtualIndex = nearestVirtual + offset
+                    val itemIdx = positiveMod(virtualIndex, WHEEL_ITEMS.size)
+                    val item = WHEEL_ITEMS[itemIdx]
+                    val dist = virtualIndex - scrollPos
+                    val absDist = abs(dist)
+                    val isFocused = absDist < 0.42f && focusGain > 0.35f
+
+                    WheelClayItem(
+                        item = item,
+                        isFocused = isFocused,
+                        accent = accent,
+                        modifier = Modifier
+                            .zIndex(100f - absDist * 10f)
+                            .graphicsLayer {
+                                val d = virtualIndex - scrollPos
+                                val ad = abs(d)
+                                val y = d * itemSpacingPx
+                                val x = min(maxArcPx, d * d * arcDepthPx)
+
+                                val baseScale = (1f - ad * 0.095f).coerceAtLeast(0.72f)
+                                val centerBell = exp(-ad * ad * 5.2f)
+                                val zoomBoost =
+                                    focusGain.coerceAtLeast(0f) * (WheelPhysics.FOCUS_SCALE - 1f) * centerBell
+                                val scale = baseScale + zoomBoost
+
+                                val baseAlpha = (1f - ad * 0.25f).coerceAtLeast(0.12f)
+                                val finalAlpha =
+                                    (baseAlpha + centerBell * focusGain.coerceAtLeast(0f) * 0.12f)
+                                        .coerceIn(0f, 1f)
+
+                                translationX = x
+                                translationY = y
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = finalAlpha
+                            }
+                    )
+                }
+            }
+        }
+
+        // Bottom subtle gesture hint
+        val hintAlpha by animateFloatAsState(
+            targetValue = if (hasInteracted) 0.35f else 0.72f,
+            animationSpec = tween(400),
+            label = "wheelHintAlpha"
+        )
+        Text(
+            text = "Drag wheel · Tap focused item",
+            color = GlassClayTokens.TextMuted.copy(alpha = hintAlpha),
+            fontSize = 11.5.sp,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 24.dp, bottom = 22.dp)
+        )
+    }
+}
+
+@Composable
+private fun WheelNowPlayingBar(
+    trackTitle: String,
+    artistName: String?,
+    track: com.sniperoftdm.arbitalstar.library.model.Track?,
+    isPlaying: Boolean,
+    artworkLoader: com.sniperoftdm.arbitalstar.app.ArtworkLoader,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        cornerRadius = 22.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            TrackArtworkBox(
+                track = track,
+                artworkLoader = artworkLoader,
+                modifier = Modifier.size(36.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                if (track != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x66050A16)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        PlayingBarsIndicator(
+                            isPlaying = isPlaying,
+                            color = Color.White,
+                            modifier = Modifier.size(width = 14.dp, height = 12.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "NOW PLAYING",
+                    color = accent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                )
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = GlassClayTokens.TextPrimary)) {
+                            append(trackTitle)
+                        }
+                        if (!artistName.isNullOrBlank()) {
+                            withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = GlassClayTokens.TextSecondary)) {
+                                append(" · $artistName")
+                            }
+                        }
+                    },
+                    fontSize = 13.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            // "Menu" pill
+            val pillShape = RoundedCornerShape(999.dp)
+            Row(
+                modifier = Modifier
+                    .clip(pillShape)
+                    .background(Color(0x14FFFFFF))
+                    .border(1.dp, Color(0x1FFFFFFF), pillShape)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(accent)
+                )
+                Text(
+                    text = "Menu",
+                    color = GlassClayTokens.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WheelInfoPanel(
+    item: WheelMenuItem,
+    isFastScrolling: Boolean,
+    slideDirection: Int,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val fastAlpha by animateFloatAsState(
+        targetValue = if (isFastScrolling) 0f else 1f,
+        animationSpec = tween(WheelPhysics.TEXT_TRANSITION_MS),
+        label = "infoFastAlpha"
+    )
+    val titleAlpha by animateFloatAsState(
+        targetValue = if (isFastScrolling) 0.34f else 1f,
+        animationSpec = tween(WheelPhysics.TEXT_TRANSITION_MS),
+        label = "infoTitleAlpha"
+    )
+    val accentLineScale by animateFloatAsState(
+        targetValue = if (isFastScrolling) 0.55f else 1f,
+        animationSpec = tween(WheelPhysics.TEXT_TRANSITION_MS),
+        label = "accentLineScale"
+    )
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.Center
+    ) {
+        // Accent pill bar
+        Box(
+            modifier = Modifier
+                .width(28.dp)
+                .height(3.dp)
+                .graphicsLayer {
+                    scaleX = accentLineScale
+                    alpha = 0.2f + 0.8f * fastAlpha
+                }
+                .clip(RoundedCornerShape(999.dp))
+                .background(accent)
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        // Fixed-height stack for smooth ~150ms crossfade + slide
+        Box(modifier = Modifier.height(124.dp)) {
+            AnimatedContent(
+                targetState = item,
+                transitionSpec = {
+                    val enterY = if (slideDirection >= 0) 24 else -24
+                    (fadeIn(tween(WheelPhysics.TEXT_TRANSITION_MS)) +
+                        slideInVertically(tween(WheelPhysics.TEXT_TRANSITION_MS)) { enterY }) togetherWith
+                        (fadeOut(tween(WheelPhysics.TEXT_TRANSITION_MS)) +
+                            slideOutVertically(tween(WheelPhysics.TEXT_TRANSITION_MS)) { -enterY })
+                },
+                label = "wheelLeftInfo"
+            ) { current ->
+                Column {
+                    Text(
+                        text = current.name,
+                        color = GlassClayTokens.TextPrimary,
+                        fontSize = 31.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.7).sp,
+                        lineHeight = 34.sp,
+                        modifier = Modifier.graphicsLayer { alpha = titleAlpha }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = current.description,
+                        color = GlassClayTokens.TextSecondary,
+                        fontSize = 14.5.sp,
+                        lineHeight = 20.sp,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = fastAlpha
+                            translationY = (1f - fastAlpha) * 14f
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // Tap prompt cue (hidden while fast scrolling)
+        Row(
+            modifier = Modifier.graphicsLayer {
+                alpha = fastAlpha * 0.85f
+                translationY = (1f - fastAlpha) * 12f
+            },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "Tap slot to open",
+                color = accent.copy(alpha = 0.85f),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.4.sp
+            )
+            AppIcons.ArrowRight(color = accent.copy(alpha = 0.85f), size = 13.dp)
+        }
+    }
+}
+
+@Composable
+private fun FocusParkingSlot(
+    isFastScrolling: Boolean,
+    dockPulse: Float,
+    accent: Color
+) {
+    val slotShape = RoundedCornerShape(34.dp)
+    val outerShape = RoundedCornerShape(40.dp)
+    val slotScale = 1f + dockPulse * 0.045f
+    val borderAlpha = when {
+        dockPulse > 0.01f -> 0.36f + dockPulse * 0.58f
+        isFastScrolling -> 0.16f
+        else -> 0.38f
+    }
+    val glowAlpha = when {
+        dockPulse > 0.01f -> 0.18f + dockPulse * 0.44f
+        isFastScrolling -> 0.05f
+        else -> 0.18f
+    }
+
+    Box(
+        modifier = Modifier
+            .size(WheelPhysics.SLOT_SIZE_DP + 14.dp)
+            .graphicsLayer {
+                scaleX = slotScale
+                scaleY = slotScale
+            }
+            .border(1.dp, Color(0x1AFFFFFF), outerShape)
+            .padding(7.dp)
+            .drawBehind {
+                val r = 34.dp.toPx()
+                drawRoundRect(
+                    color = accent.copy(alpha = glowAlpha),
+                    topLeft = Offset(-6.dp.toPx(), -6.dp.toPx()),
+                    size = Size(size.width + 12.dp.toPx(), size.height + 12.dp.toPx()),
+                    cornerRadius = CornerRadius(r + 6.dp.toPx(), r + 6.dp.toPx())
+                )
+            }
+            .clip(slotShape)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        accent.copy(alpha = 0.14f),
+                        Color(0x0FFFFFFF),
+                        Color(0x6B080C18)
+                    )
+                )
+            )
+            .border(
+                width = 1.5.dp,
+                color = if (isFastScrolling && dockPulse <= 0.01f) {
+                    Color(0x29FFFFFF)
+                } else {
+                    accent.copy(alpha = borderAlpha)
+                },
+                shape = slotShape
+            )
+    )
+}
+
+@Composable
+private fun WheelClayItem(
+    item: WheelMenuItem,
+    isFocused: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(26.dp)
+    val iconColor = if (isFocused) accent else Color(0xD6EBF2FF)
+    val textColor = if (isFocused) Color.White else Color(0xD9EEF4FF)
+
+    Box(
+        modifier = modifier
+            .size(WheelPhysics.ITEM_SIZE_DP)
+            .drawBehind {
+                val r = 26.dp.toPx()
+                drawRoundRect(
+                    color = Color(0x78000000),
+                    topLeft = Offset(0f, 10.dp.toPx()),
+                    size = size,
+                    cornerRadius = CornerRadius(r, r)
+                )
+                if (isFocused) {
+                    drawRoundRect(
+                        color = accent.copy(alpha = 0.24f),
+                        topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
+                        size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
+                        cornerRadius = CornerRadius(r + 3.dp.toPx(), r + 3.dp.toPx())
+                    )
+                }
+            }
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = if (isFocused) {
+                        listOf(GlassClayTokens.ClayFocusedTop, GlassClayTokens.ClayFocusedBottom)
+                    } else {
+                        listOf(GlassClayTokens.ClayTop, GlassClayTokens.ClayBottom)
+                    }
+                )
+            )
+            .drawBehind {
+                // Top specular clay sheen
+                val r = 26.dp.toPx()
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(if (isFocused) 0x45FFFFFF else 0x2EFFFFFF),
+                            0.30f to Color.Transparent,
+                            0.74f to Color.Transparent,
+                            1.0f to Color(0x7A000000)
+                        )
+                    ),
+                    cornerRadius = CornerRadius(r, r)
+                )
+            }
+            .border(
+                width = 1.dp,
+                color = if (isFocused) accent.copy(alpha = 0.55f) else GlassClayTokens.GlassBorder,
+                shape = shape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            when (item.route) {
+                ArbitalRoutes.PLAYER -> AppIcons.PlaySolid(color = iconColor, size = 26.dp)
+                ArbitalRoutes.LIBRARY -> AppIcons.LibraryStacks(color = iconColor, size = 26.dp)
+                ArbitalRoutes.EQUALIZER -> AppIcons.EqualizerSliders(color = iconColor, size = 26.dp)
+                else -> AppIcons.SpatialOrbits(color = iconColor, size = 27.dp)
+            }
+            Text(
+                text = item.name,
+                color = textColor,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}

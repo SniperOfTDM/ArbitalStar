@@ -14,6 +14,7 @@ import com.sniperoftdm.arbitalstar.ui.permission.AudioPermissionGate
 import com.sniperoftdm.arbitalstar.ui.player.PlayerScreen
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
+import com.sniperoftdm.arbitalstar.ui.wheel.WheelScreen
 
 class MainActivity : ComponentActivity() {
 
@@ -43,6 +44,13 @@ class MainActivity : ComponentActivity() {
                                 playbackViewModel = playbackViewModel,
                                 onOpenWheel = onOpenWheel,
                                 onOpenLibrary = onOpenLibrary
+                            )
+                        },
+                        wheelContent = { onSelectRoute, onReturnToPlayer ->
+                            WheelScreen(
+                                playbackViewModel = playbackViewModel,
+                                onSelectRoute = onSelectRoute,
+                                onReturnToPlayer = onReturnToPlayer
                             )
                         }
                     )
