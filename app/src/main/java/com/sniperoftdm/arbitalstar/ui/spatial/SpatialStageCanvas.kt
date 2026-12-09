@@ -1,0 +1,495 @@
+package com.sniperoftdm.arbitalstar.ui.spatial
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class TrailPoint(
+    val x: Float,
+    val y: Float,
+    var age: Float = 0f,
+    val maxAge: Float = 0.72f
+)
+
+data class AcousticRipple(
+    val x: Float,
+    val y: Float,
+    val angleToHeadRad: Float,
+    val distToHead: Float,
+    val intensity: Float,
+    var age: Float = 0f,
+    val duration: Float = 0.95f
+)
+
+/**
+ * Interactive top-down 8D spatial arena ported from spatial.html.
+ * Coordinate mapping matches SphericalPosition 1:1:
+ *   0° = Front (top), 90° = Right, 180° = Behind (bottom), 270° = Left.
+ */
+@Composable
+fun SpatialStageCanvas(
+    azimuthDeg: Float,
+    distanceM: Float,
+    elevationDeg: Float,
+    rmsEnergy: Float,
+    isHrtfEnabled: Boolean,
+    dtSec: Float,
+    frameTick: Int,
+    accent: Color,
+    onDragStart: () -> Unit,
+    onDragSpherical: (azimuthDeg: Float, distanceM: Float) -> Unit,
+    onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    var stageSizePx by remember { mutableFloatStateOf(300f) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    // Cardinal crossing visual detent & haptic feedback
+    var pulsedCardinal by remember { mutableIntStateOf(-1) }
+    var lastAzimuth by remember { mutableFloatStateOf(azimuthDeg) }
+    var lastCardinalNs by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(pulsedCardinal) {
+        if (pulsedCardinal >= 0) {
+            delay(220L)
+            pulsedCardinal = -1
+        }
+    }
+
+    // Particle buffers updated in frame loop (no allocations in compose tree)
+    val trailPoints = remember { ArrayList<TrailPoint>(56) }
+    val ripples = remember { ArrayList<AcousticRipple>(20) }
+    val rippleState = remember {
+        object {
+            var timer = 0f
+            var lastTick = -1
+        }
+    }
+
+    val stageAlpha by animateFloatAsState(
+        targetValue = if (isHrtfEnabled) 1f else 0.42f,
+        animationSpec = tween(280),
+        label = "stageEnabledAlpha"
+    )
+
+    val latestEnabled by rememberUpdatedState(isHrtfEnabled)
+    val latestOnStart by rememberUpdatedState(onDragStart)
+    val latestOnDrag by rememberUpdatedState(onDragSpherical)
+    val latestOnEnd by rememberUpdatedState(onDragEnd)
+
+    // Convert spherical (azimuthDeg, distanceM) to normalized stage coordinates (nx, ny)
+    // 0° -> (0, -1), 90° -> (+1, 0), 180° -> (0, +1), 270° -> (-1, 0)
+    val normDist = (distanceM / SpatialViewModel.MAX_DISTANCE_M).coerceIn(0f, 1f)
+    val azRad = azimuthDeg * (PI.toFloat() / 180f)
+    val nx = sin(azRad) * normDist
+    val ny = -cos(azRad) * normDist
+
+    // Check cardinal crossings (0°, 90°, 180°, 270°)
+    LaunchedEffect(frameTick) {
+        if (!isHrtfEnabled || normDist < 0.12f) {
+            lastAzimuth = azimuthDeg
+            return@LaunchedEffect
+        }
+        var delta = azimuthDeg - lastAzimuth
+        if (delta > 180f) delta -= 360f
+        if (delta < -180f) delta += 360f
+        lastAzimuth = azimuthDeg
+
+        if (kotlin.math.abs(delta) in 0.05f..70f) {
+            val nowNs = System.nanoTime()
+            if (nowNs - lastCardinalNs > 140_000_000L) {
+                val cardinals = intArrayOf(0, 90, 180, 270)
+                for (c in cardinals) {
+                    val prev = azimuthDeg - delta
+                    val a = (((prev - c) + 540f) % 360f) - 180f
+                    val b = a + delta
+                    if ((a < 0f && b >= 0f) || (a > 0f && b <= 0f)) {
+                        lastCardinalNs = nowNs
+                        pulsedCardinal = c
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .graphicsLayer { alpha = stageAlpha }
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to accent.copy(alpha = 0.09f),
+                        0.48f to Color(0x0AFFFFFF),
+                        1.0f to Color(0x8C060A18)
+                    )
+                )
+            )
+            .border(1.dp, Color(0x26FFFFFF), CircleShape)
+            .onSizeChanged { stageSizePx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!latestEnabled) return@awaitEachGesture
+                    down.consume()
+                    isDragging = true
+                    latestOnStart()
+
+                    fun emitForOffset(pos: Offset) {
+                        val cx = stageSizePx / 2f
+                        val cy = stageSizePx / 2f
+                        val maxR = (stageSizePx / 2f) * 0.84f
+                        var dx = (pos.x - cx) / maxR
+                        var dy = (pos.y - cy) / maxR
+                        val dist = hypot(dx, dy)
+                        if (dist > 1f) {
+                            dx /= dist
+                            dy /= dist
+                        }
+                        val clampedDist = dist.coerceIn(0f, 1f)
+                        val az = if (clampedDist > 0.01f) {
+                            ((atan2(dx, -dy) * (180f / PI.toFloat())) + 360f) % 360f
+                        } else {
+                            0f
+                        }
+                        val distMeters = (clampedDist * SpatialViewModel.MAX_DISTANCE_M)
+                            .coerceIn(SpatialViewModel.MIN_DISTANCE_M, SpatialViewModel.MAX_DISTANCE_M)
+                        latestOnDrag(az, distMeters)
+                    }
+
+                    emitForOffset(down.position)
+                    drag(down.id) { change ->
+                        change.consume()
+                        emitForOffset(change.position)
+                    }
+                    isDragging = false
+                    latestOnEnd()
+                }
+            }
+    ) {
+        // Main 60fps Canvas: distance rings, crosshairs, glowing trail, RMS ripples, clay head & orb
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h / 2f
+            val maxR = (w / 2f) * 0.84f
+
+            val orbX = cx + nx * maxR
+            val orbY = cy + ny * maxR
+            val closeness = (1f - normDist).coerceIn(0f, 1f)
+            val heightNorm = ((elevationDeg - SpatialViewModel.MIN_ELEVATION) /
+                (SpatialViewModel.MAX_ELEVATION - SpatialViewModel.MIN_ELEVATION)).coerceIn(0f, 1f)
+
+            // Update particle physics once per animation frame
+            if (rippleState.lastTick != frameTick) {
+                rippleState.lastTick = frameTick
+                val dt = dtSec.coerceIn(0.001f, 0.05f)
+
+                if (isHrtfEnabled) {
+                    val lastPt = trailPoints.lastOrNull()
+                    val moved = if (lastPt != null) hypot(orbX - lastPt.x, orbY - lastPt.y) else 999f
+                    if (moved > 2.2f) {
+                        trailPoints.add(TrailPoint(orbX, orbY))
+                        if (trailPoints.size > 48) trailPoints.removeAt(0)
+                    }
+                }
+                for (i in trailPoints.lastIndex downTo 0) {
+                    trailPoints[i].age += dt
+                    if (trailPoints[i].age >= trailPoints[i].maxAge) {
+                        trailPoints.removeAt(i)
+                    }
+                }
+
+                // Ripple intensity & cadence modulated by live L/R RMS
+                val rmsBoost = sqrt(rmsEnergy.coerceIn(0f, 1f))
+                val spawnInterval = (0.28f + (1f - closeness) * 0.48f - rmsBoost * 0.14f)
+                    .coerceIn(0.16f, 0.82f)
+                rippleState.timer += dt
+                if (isHrtfEnabled && rippleState.timer >= spawnInterval) {
+                    rippleState.timer = 0f
+                    val distToHead = hypot(cx - orbX, cy - orbY)
+                    val angleToHead = atan2(cy - orbY, cx - orbX)
+                    ripples.add(
+                        AcousticRipple(
+                            x = orbX,
+                            y = orbY,
+                            angleToHeadRad = angleToHead,
+                            distToHead = distToHead,
+                            intensity = (0.45f + rmsBoost * 0.85f).coerceIn(0.4f, 1.3f),
+                            duration = 0.72f + (1f - closeness) * 0.50f
+                        )
+                    )
+                }
+                for (i in ripples.lastIndex downTo 0) {
+                    ripples[i].age += dt
+                    if (ripples[i].age >= ripples[i].duration) {
+                        ripples.removeAt(i)
+                    }
+                }
+            }
+
+            // 1. Concentric Glass Distance Rings
+            val ringColor = Color(0x18FFFFFF)
+            drawCircle(Color(0x04FFFFFF), radius = w * 0.18f, center = Offset(cx, cy))
+            drawCircle(ringColor, radius = w * 0.18f, center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
+            drawCircle(ringColor, radius = w * 0.32f, center = Offset(cx, cy), style = Stroke(1.dp.toPx()))
+            drawCircle(
+                color = Color(0x14FFFFFF),
+                radius = w * 0.45f,
+                center = Offset(cx, cy),
+                style = Stroke(
+                    width = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx()))
+                )
+            )
+
+            // 2. Faint Crosshairs
+            val axisColor = Color(0x10FFFFFF)
+            drawLine(axisColor, Offset(cx, h * 0.09f), Offset(cx, h * 0.91f), 1.dp.toPx())
+            drawLine(axisColor, Offset(w * 0.09f, cy), Offset(w * 0.91f, cy), 1.dp.toPx())
+
+            // 3. Fading Glowing Trail
+            if (trailPoints.size > 1) {
+                for (i in 1 until trailPoints.size) {
+                    val p0 = trailPoints[i - 1]
+                    val p1 = trailPoints[i]
+                    val life = (1f - p1.age / p1.maxAge).coerceIn(0f, 1f)
+                    if (life <= 0f) continue
+                    drawLine(
+                        color = accent.copy(alpha = life * life * 0.58f),
+                        start = Offset(p0.x, p0.y),
+                        end = Offset(p1.x, p1.y),
+                        strokeWidth = max(1.5.dp.toPx(), life * (8.dp.toPx() + closeness * 4.dp.toPx())),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            // 4. Acoustic Ripples Radiating from Orb Toward the Head
+            for (r in ripples) {
+                val t = (r.age / r.duration).coerceIn(0f, 1f)
+                val ease = 1f - (1f - t).pow(2.2f)
+                val fade = (sin(t * PI.toFloat()) * (0.42f + closeness * 0.25f + heightNorm * 0.12f) * r.intensity)
+                    .coerceIn(0f, 1f)
+                val ringRadius = 14.dp.toPx() + ease * max(44.dp.toPx(), r.distToHead * 0.92f)
+
+                // Ambient expanding ring
+                drawCircle(
+                    color = accent.copy(alpha = (fade * 0.32f).coerceIn(0f, 1f)),
+                    radius = ringRadius,
+                    center = Offset(r.x, r.y),
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+
+                // Focused wavefront arc traveling directly toward listener head
+                if (r.distToHead > 18.dp.toPx()) {
+                    val startDeg = (r.angleToHeadRad * (180f / PI.toFloat())) - 36f
+                    drawArc(
+                        color = accent.copy(alpha = (fade * 0.85f).coerceIn(0f, 1f)),
+                        startAngle = startDeg,
+                        sweepAngle = 72f,
+                        useCenter = false,
+                        topLeft = Offset(r.x - ringRadius, r.y - ringRadius),
+                        size = Size(ringRadius * 2f, ringRadius * 2f),
+                        style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+            }
+
+            // 5. Center Clay Head Icon (Top-Down, Nose Pointing Up = 0°)
+            val headW = 40.dp.toPx()
+            val headH = 44.dp.toPx()
+            // Drop shadow
+            drawOval(
+                color = Color(0x88000000),
+                topLeft = Offset(cx - headW / 2f, cy - headH / 2f + 6.dp.toPx()),
+                size = Size(headW, headH)
+            )
+            // Nose pointing up
+            val noseW = 12.dp.toPx()
+            val noseH = 14.dp.toPx()
+            drawOval(
+                brush = Brush.verticalGradient(listOf(Color(0xFF4A5985), Color(0xFF263050))),
+                topLeft = Offset(cx - noseW / 2f, cy - headH / 2f - 5.dp.toPx()),
+                size = Size(noseW, noseH)
+            )
+            // Headphone earcups (left & right)
+            val earW = 9.dp.toPx()
+            val earH = 18.dp.toPx()
+            drawRoundRect(
+                brush = Brush.linearGradient(listOf(Color(0xFF323E61), Color(0xFF192138))),
+                topLeft = Offset(cx - headW / 2f - 5.dp.toPx(), cy - earH / 2f),
+                size = Size(earW, earH),
+                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+            )
+            drawRoundRect(
+                brush = Brush.linearGradient(listOf(Color(0xFF323E61), Color(0xFF192138))),
+                topLeft = Offset(cx + headW / 2f - 4.dp.toPx(), cy - earH / 2f),
+                size = Size(earW, earH),
+                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
+            )
+            // Cranium
+            drawOval(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF3A466B), Color(0xFF222B47), Color(0xFF151C30)),
+                    start = Offset(cx - headW / 2f, cy - headH / 2f),
+                    end = Offset(cx + headW / 2f, cy + headH / 2f)
+                ),
+                topLeft = Offset(cx - headW / 2f, cy - headH / 2f),
+                size = Size(headW, headH)
+            )
+            // Subtle headband arc across center
+            val bandW = 42.dp.toPx()
+            val bandH = 5.dp.toPx()
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        accent.copy(alpha = 0.34f),
+                        Color(0x28FFFFFF),
+                        accent.copy(alpha = 0.34f)
+                    ),
+                    startX = cx - bandW / 2f,
+                    endX = cx + bandW / 2f
+                ),
+                topLeft = Offset(cx - bandW / 2f, cy - bandH / 2f),
+                size = Size(bandW, bandH),
+                cornerRadius = CornerRadius(bandH / 2f, bandH / 2f)
+            )
+
+            // 6. Glowing Clay Sound Source Orb
+            val orbScale = 0.80f + closeness * 0.30f + heightNorm * 0.24f + if (isDragging) 0.08f else 0f
+            val baseOrbR = 19.dp.toPx() * orbScale
+            val haloAlpha = (0.42f + closeness * 0.34f + heightNorm * 0.24f).coerceIn(0.35f, 1f)
+
+            // Outer glowing halo
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        accent.copy(alpha = 0.62f * haloAlpha),
+                        accent.copy(alpha = 0.18f * haloAlpha),
+                        Color.Transparent
+                    ),
+                    center = Offset(orbX, orbY),
+                    radius = baseOrbR * 2.1f
+                ),
+                radius = baseOrbR * 2.1f,
+                center = Offset(orbX, orbY)
+            )
+            // Orb drop shadow
+            drawCircle(
+                color = Color(0x80000000),
+                radius = baseOrbR,
+                center = Offset(orbX, orbY + 6.dp.toPx())
+            )
+            // Clay sphere body
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFFE4FDFF),
+                        0.28f to Color(0xFF52F1FF),
+                        0.68f to accent,
+                        1.0f to Color(0xFF006680)
+                    ),
+                    center = Offset(orbX - baseOrbR * 0.32f, orbY - baseOrbR * 0.32f),
+                    radius = baseOrbR * 1.55f
+                ),
+                radius = baseOrbR,
+                center = Offset(orbX, orbY)
+            )
+            // Bright specular rim
+            drawCircle(
+                color = Color(0xB8FFFFFF),
+                radius = baseOrbR - 0.8.dp.toPx(),
+                center = Offset(orbX, orbY),
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+
+        // Cardinal Angle Labels (0° top, 90° right, 180° bottom, 270° left)
+        CardinalTick("0°", pulsedCardinal == 0, accent, Modifier.align(Alignment.TopCenter).padding(top = 8.dp))
+        CardinalTick("90°", pulsedCardinal == 90, accent, Modifier.align(Alignment.CenterEnd).padding(end = 8.dp))
+        CardinalTick("180°", pulsedCardinal == 180, accent, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+        CardinalTick("270°", pulsedCardinal == 270, accent, Modifier.align(Alignment.CenterStart).padding(start = 8.dp))
+    }
+}
+
+@Composable
+private fun CardinalTick(
+    text: String,
+    pulsed: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (pulsed) 1.22f else 1f,
+        animationSpec = tween(160),
+        label = "cardinalScale"
+    )
+    Text(
+        text = text,
+        color = if (pulsed) accent else GlassClayTokens.TextMuted,
+        fontFamily = FontFamily.Monospace,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+    )
+}
