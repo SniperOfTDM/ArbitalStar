@@ -10,29 +10,38 @@ import java.io.File
 
 @Immutable
 data class LyricLine(
+    val id: Int,
     val timestampMs: Long,
-    val text: String
+    val endTimestampMs: Long,
+    val text: String,
+    val isInterlude: Boolean = false
 )
 
 @Immutable
 data class TrackLyrics(
     val lines: List<LyricLine>,
-    val isSynced: Boolean
+    val isSynced: Boolean,
+    val offsetMs: Long = 0L
 )
 
 /**
- * Loads local sidecar `.lrc` / `.txt` lyrics beside an audio file and parses standard
- * `[mm:ss.xx]` timestamps, with built-in synced showcase lyrics for the 8D demo tracks.
+ * Loads local sidecar `.lrc` / `.txt` lyrics beside an audio file (or saved overrides) and parses
+ * standard `[mm:ss.xx]` timestamps, `[offset:...]` tags, and instrumental/blank interludes.
  */
 object LyricsExtractor {
 
-    private val LRC_TAG_REGEX = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
+    private val LRC_TAG_REGEX = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    private val OFFSET_TAG_REGEX = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
+    private val METADATA_TAG_REGEX = Regex("""^\[[a-zA-Z]+:.*]$""")
+
+    private const val INTRO_INTERLUDE_THRESHOLD_MS = 3_500L
+    private const val GAP_INTERLUDE_THRESHOLD_MS = 7_500L
+    private const val PREV_LINE_HOLD_MS = 3_600L
 
     suspend fun loadForTrack(
         track: Track,
         overridesStore: TrackOverridesStore? = null
     ): TrackLyrics? = withContext(Dispatchers.IO) {
-        // 1. User-saved / LRCLib-fetched custom lyrics override
         overridesStore?.getCustomLyricsRaw(track.id)?.let { raw ->
             parseLrc(raw)?.let { return@withContext it }
         }
@@ -63,7 +72,7 @@ object LyricsExtractor {
                 val plain = content.lineSequence()
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
-                    .map { LyricLine(0L, it) }
+                    .mapIndexed { idx, text -> LyricLine(idx, 0L, 0L, text, isInterlude = false) }
                     .toList()
                 if (plain.isNotEmpty()) {
                     return@withContext TrackLyrics(lines = plain, isSynced = false)
@@ -97,13 +106,34 @@ object LyricsExtractor {
         return LRC_TAG_REGEX.containsMatchIn(text)
     }
 
+    private data class RawEntry(
+        val timestampMs: Long,
+        val text: String,
+        val isBlankBreak: Boolean
+    )
+
     fun parseLrc(raw: String): TrackLyrics? {
-        val synced = mutableListOf<LyricLine>()
+        var offsetMs = 0L
+        val rawEntries = mutableListOf<RawEntry>()
+
         raw.lineSequence().forEach { line ->
-            val matches = LRC_TAG_REGEX.findAll(line).toList()
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@forEach
+
+            OFFSET_TAG_REGEX.find(trimmed)?.let { m ->
+                offsetMs = m.groupValues[1].toLongOrNull() ?: 0L
+                return@forEach
+            }
+
+            val matches = LRC_TAG_REGEX.findAll(trimmed).toList()
             if (matches.isEmpty()) return@forEach
-            val lyricText = line.replace(LRC_TAG_REGEX, "").trim()
-            if (lyricText.isEmpty()) return@forEach
+
+            val lyricText = trimmed.replace(LRC_TAG_REGEX, "").trim()
+            val isExplicitBlank = lyricText.isEmpty() ||
+                lyricText == "..." ||
+                lyricText == "…" ||
+                lyricText == "♪" ||
+                lyricText == "🎵"
 
             matches.forEach { m ->
                 val min = m.groupValues[1].toLongOrNull() ?: 0L
@@ -115,27 +145,113 @@ object LyricsExtractor {
                     3 -> fracRaw.toLongOrNull() ?: 0L
                     else -> 0L
                 }
-                synced.add(LyricLine(timestampMs = min * 60_000L + sec * 1_000L + ms, text = lyricText))
+                val ts = min * 60_000L + sec * 1_000L + ms
+                rawEntries.add(
+                    RawEntry(
+                        timestampMs = ts,
+                        text = if (isExplicitBlank) "" else lyricText,
+                        isBlankBreak = isExplicitBlank
+                    )
+                )
             }
         }
 
-        if (synced.isNotEmpty()) {
-            return TrackLyrics(lines = synced.sortedBy { it.timestampMs }, isSynced = true)
+        if (rawEntries.isNotEmpty()) {
+            val sorted = rawEntries.sortedBy { it.timestampMs }
+            val built = mutableListOf<LyricLine>()
+            var nextId = 0
+
+            // Intro instrumental interlude if the first vocal line begins well after 0:00
+            val first = sorted.first()
+            if (!first.isBlankBreak && first.timestampMs >= INTRO_INTERLUDE_THRESHOLD_MS) {
+                built.add(
+                    LyricLine(
+                        id = nextId++,
+                        timestampMs = 0L,
+                        endTimestampMs = first.timestampMs,
+                        text = "",
+                        isInterlude = true
+                    )
+                )
+            }
+
+            for (i in sorted.indices) {
+                val cur = sorted[i]
+                val next = sorted.getOrNull(i + 1)
+
+                // Collapse consecutive blank entries into a single interlude
+                if (cur.isBlankBreak) {
+                    if (built.lastOrNull()?.isInterlude == true) continue
+                    val endMs = next?.timestampMs ?: (cur.timestampMs + 4_000L)
+                    if (endMs - cur.timestampMs >= 1_200L) {
+                        built.add(
+                            LyricLine(
+                                id = nextId++,
+                                timestampMs = cur.timestampMs,
+                                endTimestampMs = endMs,
+                                text = "",
+                                isInterlude = true
+                            )
+                        )
+                    }
+                    continue
+                }
+
+                val nextTs = next?.timestampMs
+                if (nextTs != null && !next.isBlankBreak && (nextTs - cur.timestampMs) >= GAP_INTERLUDE_THRESHOLD_MS) {
+                    // Long instrumental break between two vocal lines -> end line cleanly and roll 3 dots
+                    val interludeStart = cur.timestampMs + PREV_LINE_HOLD_MS
+                    built.add(
+                        LyricLine(
+                            id = nextId++,
+                            timestampMs = cur.timestampMs,
+                            endTimestampMs = interludeStart,
+                            text = cur.text,
+                            isInterlude = false
+                        )
+                    )
+                    built.add(
+                        LyricLine(
+                            id = nextId++,
+                            timestampMs = interludeStart,
+                            endTimestampMs = nextTs,
+                            text = "",
+                            isInterlude = true
+                        )
+                    )
+                } else {
+                    val endMs = (nextTs ?: (cur.timestampMs + 5_000L)).coerceAtLeast(cur.timestampMs + 500L)
+                    built.add(
+                        LyricLine(
+                            id = nextId++,
+                            timestampMs = cur.timestampMs,
+                            endTimestampMs = endMs,
+                            text = cur.text,
+                            isInterlude = false
+                        )
+                    )
+                }
+            }
+
+            if (built.isNotEmpty()) {
+                return TrackLyrics(lines = built, isSynced = true, offsetMs = offsetMs)
+            }
         }
 
         val plain = raw.lineSequence()
             .map { it.trim() }
-            .filter { it.isNotEmpty() && !it.startsWith("[") }
-            .map { LyricLine(0L, it) }
+            .filter { it.isNotEmpty() && !METADATA_TAG_REGEX.matches(it) }
+            .mapIndexed { idx, text -> LyricLine(idx, 0L, 0L, text, isInterlude = false) }
             .toList()
         return if (plain.isNotEmpty()) TrackLyrics(lines = plain, isSynced = false) else null
     }
 
     fun activeLineIndex(lyrics: TrackLyrics, positionMs: Long): Int {
         if (!lyrics.isSynced || lyrics.lines.isEmpty()) return -1
+        val adjustedPos = positionMs + lyrics.offsetMs + 120L
         var idx = -1
         for (i in lyrics.lines.indices) {
-            if (lyrics.lines[i].timestampMs <= positionMs + 150L) {
+            if (lyrics.lines[i].timestampMs <= adjustedPos) {
                 idx = i
             } else {
                 break
@@ -144,28 +260,26 @@ object LyricsExtractor {
         return idx
     }
 
-    private fun demoOrbitalLyrics(): TrackLyrics = TrackLyrics(
-        isSynced = true,
-        lines = listOf(
-            LyricLine(0L, "ArbitalStar · Real-Time KEMAR HRTF"),
-            LyricLine(3_000L, "Warm stereo pads drifting in orbit"),
-            LyricLine(6_000L, "Switch to 8D Audio to drag sound 360°"),
-            LyricLine(9_000L, "Crisp arpeggios reveal binaural ITD"),
-            LyricLine(12_000L, "Try Gyro Lock to anchor audio in space"),
-            LyricLine(15_000L, "Rotate your phone · feel the stage stay fixed"),
-            LyricLine(18_000L, "Tap any lyric line to seek instantaneously"),
-            LyricLine(21_000L, "Zero-jitter C++20 Oboe audio pipeline")
-        )
-    )
+    private fun demoOrbitalLyrics(): TrackLyrics = parseLrc(
+        """
+        [00:00.00] ArbitalStar · Real-Time KEMAR HRTF
+        [00:03.00] Warm stereo pads drifting in orbit
+        [00:06.00] Switch to 8D Audio to drag sound 360°
+        [00:09.00] Crisp arpeggios reveal binaural ITD
+        [00:12.00] Try Gyro Lock to anchor audio in space
+        [00:15.00] Rotate your phone · feel the stage stay fixed
+        [00:18.00] Tap any lyric line to seek instantaneously
+        [00:21.00] Zero-jitter C++20 Oboe audio pipeline
+        """.trimIndent()
+    )!!
 
-    private fun demoBinauralLyrics(): TrackLyrics = TrackLyrics(
-        isSynced = true,
-        lines = listOf(
-            LyricLine(0L, "Binaural Pulse · Acoustic Localization"),
-            LyricLine(4_000L, "High-frequency woodblock transients"),
-            LyricLine(8_000L, "Hear front vs. behind pinna cues"),
-            LyricLine(12_000L, "Watch the live L/R ear ILD meters"),
-            LyricLine(16_000L, "Hold Stereo A/B to hear raw vs. 8D")
-        )
-    )
+    private fun demoBinauralLyrics(): TrackLyrics = parseLrc(
+        """
+        [00:00.00] Binaural Pulse · Acoustic Localization
+        [00:04.00] High-frequency woodblock transients
+        [00:08.00] Hear front vs. behind pinna cues
+        [00:12.00] Watch the live L/R ear ILD meters
+        [00:16.00] Hold Stereo A/B to hear raw vs. 8D
+        """.trimIndent()
+    )!!
 }
