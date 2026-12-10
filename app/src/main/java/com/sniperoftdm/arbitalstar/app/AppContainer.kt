@@ -4,6 +4,7 @@ import android.content.Context
 import com.sniperoftdm.arbitalstar.engine.OboeSpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialSensorTracker
+import com.sniperoftdm.arbitalstar.extractors.AudioQualityExtractor
 import com.sniperoftdm.arbitalstar.library.DefaultLibraryRepository
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
 import com.sniperoftdm.arbitalstar.library.db.LibraryDatabase
@@ -46,6 +47,8 @@ class AppContainer(context: Context) {
     val spatialSensorTracker: SpatialSensorTracker = SpatialSensorTracker(appContext)
     val artworkLoader: ArtworkLoader = ArtworkLoader(appContext)
     val demoTrackGenerator: DemoTrackGenerator = DemoTrackGenerator(appContext)
+    val settingsStore: AppSettingsStore = AppSettingsStore(appContext)
+    val audioQualityExtractor: AudioQualityExtractor = AudioQualityExtractor(appContext)
 
     val viewModelFactory: AppViewModelFactory = AppViewModelFactory(this)
 }

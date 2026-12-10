@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
@@ -79,6 +80,34 @@ class DefaultLibraryRepository(
         return combine(playlistDao.observePlaylistWithTracks(playlistId), rawTracks) { record, tracks ->
             val trackMap = tracks.associateBy { it.id }
             record?.toDomain(trackMap)
+        }
+    }
+
+    override fun observeFavoriteTrackIds(): Flow<Set<Long>> {
+        return playlistDao.observePlaylistsWithTracks().map { lists ->
+            val fav = lists.firstOrNull { it.playlist.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) }
+            fav?.trackRecords?.map { it.trackId }?.toSet() ?: emptySet()
+        }
+    }
+
+    override suspend fun toggleFavorite(trackId: Long): Boolean {
+        val all = playlistDao.observePlaylistsWithTracks().first()
+        val existing = all.firstOrNull { it.playlist.name.equals(FAVORITES_PLAYLIST_NAME, ignoreCase = true) }
+        if (existing == null) {
+            createPlaylist(
+                name = FAVORITES_PLAYLIST_NAME,
+                initialTrackIds = listOf(trackId),
+                description = "Your hearted favorite tracks"
+            )
+            return true
+        }
+        val alreadyFav = existing.trackRecords.any { it.trackId == trackId }
+        if (alreadyFav) {
+            removeTrackFromPlaylist(existing.playlist.id, trackId)
+            return false
+        } else {
+            addTracksToPlaylist(existing.playlist.id, listOf(trackId))
+            return true
         }
     }
 
@@ -209,5 +238,9 @@ class DefaultLibraryRepository(
             updatedAtMs = playlist.updatedAtMs,
             tracks = resolvedTracks
         )
+    }
+
+    companion object {
+        const val FAVORITES_PLAYLIST_NAME = "Favorites"
     }
 }

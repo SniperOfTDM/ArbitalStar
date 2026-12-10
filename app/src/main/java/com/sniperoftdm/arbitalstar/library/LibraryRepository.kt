@@ -36,6 +36,9 @@ interface LibraryRepository {
 
     fun observePlaylist(playlistId: Long): Flow<Playlist?>
 
+    fun observeFavoriteTrackIds(): Flow<Set<Long>>
+    suspend fun toggleFavorite(trackId: Long): Boolean
+
     fun search(query: String): Flow<LibrarySearchResult>
 
     fun updateFilter(filter: LibraryFilter)

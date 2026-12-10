@@ -1,0 +1,129 @@
+package com.sniperoftdm.arbitalstar.app
+
+import android.content.Context
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.random.Random
+
+@Immutable
+data class WheelColorSwatch(
+    val name: String,
+    val argb: Long
+) {
+    val color: Color get() = Color(argb)
+}
+
+@Immutable
+data class AppSettings(
+    val showAudioQualityBadge: Boolean = true,
+    val randomizeWheelColors: Boolean = false,
+    val wheelColorsByRoute: Map<String, Long> = DEFAULT_WHEEL_COLORS
+) {
+    fun colorForRoute(route: String): Color {
+        val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
+        return Color(argb)
+    }
+
+    companion object {
+        val AVAILABLE_SWATCHES: List<WheelColorSwatch> = listOf(
+            WheelColorSwatch("Electric Cyan", 0xFF00F0FFL),
+            WheelColorSwatch("Crimson Pulse", 0xFFFF3B6BL),
+            WheelColorSwatch("Neon Violet", 0xFFA855F7L),
+            WheelColorSwatch("Emerald Mint", 0xFF10F5A0L),
+            WheelColorSwatch("Solar Amber", 0xFFFFB020L),
+            WheelColorSwatch("Cobalt Glow", 0xFF3B82F6L),
+            WheelColorSwatch("Coral Sunset", 0xFFFF6B4AL),
+            WheelColorSwatch("Magenta Spark", 0xFFEC4899L)
+        )
+
+        val DEFAULT_WHEEL_COLORS: Map<String, Long> = mapOf(
+            ArbitalRoutes.PLAYER to 0xFF00F0FFL,     // Electric Cyan
+            ArbitalRoutes.LIBRARY to 0xFF3B82F6L,    // Cobalt Glow
+            ArbitalRoutes.EQUALIZER to 0xFFFF3B6BL,  // Crimson Pulse
+            ArbitalRoutes.SPATIAL to 0xFFA855F7L,    // Neon Violet
+            ArbitalRoutes.SETTINGS to 0xFF10F5A0L    // Emerald Mint
+        )
+    }
+}
+
+/**
+ * Persists user UI/audio display preferences (Red/Hi-Res Audio quality badge toggle,
+ * per-screen Wheel colors, and random-color mode) in SharedPreferences.
+ */
+class AppSettingsStore(context: Context) {
+
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    fun setShowAudioQualityBadge(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_QUALITY_BADGE, show).apply()
+        _settings.value = _settings.value.copy(showAudioQualityBadge = show)
+    }
+
+    fun setRandomizeWheelColors(randomize: Boolean) {
+        prefs.edit().putBoolean(KEY_RANDOMIZE_WHEEL, randomize).apply()
+        _settings.value = _settings.value.copy(randomizeWheelColors = randomize)
+    }
+
+    fun setWheelColorForRoute(route: String, argb: Long) {
+        val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
+            put(route, argb)
+        }
+        prefs.edit().putLong(routeColorKey(route), argb).apply()
+        _settings.value = _settings.value.copy(wheelColorsByRoute = updated)
+    }
+
+    fun shuffleWheelPalette() {
+        val pool = AppSettings.AVAILABLE_SWATCHES.shuffled(Random.Default)
+        val routes = AppSettings.DEFAULT_WHEEL_COLORS.keys.toList()
+        val updated = mutableMapOf<String, Long>()
+        val editor = prefs.edit()
+        routes.forEachIndexed { idx, route ->
+            val argb = pool[idx % pool.size].argb
+            updated[route] = argb
+            editor.putLong(routeColorKey(route), argb)
+        }
+        editor.apply()
+        _settings.value = _settings.value.copy(wheelColorsByRoute = updated)
+    }
+
+    fun resetWheelColors() {
+        val editor = prefs.edit()
+        AppSettings.DEFAULT_WHEEL_COLORS.forEach { (route, argb) ->
+            editor.putLong(routeColorKey(route), argb)
+        }
+        editor.putBoolean(KEY_RANDOMIZE_WHEEL, false)
+        editor.apply()
+        _settings.value = _settings.value.copy(
+            randomizeWheelColors = false,
+            wheelColorsByRoute = AppSettings.DEFAULT_WHEEL_COLORS
+        )
+    }
+
+    private fun load(): AppSettings {
+        val showQuality = prefs.getBoolean(KEY_SHOW_QUALITY_BADGE, true)
+        val randomize = prefs.getBoolean(KEY_RANDOMIZE_WHEEL, false)
+        val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
+            prefs.getLong(routeColorKey(route), def)
+        }
+        return AppSettings(
+            showAudioQualityBadge = showQuality,
+            randomizeWheelColors = randomize,
+            wheelColorsByRoute = colors
+        )
+    }
+
+    private fun routeColorKey(route: String) = "wheel_color_$route"
+
+    companion object {
+        private const val PREFS_NAME = "arbiter_app_settings"
+        private const val KEY_SHOW_QUALITY_BADGE = "show_audio_quality_badge"
+        private const val KEY_RANDOMIZE_WHEEL = "randomize_wheel_colors"
+    }
+}

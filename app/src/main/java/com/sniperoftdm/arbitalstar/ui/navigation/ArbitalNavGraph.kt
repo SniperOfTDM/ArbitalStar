@@ -19,6 +19,7 @@ object ArbitalRoutes {
     const val LIBRARY = "library"
     const val EQUALIZER = "equalizer"
     const val SPATIAL = "spatial"
+    const val SETTINGS = "settings"
 }
 
 /**
