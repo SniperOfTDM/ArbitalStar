@@ -46,6 +46,9 @@ class OboeSpatialEngine(
     private val _outputDeviceType = MutableStateFlow(OutputDeviceType.SPEAKER)
     override val outputDeviceType: StateFlow<OutputDeviceType> = _outputDeviceType.asStateFlow()
 
+    private val _allowSpeakerPreview = MutableStateFlow(false)
+    override val allowSpeakerPreview: StateFlow<Boolean> = _allowSpeakerPreview.asStateFlow()
+
     private val _positionMs = MutableStateFlow(0L)
     override val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
@@ -249,6 +252,11 @@ class OboeSpatialEngine(
         syncNativeSpatialEnabled()
     }
 
+    override fun setAllowSpeakerPreview(allow: Boolean) {
+        _allowSpeakerPreview.value = allow
+        syncNativeSpatialEnabled()
+    }
+
     override fun startAlgorithmicPath(path: SpatialPath) {
         stopAlgorithmicPath()
         _activeMode.value = SpatialMode.ALGORITHMIC
@@ -430,7 +438,11 @@ class OboeSpatialEngine(
     }
 
     private fun isSpatialEffectivelyActive(): Boolean {
-        return _isEnabled.value && (!requireHeadphonesForSpatial || _outputDeviceType.value.isHeadphones)
+        return _isEnabled.value && (
+            !requireHeadphonesForSpatial ||
+                _outputDeviceType.value.isHeadphones ||
+                _allowSpeakerPreview.value
+            )
     }
 
     private fun syncNativeSpatialEnabled() {

@@ -32,6 +32,7 @@ class SpatialViewModel(
     val isHrtfEnabled: StateFlow<Boolean> = spatialEngine.isEnabled
     val activeMode: StateFlow<SpatialMode> = spatialEngine.activeMode
     val outputDeviceType: StateFlow<OutputDeviceType> = spatialEngine.outputDeviceType
+    val allowSpeakerPreview: StateFlow<Boolean> = spatialEngine.allowSpeakerPreview
     val sourcePosition: StateFlow<SpatialPosition> = spatialEngine.sourcePosition
 
     private val _orbitSpeed = MutableStateFlow(0.55f)
@@ -53,6 +54,10 @@ class SpatialViewModel(
             _isRandom3d.value = false
         }
         spatialEngine.setEnabled(enabled)
+    }
+
+    fun setAllowSpeakerPreview(allow: Boolean) {
+        spatialEngine.setAllowSpeakerPreview(allow)
     }
 
     fun setSourceSpherical(azimuthDeg: Float, elevationDeg: Float, distanceM: Float) {

@@ -22,6 +22,7 @@ interface SpatialEngine {
     val activeMode: StateFlow<SpatialMode>
     val sourcePosition: StateFlow<SpatialPosition>
     val outputDeviceType: StateFlow<OutputDeviceType>
+    val allowSpeakerPreview: StateFlow<Boolean>
     val positionMs: StateFlow<Long>
     val durationMs: StateFlow<Long>
     val eqEnabled: StateFlow<Boolean>
@@ -43,6 +44,7 @@ interface SpatialEngine {
     fun setSourcePosition(azimuthDeg: Float, elevationDeg: Float, distance: Float)
     fun setSourceCartesian(position: SpatialPosition)
     fun setEnabled(enabled: Boolean)
+    fun setAllowSpeakerPreview(allow: Boolean)
 
     fun startAlgorithmicPath(path: SpatialPath)
     fun stopAlgorithmicPath()

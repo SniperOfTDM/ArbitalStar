@@ -81,6 +81,7 @@ fun SpatialScreen(
     val isHrtfEnabled by spatialViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
     val activeMode by spatialViewModel.activeMode.collectAsStateWithLifecycle()
     val outputDeviceType by spatialViewModel.outputDeviceType.collectAsStateWithLifecycle()
+    val allowSpeakerPreview by spatialViewModel.allowSpeakerPreview.collectAsStateWithLifecycle()
     val orbitSpeed by spatialViewModel.orbitSpeed.collectAsStateWithLifecycle()
     val isRandom3d by spatialViewModel.isRandom3d.collectAsStateWithLifecycle()
     val activeSnapPreset by spatialViewModel.activeSnapPreset.collectAsStateWithLifecycle()
@@ -196,9 +197,15 @@ fun SpatialScreen(
                             letterSpacing = (-0.4).sp
                         )
                     }
+                    val isEffectivelyActive = isHrtfEnabled && (outputDeviceType.isHeadphones || allowSpeakerPreview)
                     Text(
-                        text = if (isHrtfEnabled) "KEMAR HRTF STAGE" else "STEREO BYPASS",
-                        color = GlassClayTokens.TextMuted,
+                        text = when {
+                            !isHrtfEnabled -> "STEREO BYPASS"
+                            outputDeviceType.isHeadphones -> "KEMAR HRTF STAGE"
+                            allowSpeakerPreview -> "SPEAKER PREVIEW · HRTF ON"
+                            else -> "HRTF PAUSED · CONNECT HEADPHONES"
+                        },
+                        color = if (isEffectivelyActive) accent.copy(alpha = 0.88f) else GlassClayTokens.TextMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.8.sp
@@ -215,7 +222,7 @@ fun SpatialScreen(
                 )
             }
 
-            // Headphone warning glass banner when speakers/non-headphones are active
+            // Headphone warning glass banner + optional Speaker Preview override
             AnimatedVisibility(
                 visible = !outputDeviceType.isHeadphones,
                 enter = fadeIn(tween(220)) + expandVertically(),
@@ -224,9 +231,9 @@ fun SpatialScreen(
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
                     cornerRadius = 16.dp,
-                    backgroundColor = accent.copy(alpha = 0.10f),
-                    borderColor = accent.copy(alpha = 0.36f),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                    backgroundColor = accent.copy(alpha = if (allowSpeakerPreview) 0.14f else 0.08f),
+                    borderColor = accent.copy(alpha = if (allowSpeakerPreview) 0.48f else 0.30f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -235,11 +242,29 @@ fun SpatialScreen(
                     ) {
                         AppIcons.Headphones(color = accent, size = 18.dp)
                         Text(
-                            text = "Use headphones for 3D audio",
+                            text = if (allowSpeakerPreview) {
+                                "Speaker preview active (best on headphones)"
+                            } else {
+                                "HRTF paused on speaker · plug in headphones"
+                            },
                             color = GlassClayTokens.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
                         )
+                        ClayButton(
+                            onClick = { spatialViewModel.setAllowSpeakerPreview(!allowSpeakerPreview) },
+                            isAccent = allowSpeakerPreview,
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (allowSpeakerPreview) "Preview ON" else "Preview",
+                                color = if (allowSpeakerPreview) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }

@@ -63,9 +63,10 @@ class SpatialPathGenerator(private val config: GeneratorConfig) {
 
     private fun generateSnapToExtreme(): SpatialPosition {
         val dominantAxis = random.nextInt(3)
-        val sign = if (random.nextBoolean()) 10f else -10f
-        val nonDom1 = (random.nextInt(3) - 1) * 10f
-        val nonDom2 = (random.nextInt(3) - 1) * 10f
+        val radius = 2.0f
+        val sign = if (random.nextBoolean()) radius else -radius
+        val nonDom1 = (random.nextInt(3) - 1) * (radius * 0.55f)
+        val nonDom2 = (random.nextInt(3) - 1) * (radius * 0.55f)
 
         return when (dominantAxis) {
             0 -> SpatialPosition(sign, nonDom1, nonDom2)
@@ -75,11 +76,10 @@ class SpatialPathGenerator(private val config: GeneratorConfig) {
     }
 
     private fun generateFreeRange(): SpatialPosition {
-        return SpatialPosition(
-            x = (random.nextFloat() * 20f) - 10f,
-            y = (random.nextFloat() * 20f) - 10f,
-            z = (random.nextFloat() * 20f) - 10f
-        )
+        val azimuthDeg = random.nextFloat() * 360f
+        val elevationDeg = -35f + random.nextFloat() * 100f // [-35°, +65°]
+        val distanceM = 0.85f + random.nextFloat() * 1.50f  // [0.85 m, 2.35 m] inside 3.0 m radar
+        return SphericalPosition(azimuthDeg, elevationDeg, distanceM).toCartesian()
     }
 
     private fun getDominantAxis(pos: SpatialPosition): Axis {
