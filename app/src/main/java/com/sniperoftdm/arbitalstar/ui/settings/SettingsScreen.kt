@@ -3,6 +3,7 @@ package com.sniperoftdm.arbitalstar.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
+import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
@@ -71,6 +73,7 @@ fun SettingsScreen(
     onOpenPlayer: () -> Unit
 ) {
     val settings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
+    val sleepTimer by playbackViewModel.sleepTimer.collectAsStateWithLifecycle()
     val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
     val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
     val accent = LocalArtworkPalette.current.accent
@@ -179,6 +182,117 @@ fun SettingsScreen(
                         onCheckedChange = { settingsStore.setShowAudioQualityBadge(it) },
                         contentDescription = "Toggle Red Audio quality badge"
                     )
+                }
+            }
+
+            // CARD 2: Sleep Timer with Smooth 10s Audio Fade-Out
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Sleep Timer",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when {
+                                    sleepTimer.stopAfterCurrentTrack -> "Pausing after current track finishes"
+                                    sleepTimer.remainingMs > 0L -> "Pausing in ${formatDurationMs(sleepTimer.remainingMs)}"
+                                    else -> "Auto-pause with gentle volume fade-out"
+                                },
+                                color = if (sleepTimer.isActive) accent else GlassClayTokens.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = if (sleepTimer.isActive) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+
+                        if (sleepTimer.isActive) {
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.cancelSleepTimer()
+                                },
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "Cancel",
+                                    color = GlassClayTokens.Danger,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(5, 10, 15, 30, 45, 60).forEach { mins ->
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.startSleepTimer(mins)
+                                },
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "${mins}m",
+                                    color = GlassClayTokens.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                playbackViewModel.setSleepTimerEndOfTrack()
+                            },
+                            isHighlighted = sleepTimer.stopAfterCurrentTrack,
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "End of Track",
+                                color = if (sleepTimer.stopAfterCurrentTrack) accent else GlassClayTokens.TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Smooth 10s volume fade-out",
+                            color = GlassClayTokens.TextSecondary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        ClayToggleSwitch(
+                            checked = sleepTimer.fadeOutEnabled,
+                            onCheckedChange = { playbackViewModel.setSleepTimerFadeOut(it) },
+                            contentDescription = "Toggle sleep timer fade out"
+                        )
+                    }
                 }
             }
 

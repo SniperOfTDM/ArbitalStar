@@ -34,6 +34,14 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+data class SleepTimerState(
+    val remainingMs: Long = 0L,
+    val fadeOutEnabled: Boolean = true,
+    val stopAfterCurrentTrack: Boolean = false
+) {
+    val isActive: Boolean get() = remainingMs > 0L || stopAfterCurrentTrack
+}
+
 /**
  * Activity-scoped playback coordinator — the ONLY place that talks to
  * SpatialEngine + QueueManager for playback, checkpoint restore, and track completion.
@@ -94,8 +102,12 @@ class PlaybackViewModel(
     private val _playbackError = MutableStateFlow<String?>(null)
     val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
 
+    private val _sleepTimer = MutableStateFlow(SleepTimerState())
+    val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
+
     private val engineMutex = Mutex()
     private var waveformJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private var preloadedNextTrackId: Long = Long.MIN_VALUE
     @Volatile
     private var isRestoringSession = false
@@ -106,6 +118,13 @@ class PlaybackViewModel(
     init {
         spatialEngine.setOnTrackCompletedListener {
             viewModelScope.launch {
+                if (_sleepTimer.value.stopAfterCurrentTrack) {
+                    _sleepTimer.value = _sleepTimer.value.copy(stopAfterCurrentTrack = false)
+                    spatialEngine.pause()
+                    spatialEngine.setVolume(1.0f)
+                    queueManager.savePosition(0L)
+                    return@launch
+                }
                 val prevUid = queueManager.currentItem.value?.uid
                 val nextItem = queueManager.next(userInitiated = false)
                 if (nextItem != null && nextItem.uid == prevUid) {
@@ -207,6 +226,65 @@ class PlaybackViewModel(
         viewModelScope.launch {
             libraryRepository.toggleFavorite(track.id)
         }
+    }
+
+    fun startSleepTimer(durationMinutes: Int, fadeOut: Boolean = _sleepTimer.value.fadeOutEnabled) {
+        sleepTimerJob?.cancel()
+        spatialEngine.setVolume(1.0f)
+        val totalMs = durationMinutes.coerceAtLeast(1) * 60_000L
+        val endTimeMs = System.currentTimeMillis() + totalMs
+        _sleepTimer.value = SleepTimerState(
+            remainingMs = totalMs,
+            fadeOutEnabled = fadeOut,
+            stopAfterCurrentTrack = false
+        )
+
+        sleepTimerJob = viewModelScope.launch {
+            while (isActive) {
+                val remaining = (endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                val fadeEnabled = _sleepTimer.value.fadeOutEnabled
+                _sleepTimer.value = _sleepTimer.value.copy(remainingMs = remaining)
+
+                if (fadeEnabled && remaining in 1L..SLEEP_FADE_DURATION_MS) {
+                    val gain = (remaining.toFloat() / SLEEP_FADE_DURATION_MS.toFloat()).coerceIn(0f, 1f)
+                    spatialEngine.setVolume(gain)
+                }
+
+                if (remaining <= 0L) {
+                    if (spatialEngine.isPlaying.value) {
+                        spatialEngine.pause()
+                        queueManager.savePosition(spatialEngine.getPositionMs())
+                    }
+                    spatialEngine.setVolume(1.0f)
+                    _sleepTimer.value = SleepTimerState(fadeOutEnabled = fadeEnabled)
+                    break
+                }
+                delay(250L)
+            }
+        }
+    }
+
+    fun setSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        spatialEngine.setVolume(1.0f)
+        _sleepTimer.value = _sleepTimer.value.copy(
+            remainingMs = 0L,
+            stopAfterCurrentTrack = true
+        )
+    }
+
+    fun setSleepTimerFadeOut(enabled: Boolean) {
+        _sleepTimer.value = _sleepTimer.value.copy(fadeOutEnabled = enabled)
+        if (!enabled) {
+            spatialEngine.setVolume(1.0f)
+        }
+    }
+
+    fun cancelSleepTimer() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        spatialEngine.setVolume(1.0f)
+        _sleepTimer.value = SleepTimerState(fadeOutEnabled = _sleepTimer.value.fadeOutEnabled)
     }
 
     /**
@@ -402,5 +480,6 @@ class PlaybackViewModel(
         private const val CHECKPOINT_SAVE_INTERVAL_MS = 5_000L
         private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
         private const val WAVEFORM_PRELOAD_WINDOW_MS = 30_000L
+        private const val SLEEP_FADE_DURATION_MS = 10_000L
     }
 }

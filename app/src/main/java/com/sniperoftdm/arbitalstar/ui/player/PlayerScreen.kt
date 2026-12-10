@@ -78,9 +78,11 @@ import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClayCircleButton
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
+import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
+import com.sniperoftdm.arbitalstar.ui.viewmodel.SleepTimerState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 
@@ -111,6 +113,7 @@ fun PlayerScreen(
     val playbackError by playbackViewModel.playbackError.collectAsStateWithLifecycle()
     val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
     val eqEnabled by playbackViewModel.eqEnabled.collectAsStateWithLifecycle()
+    val sleepTimer by playbackViewModel.sleepTimer.collectAsStateWithLifecycle()
 
     val accent = LocalArtworkPalette.current.accent
 
@@ -170,6 +173,7 @@ fun PlayerScreen(
                         isFavorite = isFavorite,
                         isHrtfEnabled = isHrtfEnabled,
                         eqEnabled = eqEnabled,
+                        sleepTimer = sleepTimer,
                         accent = accent,
                         artworkLoader = playbackViewModel.artworkLoader,
                         onOpenWheel = onOpenWheel,
@@ -189,7 +193,8 @@ fun PlayerScreen(
                             }
                         },
                         onOpenSpatial = onOpenSpatial,
-                        onOpenEqualizer = onOpenEqualizer
+                        onOpenEqualizer = onOpenEqualizer,
+                        onOpenSettings = onOpenSettings
                     )
 
                     // Spotify-style acoustic bass/energy waveform seek bar (preloaded at <= 30s remaining)
@@ -581,6 +586,7 @@ private fun TrackMetadataHeader(
     isFavorite: Boolean,
     isHrtfEnabled: Boolean,
     eqEnabled: Boolean,
+    sleepTimer: SleepTimerState,
     accent: Color,
     artworkLoader: ArtworkLoader,
     onOpenWheel: () -> Unit,
@@ -588,7 +594,8 @@ private fun TrackMetadataHeader(
     onOpenArtist: () -> Unit,
     onOpenAlbum: () -> Unit,
     onOpenSpatial: () -> Unit,
-    onOpenEqualizer: () -> Unit
+    onOpenEqualizer: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val heartScale by animateFloatAsState(
@@ -717,12 +724,20 @@ private fun TrackMetadataHeader(
                     Spacer(Modifier.width(1.dp))
                 }
 
-                // Compact quick DSP pills (8D / EQ) tucked cleanly on the right
+                // Compact quick DSP pills (8D / EQ / active Sleep Timer) tucked cleanly on the right
                 Row(
                     modifier = Modifier.padding(start = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (sleepTimer.isActive) {
+                        MicroDspChip(
+                            label = if (sleepTimer.stopAfterCurrentTrack) "END" else formatDurationMs(sleepTimer.remainingMs),
+                            active = true,
+                            accent = Color(0xFFFFB020),
+                            onClick = onOpenSettings
+                        )
+                    }
                     MicroDspChip(
                         label = "8D",
                         active = isHrtfEnabled,
