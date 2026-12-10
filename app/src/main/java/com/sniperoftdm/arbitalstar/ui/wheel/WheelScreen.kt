@@ -1,6 +1,7 @@
 package com.sniperoftdm.arbitalstar.ui.wheel
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -9,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,7 +58,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -70,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sniperoftdm.arbitalstar.app.AppSettings
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
@@ -77,8 +82,9 @@ import com.sniperoftdm.arbitalstar.ui.common.PlayingBarsIndicator
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
-import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
+import kotlin.random.Random
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -96,8 +102,8 @@ object WheelPhysics {
     val ITEM_SIZE_DP = 92.dp
     val ITEM_SPACING_DP = 122.dp
     val SLOT_SIZE_DP = 136.dp
-    val ARC_DEPTH_DP = 6.dp
-    val MAX_ARC_OFFSET_DP = 28.dp
+    val ARC_DEPTH_DP = 14.dp
+    val MAX_ARC_OFFSET_DP = 64.dp
 
     const val FOCUS_SCALE = 1.30f
     const val VELOCITY_THRESHOLD_DP_PER_SEC = 620f  // Above this: fast scroll (scale 1, dim title only)
@@ -140,6 +146,11 @@ private val WHEEL_ITEMS = listOf(
         route = ArbitalRoutes.SPATIAL,
         name = "8D Audio",
         description = "Drag the sound around your head."
+    ),
+    WheelMenuItem(
+        route = ArbitalRoutes.SETTINGS,
+        name = "Settings",
+        description = "Red Audio badge & wheel colors."
     )
 )
 
@@ -155,7 +166,7 @@ fun WheelScreen(
 ) {
     val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
     val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
-    val accent = LocalArtworkPalette.current.accent
+    val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -274,8 +285,54 @@ fun WheelScreen(
     val focusedItemIndex = positiveMod(nearestVirtual, WHEEL_ITEMS.size)
     val focusedItem = WHEEL_ITEMS[focusedItemIndex]
 
+    // Per-screen dynamic color: user-selected swatch from Settings OR fresh random color on each focus change
+    var randomAccentColor by remember { mutableStateOf(appSettings.colorForRoute(focusedItem.route)) }
+    LaunchedEffect(focusedItemIndex, appSettings.randomizeWheelColors) {
+        if (appSettings.randomizeWheelColors) {
+            val candidates = AppSettings.AVAILABLE_SWATCHES
+                .map { it.color }
+                .filter { it != randomAccentColor }
+            randomAccentColor = candidates.random(Random.Default)
+        }
+    }
+    val targetWheelAccent = if (appSettings.randomizeWheelColors) {
+        randomAccentColor
+    } else {
+        appSettings.colorForRoute(focusedItem.route)
+    }
+    val accent by animateColorAsState(
+        targetValue = targetWheelAccent,
+        animationSpec = tween(360),
+        label = "wheelScreenAccent"
+    )
+    val wheelPalette = remember(accent) {
+        TrackArtworkPalette(
+            accent = accent,
+            orb1 = lerp(Color(0xFF0A1226), accent, 0.34f),
+            orb2 = lerp(Color(0xFF070C1B), accent, 0.22f),
+            orb3 = lerp(Color(0xFF050914), accent, 0.16f)
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        AmbientGradientBackground()
+        AmbientGradientBackground(palette = wheelPalette)
+
+        // Curved half-circle frosted arc track behind the right-side wheel (matching Mockup 1)
+        WheelArcRailCanvas(
+            accent = accent,
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Small tilted pop-out micro-animations sprinkled around the focused screen name
+        WheelMicroAnimationsOverlay(
+            route = focusedItem.route,
+            isFastScrolling = isFastScrolling,
+            accent = accent,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        )
 
         // Top "Now Playing" glass mini-bar (tapping returns to Player)
         WheelNowPlayingBar(
@@ -801,7 +858,8 @@ private fun WheelClayItem(
                 ArbitalRoutes.PLAYER -> AppIcons.PlaySolid(color = iconColor, size = 26.dp)
                 ArbitalRoutes.LIBRARY -> AppIcons.LibraryStacks(color = iconColor, size = 26.dp)
                 ArbitalRoutes.EQUALIZER -> AppIcons.EqualizerSliders(color = iconColor, size = 26.dp)
-                else -> AppIcons.SpatialOrbits(color = iconColor, size = 27.dp)
+                ArbitalRoutes.SPATIAL -> AppIcons.SpatialOrbits(color = iconColor, size = 27.dp)
+                else -> AppIcons.SettingsGear(color = iconColor, size = 25.dp)
             }
             Text(
                 text = item.name,
@@ -811,5 +869,53 @@ private fun WheelClayItem(
                 maxLines = 1
             )
         }
+    }
+}
+
+/**
+ * Frosted curved half-circle glass rail sweeping along the right side of the Wheel screen
+ * (matching Mockup 1's concentric arc track).
+ */
+@Composable
+private fun WheelArcRailCanvas(
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val cy = size.height * 0.5f
+        val wheelCenterX = size.width - 98.dp.toPx()
+        val arcRadius = size.height * 0.58f
+        val circleCenterX = wheelCenterX + arcRadius
+        val railThickness = 112.dp.toPx()
+
+        // Soft tinted translucent curved track band
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.78f to Color.Transparent,
+                    0.87f to accent.copy(alpha = 0.06f),
+                    0.93f to Color(0x14FFFFFF),
+                    1.0f to Color.Transparent
+                ),
+                center = Offset(circleCenterX, cy),
+                radius = arcRadius + railThickness * 0.52f
+            ),
+            radius = arcRadius + railThickness * 0.52f,
+            center = Offset(circleCenterX, cy)
+        )
+
+        // Outer & inner crisp glass track borders
+        drawCircle(
+            color = accent.copy(alpha = 0.22f),
+            radius = arcRadius + railThickness * 0.44f,
+            center = Offset(circleCenterX, cy),
+            style = Stroke(width = 1.2.dp.toPx())
+        )
+        drawCircle(
+            color = Color(0x20FFFFFF),
+            radius = arcRadius - railThickness * 0.44f,
+            center = Offset(circleCenterX, cy),
+            style = Stroke(width = 1.1.dp.toPx())
+        )
     }
 }
