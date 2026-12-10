@@ -1,5 +1,6 @@
 package com.sniperoftdm.arbitalstar.library
 
+import com.sniperoftdm.arbitalstar.app.TrackOverridesStore
 import com.sniperoftdm.arbitalstar.extractors.CollectionExtractors
 import com.sniperoftdm.arbitalstar.extractors.PlaylistCodec
 import com.sniperoftdm.arbitalstar.library.db.PlaylistDao
@@ -33,19 +34,28 @@ class DefaultLibraryRepository(
     private val scanner: MediaStoreScanner,
     private val playlistDao: PlaylistDao,
     scope: CoroutineScope,
-    initialFilter: LibraryFilter = LibraryFilter()
+    initialFilter: LibraryFilter = LibraryFilter(),
+    private val overridesStore: TrackOverridesStore? = null
 ) : LibraryRepository {
 
     private val filterFlow = MutableStateFlow(initialFilter)
     private val manualRescanTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
-    private val rawTracks: StateFlow<List<Track>> = combine(
+    private val scannedTracks: StateFlow<List<Track>> = combine(
         scanner.observeChanges(),
         filterFlow,
         manualRescanTrigger.onStart { emit(Unit) }
     ) { _, filter, _ ->
         scanner.scanTracks(filter)
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private val rawTracks: StateFlow<List<Track>> = if (overridesStore != null) {
+        combine(scannedTracks, overridesStore.revision) { list, _ ->
+            list.map { overridesStore.applyTagOverride(it) }
+        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    } else {
+        scannedTracks
+    }
 
     override fun observeTracks(sort: TrackSort, direction: SortDirection): Flow<List<Track>> {
         return combine(rawTracks, filterFlow) { tracks, filter ->

@@ -16,6 +16,7 @@ interface QueueManager {
     fun enqueue(tracks: List<Track>)
     fun removeAt(index: Int)
     fun move(fromIndex: Int, toIndex: Int)
+    fun updateTrackMetadata(updated: Track)
     fun clear()
 
     fun jumpTo(index: Int): QueueItem?

@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import com.sniperoftdm.arbitalstar.extractors.MetadataExtractor
 import com.sniperoftdm.arbitalstar.library.model.Track
@@ -40,9 +41,16 @@ data class ArtworkResult(
  * 4) MetadataExtractor folder cover image
  * Falls back to a deterministic title-hash gradient palette if no cover image exists.
  */
-class ArtworkLoader(private val context: Context) {
+class ArtworkLoader(
+    private val context: Context,
+    private val overridesStore: TrackOverridesStore? = null
+) {
 
     private val cache = object : LruCache<Long, ArtworkResult>(48) {}
+
+    fun invalidate(trackId: Long) {
+        cache.remove(trackId)
+    }
 
     fun getCached(track: Track?): ArtworkResult {
         if (track == null) return ArtworkResult()
@@ -52,11 +60,20 @@ class ArtworkLoader(private val context: Context) {
         )
     }
 
-    suspend fun load(track: Track): ArtworkResult {
-        cache.get(track.id)?.let { return it }
+    suspend fun load(track: Track, forceReload: Boolean = false): ArtworkResult {
+        if (forceReload) {
+            cache.remove(track.id)
+        } else {
+            cache.get(track.id)?.let { return it }
+        }
 
         val result = withContext(Dispatchers.IO) {
-            val bitmap = decodeTrackBitmap(track)
+            val coverOverride = overridesStore?.getCoverOverride(track.id)
+            val bitmap = when (coverOverride?.mode) {
+                CoverOverrideMode.REMOVED -> null
+                CoverOverrideMode.CUSTOM_FILE -> coverOverride.filePath?.let { decodeFromFile(File(it)) }
+                else -> decodeTrackBitmap(track)
+            }
             val palette = if (bitmap != null) {
                 extractPalette(bitmap, track.title)
             } else {
@@ -208,6 +225,8 @@ class ArtworkLoader(private val context: Context) {
         }
     }
 
+    fun artworkRevisionFlow() = overridesStore?.revision
+
     companion object {
         private const val MAX_DIM_PX = 512
     }
@@ -218,10 +237,12 @@ fun rememberTrackArtwork(
     track: Track?,
     artworkLoader: ArtworkLoader
 ): ArtworkResult {
-    var result by remember(track?.id) {
+    val revState = artworkLoader.artworkRevisionFlow()?.collectAsStateWithLifecycle(initialValue = 0L)?.value ?: 0L
+
+    var result by remember(track?.id, revState) {
         mutableStateOf(artworkLoader.getCached(track))
     }
-    LaunchedEffect(track?.id) {
+    LaunchedEffect(track?.id, revState) {
         if (track != null) {
             result = artworkLoader.load(track)
         } else {

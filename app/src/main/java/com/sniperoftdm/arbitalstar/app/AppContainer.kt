@@ -27,11 +27,13 @@ class AppContainer(context: Context) {
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val libraryDatabase: LibraryDatabase = LibraryDatabase.create(appContext)
+    val trackOverridesStore: TrackOverridesStore = TrackOverridesStore(appContext)
     val mediaStoreScanner: MediaStoreScanner = MediaStoreScanner(appContext.contentResolver)
     val libraryRepository: LibraryRepository = DefaultLibraryRepository(
         scanner = mediaStoreScanner,
         playlistDao = libraryDatabase.playlistDao(),
-        scope = appScope
+        scope = appScope,
+        overridesStore = trackOverridesStore
     )
     val playbackCheckpointStore: PlaybackCheckpointStore = PlaybackCheckpointStore(
         context = appContext,
@@ -46,7 +48,7 @@ class AppContainer(context: Context) {
         scope = appScope
     )
     val spatialSensorTracker: SpatialSensorTracker = SpatialSensorTracker(appContext)
-    val artworkLoader: ArtworkLoader = ArtworkLoader(appContext)
+    val artworkLoader: ArtworkLoader = ArtworkLoader(appContext, trackOverridesStore)
     val demoTrackGenerator: DemoTrackGenerator = DemoTrackGenerator(appContext)
     val settingsStore: AppSettingsStore = AppSettingsStore(appContext)
     val audioQualityExtractor: AudioQualityExtractor = AudioQualityExtractor(appContext)

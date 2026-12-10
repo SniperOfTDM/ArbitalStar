@@ -2,6 +2,7 @@ package com.sniperoftdm.arbitalstar.extractors
 
 import androidx.compose.runtime.Immutable
 import com.sniperoftdm.arbitalstar.app.DemoTrackGenerator
+import com.sniperoftdm.arbitalstar.app.TrackOverridesStore
 import com.sniperoftdm.arbitalstar.library.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,7 +28,15 @@ object LyricsExtractor {
 
     private val LRC_TAG_REGEX = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
 
-    suspend fun loadForTrack(track: Track): TrackLyrics? = withContext(Dispatchers.IO) {
+    suspend fun loadForTrack(
+        track: Track,
+        overridesStore: TrackOverridesStore? = null
+    ): TrackLyrics? = withContext(Dispatchers.IO) {
+        // 1. User-saved / LRCLib-fetched custom lyrics override
+        overridesStore?.getCustomLyricsRaw(track.id)?.let { raw ->
+            parseLrc(raw)?.let { return@withContext it }
+        }
+
         if (track.id == DemoTrackGenerator.DEMO_TRACK_1_ID) {
             return@withContext demoOrbitalLyrics()
         }
@@ -63,6 +72,29 @@ object LyricsExtractor {
         }
 
         null
+    }
+
+    fun loadRawTextForTrack(
+        track: Track,
+        overridesStore: TrackOverridesStore? = null
+    ): String {
+        overridesStore?.getCustomLyricsRaw(track.id)?.let { return it }
+        if (track.filePath.isNotBlank()) {
+            val base = File(track.filePath).absolutePath.substringBeforeLast('.')
+            val lrc = File("$base.lrc")
+            if (lrc.isFile && lrc.canRead()) {
+                runCatching { lrc.readText(Charsets.UTF_8) }.getOrNull()?.let { return it }
+            }
+            val txt = File("$base.txt")
+            if (txt.isFile && txt.canRead()) {
+                runCatching { txt.readText(Charsets.UTF_8) }.getOrNull()?.let { return it }
+            }
+        }
+        return ""
+    }
+
+    fun isSyncedLrcFormat(text: String): Boolean {
+        return LRC_TAG_REGEX.containsMatchIn(text)
     }
 
     fun parseLrc(raw: String): TrackLyrics? {

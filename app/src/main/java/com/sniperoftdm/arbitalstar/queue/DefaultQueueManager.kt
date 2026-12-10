@@ -129,6 +129,17 @@ class DefaultQueueManager(
         schedulePersist(persistQueueList = true, positionMs = lastSavedPositionMs)
     }
 
+    override fun updateTrackMetadata(updated: Track) {
+        val current = _state.value
+        val newItems = current.items.map { item ->
+            if (item.track.id == updated.id) item.copy(track = updated) else item
+        }
+        unshuffledOrder = unshuffledOrder.map { item ->
+            if (item.track.id == updated.id) item.copy(track = updated) else item
+        }
+        _state.value = current.copy(items = newItems)
+    }
+
     override fun clear() {
         unshuffledOrder = emptyList()
         lastSavedPositionMs = 0L

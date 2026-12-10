@@ -7,6 +7,8 @@ import com.sniperoftdm.arbitalstar.app.AppSettingsStore
 import com.sniperoftdm.arbitalstar.app.ArtworkLoader
 import com.sniperoftdm.arbitalstar.app.ArtworkResult
 import com.sniperoftdm.arbitalstar.app.DemoTrackGenerator
+import com.sniperoftdm.arbitalstar.app.TrackOverridesStore
+import com.sniperoftdm.arbitalstar.app.TrackTagOverride
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityExtractor
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityInfo
@@ -56,7 +58,8 @@ class PlaybackViewModel(
     private val demoTrackGenerator: DemoTrackGenerator,
     private val audioQualityExtractor: AudioQualityExtractor,
     private val waveformExtractor: WaveformExtractor,
-    val settingsStore: AppSettingsStore
+    val settingsStore: AppSettingsStore,
+    val overridesStore: TrackOverridesStore
 ) : ViewModel() {
 
     val queueState: StateFlow<QueueState> = queueManager.state
@@ -168,7 +171,7 @@ class PlaybackViewModel(
                     _currentQuality.value = audioQualityExtractor.inspect(item.track)
                 }
                 launch {
-                    _currentLyrics.value = LyricsExtractor.loadForTrack(item.track)
+                    _currentLyrics.value = LyricsExtractor.loadForTrack(item.track, overridesStore)
                 }
                 loadWaveformForTrack(item.track)
 
@@ -234,6 +237,63 @@ class PlaybackViewModel(
         val track = queueManager.currentItem.value?.track ?: return
         viewModelScope.launch {
             libraryRepository.toggleFavorite(track.id)
+        }
+    }
+
+    fun saveTrackLyrics(track: Track, rawLyrics: String): Boolean {
+        val wroteSidecar = overridesStore.saveCustomLyrics(track, rawLyrics)
+        if (queueManager.currentItem.value?.track?.id == track.id) {
+            viewModelScope.launch {
+                _currentLyrics.value = LyricsExtractor.loadForTrack(track, overridesStore)
+            }
+        }
+        return wroteSidecar
+    }
+
+    fun clearTrackLyrics(track: Track) {
+        overridesStore.clearCustomLyrics(track)
+        if (queueManager.currentItem.value?.track?.id == track.id) {
+            viewModelScope.launch {
+                _currentLyrics.value = LyricsExtractor.loadForTrack(track, overridesStore)
+            }
+        }
+    }
+
+    fun saveTrackTags(track: Track, override: TrackTagOverride) {
+        overridesStore.saveTagOverride(track.id, override)
+        val updated = overridesStore.applyTagOverride(track)
+        queueManager.updateTrackMetadata(updated)
+    }
+
+    fun saveCustomTrackCover(track: Track, imageBytes: ByteArray) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                overridesStore.saveCustomCoverBytes(track.id, imageBytes)
+            }
+            artworkLoader.invalidate(track.id)
+            if (queueManager.currentItem.value?.track?.id == track.id) {
+                _currentArtwork.value = artworkLoader.load(track, forceReload = true)
+            }
+        }
+    }
+
+    fun restoreDefaultTrackCover(track: Track) {
+        viewModelScope.launch {
+            overridesStore.restoreDefaultCover(track.id)
+            artworkLoader.invalidate(track.id)
+            if (queueManager.currentItem.value?.track?.id == track.id) {
+                _currentArtwork.value = artworkLoader.load(track, forceReload = true)
+            }
+        }
+    }
+
+    fun removeTrackCover(track: Track) {
+        viewModelScope.launch {
+            overridesStore.setCoverRemoved(track.id)
+            artworkLoader.invalidate(track.id)
+            if (queueManager.currentItem.value?.track?.id == track.id) {
+                _currentArtwork.value = artworkLoader.load(track, forceReload = true)
+            }
         }
     }
 
