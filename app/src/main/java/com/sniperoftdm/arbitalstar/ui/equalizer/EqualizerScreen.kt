@@ -69,9 +69,11 @@ import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
+import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.EqViewModel
+import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
 import kotlin.math.ln
@@ -84,8 +86,13 @@ private const val ENGINE_WRITE_INTERVAL_NS = 16_000_000L
 
 @Composable
 fun EqualizerScreen(
-    eqViewModel: EqViewModel
+    eqViewModel: EqViewModel,
+    playbackViewModel: PlaybackViewModel,
+    onNavigateBack: () -> Unit,
+    onOpenPlayer: () -> Unit
 ) {
+    val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
+    val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
     val eqEnabled by eqViewModel.eqEnabled.collectAsStateWithLifecycle()
     val engineGains by eqViewModel.bandGainsDb.collectAsStateWithLifecycle()
     val activePresetName by eqViewModel.activePresetName.collectAsStateWithLifecycle()
@@ -192,8 +199,8 @@ fun EqualizerScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 84.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // TOP BAR: Title + Power Toggle
             Row(
@@ -425,6 +432,21 @@ fun EqualizerScreen(
                 }
             }
         }
+
+        MiniPlayerBar(
+            track = currentItem?.track,
+            isPlaying = isPlaying,
+            artworkLoader = playbackViewModel.artworkLoader,
+            onBack = onNavigateBack,
+            onOpenPlayer = onOpenPlayer,
+            onTogglePlay = { playbackViewModel.togglePlay() },
+            onNext = { playbackViewModel.next() },
+            onPlayDemo = { playbackViewModel.playDemoShowcase() },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        )
     }
 }
 

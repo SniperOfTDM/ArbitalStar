@@ -23,14 +23,17 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -62,9 +65,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sniperoftdm.arbitalstar.app.ArtworkLoader
+import com.sniperoftdm.arbitalstar.library.model.Track
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
@@ -779,6 +785,142 @@ fun PlayingBarsIndicator(
                 size = Size(barW, h),
                 cornerRadius = CornerRadius(barW / 2f, barW / 2f)
             )
+        }
+    }
+}
+
+/**
+ * Compact persistent frosted-glass transport strip shown on Spatial, Equalizer, and Library
+ * so playback can be controlled continuously while adjusting DSP or browsing.
+ */
+@Composable
+fun MiniPlayerBar(
+    track: Track?,
+    isPlaying: Boolean,
+    artworkLoader: ArtworkLoader,
+    onBack: () -> Unit,
+    onOpenPlayer: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPlayDemo: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = LocalArtworkPalette.current.accent
+    val morphProgress by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = tween(180),
+        label = "miniPlayMorph"
+    )
+
+    GlassCard(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = 22.dp,
+        backgroundColor = Color(0xCC0D1324),
+        borderColor = accent.copy(alpha = if (isPlaying) 0.36f else 0.20f),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            ClayCircleButton(
+                onClick = onBack,
+                size = 34.dp,
+                contentDescription = "Back"
+            ) {
+                AppIcons.ChevronLeft(color = GlassClayTokens.TextPrimary, size = 16.dp)
+            }
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = if (track != null) onOpenPlayer else onPlayDemo
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                TrackArtworkBox(
+                    track = track,
+                    artworkLoader = artworkLoader,
+                    modifier = Modifier.size(36.dp),
+                    shape = RoundedCornerShape(11.dp)
+                ) {
+                    if (track != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0x66050A16)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            PlayingBarsIndicator(
+                                isPlaying = isPlaying,
+                                color = accent,
+                                modifier = Modifier.size(width = 14.dp, height = 12.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track?.title ?: "Tap for 8D Demo Track",
+                        color = GlassClayTokens.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = track?.artistName ?: "No track loaded · 1-tap showcase",
+                        color = if (track != null) GlassClayTokens.TextSecondary else accent,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (track != null) {
+                ClayCircleButton(
+                    onClick = onTogglePlay,
+                    size = 38.dp,
+                    isAccent = true,
+                    contentDescription = if (isPlaying) "Pause" else "Play"
+                ) {
+                    AppIcons.PlayPauseMorph(
+                        progress = morphProgress,
+                        color = GlassClayTokens.TextOnAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                ClayCircleButton(
+                    onClick = onNext,
+                    size = 34.dp,
+                    contentDescription = "Next track"
+                ) {
+                    AppIcons.Next(color = GlassClayTokens.TextPrimary, size = 16.dp)
+                }
+            } else {
+                ClayButton(
+                    onClick = onPlayDemo,
+                    isAccent = true,
+                    cornerRadius = 999.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "Demo",
+                        color = GlassClayTokens.TextOnAccent,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
     }
 }

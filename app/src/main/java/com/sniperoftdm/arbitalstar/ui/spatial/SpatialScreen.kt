@@ -65,8 +65,10 @@ import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClaySlider
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
+import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialSnapPreset
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
 import kotlinx.coroutines.Job
@@ -76,8 +78,13 @@ import kotlin.math.roundToInt
 
 @Composable
 fun SpatialScreen(
-    spatialViewModel: SpatialViewModel
+    spatialViewModel: SpatialViewModel,
+    playbackViewModel: PlaybackViewModel,
+    onNavigateBack: () -> Unit,
+    onOpenPlayer: () -> Unit
 ) {
+    val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
+    val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
     val isHrtfEnabled by spatialViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
     val activeMode by spatialViewModel.activeMode.collectAsStateWithLifecycle()
     val outputDeviceType by spatialViewModel.outputDeviceType.collectAsStateWithLifecycle()
@@ -167,7 +174,7 @@ fun SpatialScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // TOP BAR: Title + Stereo | HRTF Segmented Toggle
@@ -523,6 +530,22 @@ fun SpatialScreen(
                 }
             }
         }
+
+        // Persistent Now Playing Mini-Bar
+        MiniPlayerBar(
+            track = currentItem?.track,
+            isPlaying = isPlaying,
+            artworkLoader = playbackViewModel.artworkLoader,
+            onBack = onNavigateBack,
+            onOpenPlayer = onOpenPlayer,
+            onTogglePlay = { playbackViewModel.togglePlay() },
+            onNext = { playbackViewModel.next() },
+            onPlayDemo = { playbackViewModel.playDemoShowcase() },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        )
     }
 }
 

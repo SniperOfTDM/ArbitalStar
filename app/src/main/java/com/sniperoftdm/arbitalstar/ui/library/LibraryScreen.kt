@@ -90,6 +90,7 @@ import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.GlassToastPill
+import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.common.PlayingBarsIndicator
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
 import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
@@ -113,7 +114,9 @@ private val LIBRARY_TABS = listOf("Songs", "Albums", "Artists", "Playlists")
 @Composable
 fun LibraryScreen(
     libraryViewModel: LibraryViewModel,
-    playbackViewModel: PlaybackViewModel
+    playbackViewModel: PlaybackViewModel,
+    onNavigateBack: () -> Unit,
+    onOpenPlayer: () -> Unit
 ) {
     val tracks by libraryViewModel.tracks.collectAsStateWithLifecycle()
     val albums by libraryViewModel.albums.collectAsStateWithLifecycle()
@@ -203,6 +206,7 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .padding(bottom = 74.dp)
             ) { page ->
                 when (page) {
                     0 -> SongsTabPane(
@@ -287,6 +291,24 @@ fun LibraryScreen(
             }
         }
 
+        // Persistent Now Playing Mini-Bar (hidden while detail overlay covers screen)
+        if (resolvedDetail == null) {
+            MiniPlayerBar(
+                track = currentItem?.track,
+                isPlaying = isPlaying,
+                artworkLoader = playbackViewModel.artworkLoader,
+                onBack = onNavigateBack,
+                onOpenPlayer = onOpenPlayer,
+                onTogglePlay = { playbackViewModel.togglePlay() },
+                onNext = { playbackViewModel.next() },
+                onPlayDemo = { playbackViewModel.playDemoShowcase() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+        }
+
         // Short feedback toast pill
         AnimatedVisibility(
             visible = toastMessage != null,
@@ -295,7 +317,7 @@ fun LibraryScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 22.dp)
+                .padding(bottom = 86.dp)
         ) {
             toastMessage?.let { GlassToastPill(message = it) }
         }

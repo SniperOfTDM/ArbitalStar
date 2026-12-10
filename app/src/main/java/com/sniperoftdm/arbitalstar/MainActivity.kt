@@ -46,11 +46,13 @@ class MainActivity : ComponentActivity() {
                     onPermissionGranted = { playbackViewModel.onPermissionGranted() }
                 ) {
                     ArbitalNavGraph(
-                        playerContent = { onOpenWheel, onOpenLibrary ->
+                        playerContent = { onOpenWheel, onOpenLibrary, onOpenEqualizer, onOpenSpatial ->
                             PlayerScreen(
                                 playbackViewModel = playbackViewModel,
                                 onOpenWheel = onOpenWheel,
-                                onOpenLibrary = onOpenLibrary
+                                onOpenLibrary = onOpenLibrary,
+                                onOpenEqualizer = onOpenEqualizer,
+                                onOpenSpatial = onOpenSpatial
                             )
                         },
                         wheelContent = { onSelectRoute, onReturnToPlayer ->
@@ -60,26 +62,38 @@ class MainActivity : ComponentActivity() {
                                 onReturnToPlayer = onReturnToPlayer
                             )
                         },
-                        libraryContent = { _ ->
+                        libraryContent = { onBack, onOpenPlayer ->
                             val libraryViewModel: LibraryViewModel = viewModel(
                                 factory = appContainer.viewModelFactory
                             )
                             LibraryScreen(
                                 libraryViewModel = libraryViewModel,
-                                playbackViewModel = playbackViewModel
+                                playbackViewModel = playbackViewModel,
+                                onNavigateBack = onBack,
+                                onOpenPlayer = onOpenPlayer
                             )
                         },
-                        equalizerContent = { _ ->
+                        equalizerContent = { onBack, onOpenPlayer ->
                             val eqViewModel: EqViewModel = viewModel(
                                 factory = appContainer.viewModelFactory
                             )
-                            EqualizerScreen(eqViewModel = eqViewModel)
+                            EqualizerScreen(
+                                eqViewModel = eqViewModel,
+                                playbackViewModel = playbackViewModel,
+                                onNavigateBack = onBack,
+                                onOpenPlayer = onOpenPlayer
+                            )
                         },
-                        spatialContent = { _ ->
+                        spatialContent = { onBack, onOpenPlayer ->
                             val spatialViewModel: SpatialViewModel = viewModel(
                                 factory = appContainer.viewModelFactory
                             )
-                            SpatialScreen(spatialViewModel = spatialViewModel)
+                            SpatialScreen(
+                                spatialViewModel = spatialViewModel,
+                                playbackViewModel = playbackViewModel,
+                                onNavigateBack = onBack,
+                                onOpenPlayer = onOpenPlayer
+                            )
                         }
                     )
                 }

@@ -92,7 +92,9 @@ import kotlin.math.abs
 fun PlayerScreen(
     playbackViewModel: PlaybackViewModel,
     onOpenWheel: () -> Unit,
-    onOpenLibrary: () -> Unit
+    onOpenLibrary: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenSpatial: () -> Unit
 ) {
     val queueState by playbackViewModel.queueState.collectAsStateWithLifecycle()
     val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
@@ -104,6 +106,8 @@ fun PlayerScreen(
     val currentArtwork by playbackViewModel.currentArtwork.collectAsStateWithLifecycle()
     val isLoadingTrack by playbackViewModel.isLoadingTrack.collectAsStateWithLifecycle()
     val playbackError by playbackViewModel.playbackError.collectAsStateWithLifecycle()
+    val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
+    val eqEnabled by playbackViewModel.eqEnabled.collectAsStateWithLifecycle()
 
     val accent = LocalArtworkPalette.current.accent
 
@@ -127,9 +131,19 @@ fun PlayerScreen(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(top = 12.dp, bottom = 74.dp),
+                    .padding(top = 8.dp, bottom = 74.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
+                // TOP BAR: 1-tap DSP Status Pills (8D HRTF, EQ) + Wheel shortcut
+                PlayerTopDspBar(
+                    isHrtfEnabled = isHrtfEnabled,
+                    eqEnabled = eqEnabled,
+                    accent = accent,
+                    onOpenSpatial = onOpenSpatial,
+                    onOpenEqualizer = onOpenEqualizer,
+                    onOpenWheel = onOpenWheel
+                )
+
                 // CENTER: Swipeable Album Cover Carousel
                 AlbumCoverCarousel(
                     items = queueState.items,
@@ -281,6 +295,100 @@ fun PlayerScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerTopDspBar(
+    isHrtfEnabled: Boolean,
+    eqEnabled: Boolean,
+    accent: Color,
+    onOpenSpatial: () -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenWheel: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DspQuickPill(
+                label = "8D HRTF",
+                active = isHrtfEnabled,
+                accent = accent,
+                onClick = onOpenSpatial
+            )
+            DspQuickPill(
+                label = "EQ",
+                active = eqEnabled,
+                accent = accent,
+                onClick = onOpenEqualizer
+            )
+        }
+
+        val pillShape = RoundedCornerShape(999.dp)
+        Row(
+            modifier = Modifier
+                .clip(pillShape)
+                .background(Color(0x14FFFFFF))
+                .border(1.dp, Color(0x24FFFFFF), pillShape)
+                .clickable(onClick = onOpenWheel)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AppIcons.LibraryStacks(color = GlassClayTokens.TextSecondary, size = 14.dp)
+            Text(
+                text = "Wheel",
+                color = GlassClayTokens.TextSecondary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun DspQuickPill(
+    label: String,
+    active: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val pillShape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = Modifier
+            .clip(pillShape)
+            .background(if (active) accent.copy(alpha = 0.18f) else Color(0x12FFFFFF))
+            .border(
+                width = 1.dp,
+                color = if (active) accent.copy(alpha = 0.55f) else Color(0x22FFFFFF),
+                shape = pillShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(if (active) accent else GlassClayTokens.TextMuted)
+        )
+        Text(
+            text = label,
+            color = if (active) accent else GlassClayTokens.TextSecondary,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.3.sp
+        )
     }
 }
 

@@ -33,16 +33,25 @@ object ArbitalRoutes {
  */
 @Composable
 fun ArbitalNavGraph(
-    playerContent: @Composable (onOpenWheel: () -> Unit, onOpenLibrary: () -> Unit) -> Unit,
+    playerContent: @Composable (
+        onOpenWheel: () -> Unit,
+        onOpenLibrary: () -> Unit,
+        onOpenEqualizer: () -> Unit,
+        onOpenSpatial: () -> Unit
+    ) -> Unit,
     wheelContent: @Composable (onSelectRoute: (String) -> Unit, onReturnToPlayer: () -> Unit) -> Unit,
-    libraryContent: @Composable (onNavigateBack: () -> Unit) -> Unit,
-    equalizerContent: @Composable (onNavigateBack: () -> Unit) -> Unit,
-    spatialContent: @Composable (onNavigateBack: () -> Unit) -> Unit,
+    libraryContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
+    equalizerContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
+    spatialContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
     navController: NavHostController = rememberNavController()
 ) {
+    val returnToPlayer: () -> Unit = {
+        navController.popBackStack(ArbitalRoutes.PLAYER, inclusive = false)
+    }
+
     val navigateFromWheel: (String) -> Unit = { route ->
         if (route == ArbitalRoutes.PLAYER) {
-            navController.popBackStack(ArbitalRoutes.PLAYER, inclusive = false)
+            returnToPlayer()
         } else {
             navController.navigate(route) {
                 launchSingleTop = true
@@ -75,11 +84,20 @@ fun ArbitalNavGraph(
                     }
                 },
                 {
-                    // Keep wheel in back stack when jumping from empty-queue CTA to Library
                     navController.navigate(ArbitalRoutes.WHEEL) {
                         launchSingleTop = true
                     }
                     navController.navigate(ArbitalRoutes.LIBRARY) {
+                        launchSingleTop = true
+                    }
+                },
+                {
+                    navController.navigate(ArbitalRoutes.EQUALIZER) {
+                        launchSingleTop = true
+                    }
+                },
+                {
+                    navController.navigate(ArbitalRoutes.SPATIAL) {
                         launchSingleTop = true
                     }
                 }
@@ -89,20 +107,20 @@ fun ArbitalNavGraph(
         composable(ArbitalRoutes.WHEEL) {
             wheelContent(
                 navigateFromWheel,
-                { navController.popBackStack(ArbitalRoutes.PLAYER, inclusive = false) }
+                returnToPlayer
             )
         }
 
         composable(ArbitalRoutes.LIBRARY) {
-            libraryContent { navController.popBackStack() }
+            libraryContent({ navController.popBackStack() }, returnToPlayer)
         }
 
         composable(ArbitalRoutes.EQUALIZER) {
-            equalizerContent { navController.popBackStack() }
+            equalizerContent({ navController.popBackStack() }, returnToPlayer)
         }
 
         composable(ArbitalRoutes.SPATIAL) {
-            spatialContent { navController.popBackStack() }
+            spatialContent({ navController.popBackStack() }, returnToPlayer)
         }
     }
 }
