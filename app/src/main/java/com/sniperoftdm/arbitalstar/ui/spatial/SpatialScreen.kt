@@ -108,6 +108,8 @@ fun SpatialScreen(
     var displayDistanceM by remember { mutableFloatStateOf(1.0f) }
     var displayElevationDeg by remember { mutableFloatStateOf(0f) }
     var liveRmsEnergy by remember { mutableFloatStateOf(0f) }
+    var liveRmsLeft by remember { mutableFloatStateOf(0f) }
+    var liveRmsRight by remember { mutableFloatStateOf(0f) }
     var lastDtSec by remember { mutableFloatStateOf(0.016f) }
     var frameTick by remember { mutableIntStateOf(0) }
     var snapAnimJob by remember { mutableStateOf<Job?>(null) }
@@ -128,7 +130,9 @@ fun SpatialScreen(
                     SpatialViewModel.MIN_ELEVATION,
                     SpatialViewModel.MAX_ELEVATION
                 )
-                liveRmsEnergy = ((viz.rmsLeft + viz.rmsRight) * 0.5f).coerceIn(0f, 1f)
+                liveRmsLeft = viz.rmsLeft.coerceIn(0f, 1f)
+                liveRmsRight = viz.rmsRight.coerceIn(0f, 1f)
+                liveRmsEnergy = ((liveRmsLeft + liveRmsRight) * 0.5f).coerceIn(0f, 1f)
                 frameTick++
             }
         }
@@ -295,7 +299,10 @@ fun SpatialScreen(
                     distanceM = displayDistanceM,
                     elevationDeg = displayElevationDeg,
                     rmsEnergy = liveRmsEnergy,
+                    rmsLeft = liveRmsLeft,
+                    rmsRight = liveRmsRight,
                     isHrtfEnabled = isHrtfEnabled,
+                    isGyroLockActive = activeChoreography == SpatialChoreography.GYRO_LOCK,
                     dtSec = lastDtSec,
                     frameTick = frameTick,
                     accent = accent,

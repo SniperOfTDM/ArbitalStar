@@ -83,7 +83,10 @@ fun SpatialStageCanvas(
     distanceM: Float,
     elevationDeg: Float,
     rmsEnergy: Float,
+    rmsLeft: Float = rmsEnergy,
+    rmsRight: Float = rmsEnergy,
     isHrtfEnabled: Boolean,
+    isGyroLockActive: Boolean = false,
     dtSec: Float,
     frameTick: Int,
     accent: Color,
@@ -115,6 +118,8 @@ fun SpatialStageCanvas(
         object {
             var timer = 0f
             var lastTick = -1
+            var smoothL = 0f
+            var smoothR = 0f
         }
     }
 
@@ -256,6 +261,13 @@ fun SpatialStageCanvas(
                     }
                 }
 
+                // Smooth perceptual L/R ear-level RMS for reactive ILD meters
+                val targetL = sqrt(rmsLeft.coerceIn(0f, 1f))
+                val targetR = sqrt(rmsRight.coerceIn(0f, 1f))
+                val envCoeff = (dt * 14f).coerceIn(0.08f, 0.45f)
+                rippleState.smoothL += (targetL - rippleState.smoothL) * envCoeff
+                rippleState.smoothR += (targetR - rippleState.smoothR) * envCoeff
+
                 // Ripple intensity & cadence modulated by live L/R RMS
                 val rmsBoost = sqrt(rmsEnergy.coerceIn(0f, 1f))
                 val spawnInterval = (0.28f + (1f - closeness) * 0.48f - rmsBoost * 0.14f)
@@ -355,6 +367,74 @@ fun SpatialStageCanvas(
             // 5. Center Clay Head Icon (Top-Down, Nose Pointing Up = 0°)
             val headW = 40.dp.toPx()
             val headH = 44.dp.toPx()
+
+            // Forward listener heading cone when Gyro Lock is active
+            if (isGyroLockActive && isHrtfEnabled) {
+                val coneRadius = w * 0.28f
+                drawArc(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = 0.24f), Color.Transparent),
+                        center = Offset(cx, cy),
+                        radius = coneRadius
+                    ),
+                    startAngle = -118f,
+                    sweepAngle = 56f,
+                    useCenter = true,
+                    topLeft = Offset(cx - coneRadius, cy - coneRadius),
+                    size = Size(coneRadius * 2f, coneRadius * 2f)
+                )
+            }
+
+            // Live L/R Ear-Level ILD Meter Arcs (visually proving left/right KEMAR energy balance)
+            val earLvlL = (rippleState.smoothL * 1.45f).coerceIn(0f, 1f)
+            val earLvlR = (rippleState.smoothR * 1.45f).coerceIn(0f, 1f)
+            val ildArcR = headW * 0.88f
+            val ildTrackColor = Color(0x1EFFFFFF)
+            // Left ear background & live arc (centered at 180° = left)
+            drawArc(
+                color = ildTrackColor,
+                startAngle = 142f,
+                sweepAngle = 76f,
+                useCenter = false,
+                topLeft = Offset(cx - ildArcR, cy - ildArcR),
+                size = Size(ildArcR * 2f, ildArcR * 2f),
+                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            )
+            if (earLvlL > 0.02f) {
+                val sweepL = 76f * earLvlL
+                drawArc(
+                    color = accent.copy(alpha = 0.28f + 0.72f * earLvlL),
+                    startAngle = 180f - sweepL * 0.5f,
+                    sweepAngle = sweepL,
+                    useCenter = false,
+                    topLeft = Offset(cx - ildArcR, cy - ildArcR),
+                    size = Size(ildArcR * 2f, ildArcR * 2f),
+                    style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+            // Right ear background & live arc (centered at 0° = right)
+            drawArc(
+                color = ildTrackColor,
+                startAngle = -38f,
+                sweepAngle = 76f,
+                useCenter = false,
+                topLeft = Offset(cx - ildArcR, cy - ildArcR),
+                size = Size(ildArcR * 2f, ildArcR * 2f),
+                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            )
+            if (earLvlR > 0.02f) {
+                val sweepR = 76f * earLvlR
+                drawArc(
+                    color = accent.copy(alpha = 0.28f + 0.72f * earLvlR),
+                    startAngle = -sweepR * 0.5f,
+                    sweepAngle = sweepR,
+                    useCenter = false,
+                    topLeft = Offset(cx - ildArcR, cy - ildArcR),
+                    size = Size(ildArcR * 2f, ildArcR * 2f),
+                    style = Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+
             // Drop shadow
             drawOval(
                 color = Color(0x88000000),
@@ -369,7 +449,7 @@ fun SpatialStageCanvas(
                 topLeft = Offset(cx - noseW / 2f, cy - headH / 2f - 5.dp.toPx()),
                 size = Size(noseW, noseH)
             )
-            // Headphone earcups (left & right)
+            // Headphone earcups (left & right) with live ILD rim glow
             val earW = 9.dp.toPx()
             val earH = 18.dp.toPx()
             drawRoundRect(
@@ -378,12 +458,30 @@ fun SpatialStageCanvas(
                 size = Size(earW, earH),
                 cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
             )
+            if (earLvlL > 0.05f) {
+                drawRoundRect(
+                    color = accent.copy(alpha = 0.75f * earLvlL),
+                    topLeft = Offset(cx - headW / 2f - 5.dp.toPx(), cy - earH / 2f),
+                    size = Size(earW, earH),
+                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+                    style = Stroke(width = 1.6.dp.toPx())
+                )
+            }
             drawRoundRect(
                 brush = Brush.linearGradient(listOf(Color(0xFF323E61), Color(0xFF192138))),
                 topLeft = Offset(cx + headW / 2f - 4.dp.toPx(), cy - earH / 2f),
                 size = Size(earW, earH),
                 cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
             )
+            if (earLvlR > 0.05f) {
+                drawRoundRect(
+                    color = accent.copy(alpha = 0.75f * earLvlR),
+                    topLeft = Offset(cx + headW / 2f - 4.dp.toPx(), cy - earH / 2f),
+                    size = Size(earW, earH),
+                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+                    style = Stroke(width = 1.6.dp.toPx())
+                )
+            }
             // Cranium
             drawOval(
                 brush = Brush.linearGradient(
