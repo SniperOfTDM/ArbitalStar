@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sniperoftdm.arbitalstar.app.ArtworkLoader
 import com.sniperoftdm.arbitalstar.app.ArtworkResult
+import com.sniperoftdm.arbitalstar.app.DemoTrackGenerator
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
 import com.sniperoftdm.arbitalstar.library.model.Track
@@ -33,7 +34,8 @@ class PlaybackViewModel(
     private val spatialEngine: SpatialEngine,
     private val queueManager: QueueManager,
     private val libraryRepository: LibraryRepository,
-    val artworkLoader: ArtworkLoader
+    val artworkLoader: ArtworkLoader,
+    private val demoTrackGenerator: DemoTrackGenerator
 ) : ViewModel() {
 
     val queueState: StateFlow<QueueState> = queueManager.state
@@ -41,6 +43,8 @@ class PlaybackViewModel(
     val isPlaying: StateFlow<Boolean> = spatialEngine.isPlaying
     val positionMs: StateFlow<Long> = spatialEngine.positionMs
     val durationMs: StateFlow<Long> = spatialEngine.durationMs
+    val isHrtfEnabled: StateFlow<Boolean> = spatialEngine.isEnabled
+    val eqEnabled: StateFlow<Boolean> = spatialEngine.eqEnabled
 
     val shuffleEnabled: StateFlow<Boolean> = queueManager.state
         .map { it.shuffleEnabled }
@@ -55,6 +59,12 @@ class PlaybackViewModel(
 
     private val _sessionInitialized = MutableStateFlow(false)
     val sessionInitialized: StateFlow<Boolean> = _sessionInitialized.asStateFlow()
+
+    private val _isLoadingTrack = MutableStateFlow(false)
+    val isLoadingTrack: StateFlow<Boolean> = _isLoadingTrack.asStateFlow()
+
+    private val _playbackError = MutableStateFlow<String?>(null)
+    val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
 
     private val engineMutex = Mutex()
     @Volatile
@@ -104,15 +114,7 @@ class PlaybackViewModel(
                 }
 
                 lastLoadedUid = item.uid
-                engineMutex.withLock {
-                    withContext(Dispatchers.IO) {
-                        spatialEngine.loadTrack(
-                            uri = item.track.contentUri,
-                            startPositionMs = 0L,
-                            autoPlay = true
-                        )
-                    }
-                }
+                loadTrackIntoEngine(item = item, startPositionMs = 0L, autoPlay = true)
             }
         }
 
@@ -154,15 +156,11 @@ class PlaybackViewModel(
                     if (restored != null && restoredItem != null) {
                         lastLoadedUid = restoredItem.uid
                         _currentArtwork.value = artworkLoader.load(restoredItem.track)
-                        engineMutex.withLock {
-                            withContext(Dispatchers.IO) {
-                                spatialEngine.loadTrack(
-                                    uri = restoredItem.track.contentUri,
-                                    startPositionMs = restored.resumePositionMs,
-                                    autoPlay = false
-                                )
-                            }
-                        }
+                        loadTrackIntoEngine(
+                            item = restoredItem,
+                            startPositionMs = restored.resumePositionMs,
+                            autoPlay = false
+                        )
                     }
                 } finally {
                     isRestoringSession = false
@@ -180,7 +178,59 @@ class PlaybackViewModel(
 
     fun play(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
+        _playbackError.value = null
         queueManager.setQueue(tracks, startIndex)
+    }
+
+    fun playDemoShowcase() {
+        viewModelScope.launch {
+            _isLoadingTrack.value = true
+            _playbackError.value = null
+            val demoTracks = runCatching { demoTrackGenerator.ensureDemoTracks() }
+                .onFailure { _playbackError.value = "Failed to generate demo track" }
+                .getOrDefault(emptyList())
+            if (demoTracks.isEmpty()) {
+                _isLoadingTrack.value = false
+                return@launch
+            }
+            queueManager.setRepeatMode(RepeatMode.ALL)
+            queueManager.setQueue(demoTracks, startIndex = 0)
+        }
+    }
+
+    fun clearPlaybackError() {
+        _playbackError.value = null
+    }
+
+    fun retryCurrentTrack() {
+        val current = queueManager.currentItem.value ?: return
+        lastLoadedUid = current.uid
+        viewModelScope.launch {
+            loadTrackIntoEngine(item = current, startPositionMs = 0L, autoPlay = true)
+        }
+    }
+
+    private suspend fun loadTrackIntoEngine(
+        item: QueueItem,
+        startPositionMs: Long,
+        autoPlay: Boolean
+    ) {
+        _isLoadingTrack.value = true
+        _playbackError.value = null
+        val ok = engineMutex.withLock {
+            withContext(Dispatchers.IO) {
+                spatialEngine.loadTrack(
+                    uri = item.track.contentUri,
+                    startPositionMs = startPositionMs,
+                    autoPlay = autoPlay
+                )
+            }
+        }
+        _isLoadingTrack.value = false
+        if (!ok) {
+            lastLoadedUid = null
+            _playbackError.value = "Couldn't play \"${item.track.title}\""
+        }
     }
 
     fun togglePlay() {
@@ -194,15 +244,11 @@ class PlaybackViewModel(
             if (lastLoadedUid != current.uid) {
                 lastLoadedUid = current.uid
                 viewModelScope.launch {
-                    engineMutex.withLock {
-                        withContext(Dispatchers.IO) {
-                            spatialEngine.loadTrack(
-                                uri = current.track.contentUri,
-                                startPositionMs = pos.coerceAtLeast(0L),
-                                autoPlay = true
-                            )
-                        }
-                    }
+                    loadTrackIntoEngine(
+                        item = current,
+                        startPositionMs = pos.coerceAtLeast(0L),
+                        autoPlay = true
+                    )
                 }
             } else {
                 if (dur > 0L && pos >= dur - 350L) {

@@ -43,6 +43,7 @@ class AppContainer(context: Context) {
         scope = appScope
     )
     val artworkLoader: ArtworkLoader = ArtworkLoader(appContext)
+    val demoTrackGenerator: DemoTrackGenerator = DemoTrackGenerator(appContext)
 
     val viewModelFactory: AppViewModelFactory = AppViewModelFactory(this)
 }

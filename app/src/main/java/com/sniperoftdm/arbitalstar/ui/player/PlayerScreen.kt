@@ -2,6 +2,7 @@ package com.sniperoftdm.arbitalstar.ui.player
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -42,6 +43,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,6 +102,8 @@ fun PlayerScreen(
     val shuffleEnabled by playbackViewModel.shuffleEnabled.collectAsStateWithLifecycle()
     val repeatMode by playbackViewModel.repeatMode.collectAsStateWithLifecycle()
     val currentArtwork by playbackViewModel.currentArtwork.collectAsStateWithLifecycle()
+    val isLoadingTrack by playbackViewModel.isLoadingTrack.collectAsStateWithLifecycle()
+    val playbackError by playbackViewModel.playbackError.collectAsStateWithLifecycle()
 
     val accent = LocalArtworkPalette.current.accent
 
@@ -109,6 +113,8 @@ fun PlayerScreen(
 
         if (queueState.items.isEmpty() || currentItem == null) {
             EmptyQueuePlayerState(
+                isLoading = isLoadingTrack,
+                onPlayDemo = { playbackViewModel.playDemoShowcase() },
                 onOpenLibrary = onOpenLibrary,
                 onOpenWheel = onOpenWheel
             )
@@ -182,6 +188,98 @@ fun PlayerScreen(
                 onMove = { from, to -> playbackViewModel.move(from, to) },
                 onRemoveAt = { idx -> playbackViewModel.removeAt(idx) }
             )
+        }
+
+        // Loading indicator pill
+        AnimatedVisibility(
+            visible = isLoadingTrack,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp)
+        ) {
+            val pillShape = RoundedCornerShape(999.dp)
+            Row(
+                modifier = Modifier
+                    .clip(pillShape)
+                    .background(Color(0xD40A1020))
+                    .border(1.dp, accent.copy(alpha = 0.45f), pillShape)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    color = accent,
+                    strokeWidth = 2.dp
+                )
+                Text(
+                    text = "Loading audio...",
+                    color = GlassClayTokens.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Dismissible playback error banner
+        AnimatedVisibility(
+            visible = playbackError != null,
+            enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { -it / 2 },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(180)) { -it / 2 },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 12.dp)
+        ) {
+            playbackError?.let { errorMsg ->
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 18.dp,
+                    backgroundColor = Color(0xE0260C18),
+                    borderColor = GlassClayTokens.Danger.copy(alpha = 0.55f),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = errorMsg,
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ClayButton(
+                            onClick = { playbackViewModel.retryCurrentTrack() },
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "Retry",
+                                color = accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .clickable { playbackViewModel.clearPlaybackError() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AppIcons.Close(color = GlassClayTokens.TextSecondary, size = 14.dp)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -607,6 +705,8 @@ private fun PlaybackControlsRow(
 
 @Composable
 private fun EmptyQueuePlayerState(
+    isLoading: Boolean,
+    onPlayDemo: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenWheel: () -> Unit
 ) {
@@ -664,16 +764,32 @@ private fun EmptyQueuePlayerState(
                 Spacer(Modifier.height(4.dp))
 
                 ClayButton(
-                    onClick = onOpenLibrary,
+                    onClick = onPlayDemo,
+                    enabled = !isLoading,
                     isAccent = true,
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(vertical = 14.dp)
                 ) {
+                    AppIcons.SpatialOrbits(color = GlassClayTokens.TextOnAccent, size = 18.dp)
+                    Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "Browse Library",
+                        text = if (isLoading) "Preparing 8D Demo..." else "Play 8D Demo Track",
                         color = GlassClayTokens.TextOnAccent,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+
+                ClayButton(
+                    onClick = onOpenLibrary,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 12.dp)
+                ) {
+                    Text(
+                        text = "Browse Library",
+                        color = GlassClayTokens.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
@@ -684,8 +800,8 @@ private fun EmptyQueuePlayerState(
                 ) {
                     Text(
                         text = "Open Navigation Wheel",
-                        color = GlassClayTokens.TextPrimary,
-                        fontSize = 14.sp,
+                        color = GlassClayTokens.TextSecondary,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }

@@ -18,7 +18,8 @@ class AppViewModelFactory(
                 spatialEngine = container.spatialEngine,
                 queueManager = container.queueManager,
                 libraryRepository = container.libraryRepository,
-                artworkLoader = container.artworkLoader
+                artworkLoader = container.artworkLoader,
+                demoTrackGenerator = container.demoTrackGenerator
             ) as T
 
             modelClass.isAssignableFrom(EqViewModel::class.java) -> EqViewModel(
