@@ -96,9 +96,8 @@ fun PlayerScreen(
     playbackViewModel: PlaybackViewModel,
     onOpenWheel: () -> Unit,
     onOpenLibrary: () -> Unit,
-    onOpenEqualizer: () -> Unit,
-    onOpenSpatial: () -> Unit,
     onOpenSettings: () -> Unit = {},
+    onOpenTrackDetails: () -> Unit = {},
     onOpenArtist: (Long) -> Unit = {},
     onOpenAlbum: (Long) -> Unit = {}
 ) {
@@ -117,8 +116,6 @@ fun PlayerScreen(
     val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
     val isLoadingTrack by playbackViewModel.isLoadingTrack.collectAsStateWithLifecycle()
     val playbackError by playbackViewModel.playbackError.collectAsStateWithLifecycle()
-    val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
-    val eqEnabled by playbackViewModel.eqEnabled.collectAsStateWithLifecycle()
     val sleepTimer by playbackViewModel.sleepTimer.collectAsStateWithLifecycle()
 
     var showLyrics by remember { mutableStateOf(false) }
@@ -148,15 +145,16 @@ fun PlayerScreen(
                     .padding(top = 8.dp, bottom = 74.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // TOP BAR: Down-Arrow (-> Library) | NOW PLAYING | Optional Red Audio Badge | ••• (-> Settings)
+                // TOP BAR: Down-Arrow (-> Library) | NOW PLAYING | Optional Red Audio Badge | ••• (-> Track Details)
                 PlayerTopBar(
                     qualityInfo = currentQuality,
                     showQualityBadge = appSettings.showAudioQualityBadge,
                     onOpenLibrary = onOpenLibrary,
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    onOpenTrackDetails = onOpenTrackDetails
                 )
 
-                // CENTER: Swipeable Album Cover Carousel OR Synced LRC Lyrics Panel
+                // CENTER: Swipeable Album Cover Carousel (tap cover for Synced Lyrics) OR Synced LRC Lyrics Panel
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -169,6 +167,7 @@ fun PlayerScreen(
                             positionMs = positionMs,
                             accent = accent,
                             onSeekTo = { targetMs -> playbackViewModel.seekTo(targetMs) },
+                            onOpenTrackDetails = onOpenTrackDetails,
                             onClose = { showLyrics = false },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -181,6 +180,7 @@ fun PlayerScreen(
                             isPlaying = isPlaying,
                             artworkLoader = playbackViewModel.artworkLoader,
                             onPageSettledByUser = { index -> playbackViewModel.jumpTo(index) },
+                            onTapCover = { showLyrics = true },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -196,16 +196,10 @@ fun PlayerScreen(
                     TrackMetadataHeader(
                         item = activeItem,
                         isFavorite = isFavorite,
-                        isHrtfEnabled = isHrtfEnabled,
-                        eqEnabled = eqEnabled,
-                        showLyrics = showLyrics,
-                        hasLyrics = currentLyrics != null,
                         sleepTimer = sleepTimer,
-                        accent = accent,
                         artworkLoader = playbackViewModel.artworkLoader,
                         onOpenWheel = onOpenWheel,
                         onToggleFavorite = { playbackViewModel.toggleFavoriteCurrentTrack() },
-                        onToggleLyrics = { showLyrics = !showLyrics },
                         onOpenArtist = {
                             if (activeItem.track.artistId > 0L) {
                                 onOpenArtist(activeItem.track.artistId)
@@ -220,8 +214,6 @@ fun PlayerScreen(
                                 onOpenLibrary()
                             }
                         },
-                        onOpenSpatial = onOpenSpatial,
-                        onOpenEqualizer = onOpenEqualizer,
                         onOpenSettings = onOpenSettings
                     )
 
@@ -359,7 +351,8 @@ private fun PlayerTopBar(
     qualityInfo: AudioQualityInfo?,
     showQualityBadge: Boolean,
     onOpenLibrary: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenTrackDetails: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -431,11 +424,11 @@ private fun PlayerTopBar(
             }
         }
 
-        // Far right: ••• Options button opens SettingsScreen
+        // Far right: ••• Options button opens Track Details
         ClayCircleButton(
-            onClick = onOpenSettings,
+            onClick = onOpenTrackDetails,
             size = 36.dp,
-            contentDescription = "Open Settings"
+            contentDescription = "Track Details"
         ) {
             AppIcons.MoreDotsHorizontal(color = GlassClayTokens.TextPrimary, size = 16.dp)
         }
@@ -492,6 +485,7 @@ private fun AlbumCoverCarousel(
     isPlaying: Boolean,
     artworkLoader: ArtworkLoader,
     onPageSettledByUser: (Int) -> Unit,
+    onTapCover: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val pagerState = rememberPagerState(
@@ -593,6 +587,11 @@ private fun AlbumCoverCarousel(
                     modifier = Modifier
                         .size(coverSize)
                         .aspectRatio(1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onTapCover
+                        )
                         .drawBehind {
                             val r = 26.dp.toPx()
                             drawRoundRect(
@@ -612,20 +611,12 @@ private fun AlbumCoverCarousel(
 private fun TrackMetadataHeader(
     item: QueueItem,
     isFavorite: Boolean,
-    isHrtfEnabled: Boolean,
-    eqEnabled: Boolean,
-    showLyrics: Boolean,
-    hasLyrics: Boolean,
     sleepTimer: SleepTimerState,
-    accent: Color,
     artworkLoader: ArtworkLoader,
     onOpenWheel: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onToggleLyrics: () -> Unit,
     onOpenArtist: () -> Unit,
     onOpenAlbum: () -> Unit,
-    onOpenSpatial: () -> Unit,
-    onOpenEqualizer: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
@@ -713,7 +704,7 @@ private fun TrackMetadataHeader(
                     .padding(vertical = 1.dp)
             )
 
-            // Row 3: Album pill with squeezed album art cover on the right + subtle DSP status chips
+            // Row 3: Album pill with squeezed album art cover on the right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -755,37 +746,12 @@ private fun TrackMetadataHeader(
                     Spacer(Modifier.width(1.dp))
                 }
 
-                // Compact quick DSP pills (LYR / 8D / EQ / active Sleep Timer) tucked cleanly on the right
-                Row(
-                    modifier = Modifier.padding(start = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (sleepTimer.isActive) {
-                        MicroDspChip(
-                            label = if (sleepTimer.stopAfterCurrentTrack) "END" else formatDurationMs(sleepTimer.remainingMs),
-                            active = true,
-                            accent = Color(0xFFFFB020),
-                            onClick = onOpenSettings
-                        )
-                    }
+                if (sleepTimer.isActive) {
                     MicroDspChip(
-                        label = "LYR",
-                        active = showLyrics || hasLyrics,
-                        accent = if (showLyrics) accent else GlassClayTokens.TextSecondary,
-                        onClick = onToggleLyrics
-                    )
-                    MicroDspChip(
-                        label = "8D",
-                        active = isHrtfEnabled,
-                        accent = accent,
-                        onClick = onOpenSpatial
-                    )
-                    MicroDspChip(
-                        label = "EQ",
-                        active = eqEnabled,
-                        accent = accent,
-                        onClick = onOpenEqualizer
+                        label = if (sleepTimer.stopAfterCurrentTrack) "END" else formatDurationMs(sleepTimer.remainingMs),
+                        active = true,
+                        accent = Color(0xFFFFB020),
+                        onClick = onOpenSettings
                     )
                 }
             }
@@ -799,6 +765,7 @@ private fun SyncedLyricsPane(
     positionMs: Long,
     accent: Color,
     onSeekTo: (Long) -> Unit,
+    onOpenTrackDetails: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -854,21 +821,34 @@ private fun SyncedLyricsPane(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "No .lrc lyrics file found",
+                            text = "No synced lyrics yet",
                             color = GlassClayTokens.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Place a matching .lrc file next to this song, or play the 8D Demo Track for live synced lyrics.",
+                            text = "Fetch synced lyrics automatically from LRCLib or paste custom LRC in Track Details.",
                             color = GlassClayTokens.TextSecondary,
                             fontSize = 12.5.sp,
                             textAlign = TextAlign.Center,
                             lineHeight = 18.sp
                         )
+                        ClayButton(
+                            onClick = onOpenTrackDetails,
+                            isAccent = true,
+                            cornerRadius = 14.dp,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "Open Lyrics Editor (LRCLib)",
+                                color = GlassClayTokens.TextOnAccent,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             } else {
@@ -1046,7 +1026,8 @@ private fun EmptyQueuePlayerState(
             qualityInfo = null,
             showQualityBadge = false,
             onOpenLibrary = onOpenLibrary,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            onOpenTrackDetails = onOpenSettings
         )
 
         Column(

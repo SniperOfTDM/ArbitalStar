@@ -22,6 +22,7 @@ object ArbitalRoutes {
     const val EQUALIZER = "equalizer"
     const val SPATIAL = "spatial"
     const val SETTINGS = "settings"
+    const val TRACK_DETAILS = "track_details"
 }
 
 /**
@@ -39,9 +40,8 @@ fun ArbitalNavGraph(
     playerContent: @Composable (
         onOpenWheel: () -> Unit,
         onOpenLibrary: () -> Unit,
-        onOpenEqualizer: () -> Unit,
-        onOpenSpatial: () -> Unit,
         onOpenSettings: () -> Unit,
+        onOpenTrackDetails: () -> Unit,
         onOpenArtist: (Long) -> Unit,
         onOpenAlbum: (Long) -> Unit
     ) -> Unit,
@@ -56,6 +56,7 @@ fun ArbitalNavGraph(
     equalizerContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
     spatialContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
     settingsContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
+    trackDetailsContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
     navController: NavHostController = rememberNavController()
 ) {
     var pendingArtistId by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
@@ -108,17 +109,12 @@ fun ArbitalNavGraph(
                     }
                 },
                 {
-                    navController.navigate(ArbitalRoutes.EQUALIZER) {
-                        launchSingleTop = true
-                    }
-                },
-                {
-                    navController.navigate(ArbitalRoutes.SPATIAL) {
-                        launchSingleTop = true
-                    }
-                },
-                {
                     navController.navigate(ArbitalRoutes.SETTINGS) {
+                        launchSingleTop = true
+                    }
+                },
+                {
+                    navController.navigate(ArbitalRoutes.TRACK_DETAILS) {
                         launchSingleTop = true
                     }
                 },
@@ -169,6 +165,10 @@ fun ArbitalNavGraph(
 
         composable(ArbitalRoutes.SETTINGS) {
             settingsContent({ navController.popBackStack() }, returnToPlayer)
+        }
+
+        composable(ArbitalRoutes.TRACK_DETAILS) {
+            trackDetailsContent({ navController.popBackStack() }, returnToPlayer)
         }
     }
 }
