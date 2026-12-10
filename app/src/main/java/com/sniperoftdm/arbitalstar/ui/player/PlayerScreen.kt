@@ -34,9 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -73,8 +70,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sniperoftdm.arbitalstar.app.ArtworkLoader
 import com.sniperoftdm.arbitalstar.app.ArtworkResult
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityInfo
-import com.sniperoftdm.arbitalstar.extractors.LyricsExtractor
-import com.sniperoftdm.arbitalstar.extractors.TrackLyrics
 import com.sniperoftdm.arbitalstar.queue.QueueItem
 import com.sniperoftdm.arbitalstar.queue.RepeatMode as QueueRepeatMode
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
@@ -753,136 +748,6 @@ private fun TrackMetadataHeader(
                         accent = Color(0xFFFFB020),
                         onClick = onOpenSettings
                     )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SyncedLyricsPane(
-    lyrics: TrackLyrics?,
-    positionMs: Long,
-    accent: Color,
-    onSeekTo: (Long) -> Unit,
-    onOpenTrackDetails: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val listState = rememberLazyListState()
-    val activeIdx = remember(lyrics, positionMs) {
-        if (lyrics != null) LyricsExtractor.activeLineIndex(lyrics, positionMs) else -1
-    }
-
-    LaunchedEffect(activeIdx) {
-        if (activeIdx >= 0) {
-            listState.animateScrollToItem((activeIdx - 2).coerceAtLeast(0))
-        }
-    }
-
-    GlassCard(
-        modifier = modifier,
-        cornerRadius = 26.dp,
-        backgroundColor = Color(0xB80A1020),
-        borderColor = accent.copy(alpha = 0.34f),
-        contentPadding = PaddingValues(18.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (lyrics?.isSynced == true) "SYNCED LYRICS · TAP LINE TO SEEK" else "LYRICS",
-                    color = accent,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.9.sp
-                )
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x1CFFFFFF))
-                        .clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AppIcons.Close(color = GlassClayTokens.TextPrimary, size = 13.dp)
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            if (lyrics == null || lyrics.lines.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "No synced lyrics yet",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Fetch synced lyrics automatically from LRCLib or paste custom LRC in Track Details.",
-                            color = GlassClayTokens.TextSecondary,
-                            fontSize = 12.5.sp,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 18.sp
-                        )
-                        ClayButton(
-                            onClick = onOpenTrackDetails,
-                            isAccent = true,
-                            cornerRadius = 14.dp,
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = "Open Lyrics Editor (LRCLib)",
-                                color = GlassClayTokens.TextOnAccent,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(vertical = 8.dp)
-                ) {
-                    itemsIndexed(lyrics.lines) { index, line ->
-                        val isActive = lyrics.isSynced && index == activeIdx
-                        Text(
-                            text = line.text,
-                            color = when {
-                                isActive -> Color.White
-                                lyrics.isSynced && index < activeIdx -> GlassClayTokens.TextMuted
-                                else -> GlassClayTokens.TextSecondary
-                            },
-                            fontSize = if (isActive) 19.sp else 15.sp,
-                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
-                            lineHeight = if (isActive) 25.sp else 21.sp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .then(
-                                    if (lyrics.isSynced) {
-                                        Modifier.clickable { onSeekTo(line.timestampMs) }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .padding(vertical = 3.dp, horizontal = 4.dp)
-                        )
-                    }
                 }
             }
         }
