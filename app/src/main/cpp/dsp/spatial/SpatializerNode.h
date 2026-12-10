@@ -2,7 +2,7 @@
 
 #include "../AudioProcessorNode.h"
 #include "HrtfDatabase.h"
-#include "PartitionedConvolver.h"
+#include <array>
 #include <atomic>
 #include <vector>
 #ifdef __ANDROID__
@@ -46,28 +46,32 @@ public:
 
 private:
     void prepareBuffers(int maxBlockSize, int sampleRate);
+    void resetFilterStates();
 
     HrtfDatabase mHrtfDb;
 
-    PartitionedConvolver mConvolverL1;
-    PartitionedConvolver mConvolverR1;
-    PartitionedConvolver mConvolverL2;
-    PartitionedConvolver mConvolverR2;
+    static constexpr int kIrLength = 128;
+    static constexpr int kRoomDelaySize = 2048; // power-of-two ring for early room reflections
 
-    bool mUseSet1 = true;
+    // Doubled contiguous mono history so 128-tap FIR convolution reads linearly without modulo
+    std::array<float, kIrLength * 2> mMonoHistory{};
+    int mHistIdx = 0;
+
+    // Time-reversed active & target HRIR taps for SIMD-friendly dot product + C0 crossfade
+    std::array<float, kIrLength> mRevIrActiveL{};
+    std::array<float, kIrLength> mRevIrActiveR{};
+    std::array<float, kIrLength> mRevIrTargetL{};
+    std::array<float, kIrLength> mRevIrTargetR{};
+    std::array<float, kIrLength> mTempLeftIr{};
+    std::array<float, kIrLength> mTempRightIr{};
+
+    // Early acoustic room reflection taps (gives out-of-head 3D spaciousness without mud)
+    std::array<float, kRoomDelaySize> mRoomDelayL{};
+    std::array<float, kRoomDelaySize> mRoomDelayR{};
+    int mRoomDelayIdx = 0;
+
     int mCrossfadeFramesLeft = 0;
     int mCrossfadeFramesTotal = 0;
-
-    static constexpr int kIrLength = 128;
-    std::vector<float> mPendingLeftIr;
-    std::vector<float> mPendingRightIr;
-
-    std::vector<float> mMonoInput;
-    std::vector<float> mLeftOut1;
-    std::vector<float> mRightOut1;
-    std::vector<float> mLeftOut2;
-    std::vector<float> mRightOut2;
-    std::vector<float> mDryBuffer;
 
     std::atomic<float> mPosX{0.0f};
     std::atomic<float> mPosY{0.0f};
@@ -81,6 +85,8 @@ private:
 
     float mLowpassStateL = 0.0f;
     float mLowpassStateR = 0.0f;
+    float mRoomLpL = 0.0f;
+    float mRoomLpR = 0.0f;
 
     bool mWasActive = false;
     int mBypassCrossfadeFramesLeft = 0;

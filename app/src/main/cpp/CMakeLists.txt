@@ -23,6 +23,13 @@ find_library(mediandk-lib mediandk)
 find_library(log-lib log)
 find_library(android-lib android)
 
+target_compile_options(
+        arbiter-spatial-engine
+        PRIVATE
+        -O2
+        -ffast-math
+)
+
 target_link_libraries(
         arbiter-spatial-engine
         oboe::oboe

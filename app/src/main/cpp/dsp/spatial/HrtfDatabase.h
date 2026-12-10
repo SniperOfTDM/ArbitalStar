@@ -28,11 +28,15 @@ public:
     bool loadFromFile(const char* path);
 
     void getInterpolatedHrir(float azimuthDeg, float elevationDeg,
-                             float* outLeftIr, float* outRightIr, int irLength) const;
+                             float* outLeftIr, float* outRightIr, int irLength,
+                             int targetSampleRate = 48000) const;
+
+    uint32_t getSampleRate() const { return mSampleRate; }
 
 private:
     std::vector<HrirEntry> mEntries;
     uint32_t mIrLength = 128;
+    uint32_t mSampleRate = 48000;
 
     bool parseBuffer(const uint8_t* ptr, size_t len);
     void findNearestEntries(float azimuthDeg, float elevationDeg,

@@ -17,10 +17,26 @@
 namespace arbiter {
 
 namespace {
-constexpr float kCrossfadeTimeMs = 40.0f;
-constexpr float kBypassCrossfadeTimeMs = 60.0f;
-constexpr float kAngleThresholdDeg = 3.0f;
-constexpr float kWetGainBoost = 3.5f;
+constexpr float kCrossfadeTimeMs = 24.0f;
+constexpr float kBypassCrossfadeTimeMs = 50.0f;
+constexpr float kAngleThresholdDeg = 0.85f;
+constexpr float kWetGainBoost = 1.38f;
+constexpr float kStereoSideBlend = 0.22f;
+constexpr float kRoomAmbienceWet = 0.14f;
+
+inline float dot128(const float* __restrict a, const float* __restrict b) {
+    float sum0 = 0.0f;
+    float sum1 = 0.0f;
+    float sum2 = 0.0f;
+    float sum3 = 0.0f;
+    for (int k = 0; k < 128; k += 4) {
+        sum0 += a[k]     * b[k];
+        sum1 += a[k + 1] * b[k + 1];
+        sum2 += a[k + 2] * b[k + 2];
+        sum3 += a[k + 3] * b[k + 3];
+    }
+    return (sum0 + sum1) + (sum2 + sum3);
+}
 } // namespace
 
 SphericalCoord cartesianToSpherical(float x, float y, float z) {
@@ -34,33 +50,34 @@ SphericalCoord cartesianToSpherical(float x, float y, float z) {
 }
 
 SpatializerNode::SpatializerNode() {
-    mPendingLeftIr.assign(kIrLength, 0.0f);
-    mPendingRightIr.assign(kIrLength, 0.0f);
-    mPendingLeftIr[0] = 1.0f;
-    mPendingRightIr[0] = 1.0f;
+    mRevIrActiveL[kIrLength - 1] = 1.0f;
+    mRevIrActiveR[kIrLength - 1] = 1.0f;
+    mRevIrTargetL[kIrLength - 1] = 1.0f;
+    mRevIrTargetR[kIrLength - 1] = 1.0f;
+}
+
+void SpatializerNode::resetFilterStates() {
+    mMonoHistory.fill(0.0f);
+    mHistIdx = 0;
+    mRoomDelayL.fill(0.0f);
+    mRoomDelayR.fill(0.0f);
+    mRoomDelayIdx = 0;
+    mLowpassStateL = 0.0f;
+    mLowpassStateR = 0.0f;
+    mRoomLpL = 0.0f;
+    mRoomLpR = 0.0f;
+    mCrossfadeFramesLeft = 0;
 }
 
 void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
-    mSampleRate = sampleRate;
+    (void)maxBlockSize;
+    mSampleRate = (sampleRate > 0) ? sampleRate : 48000;
+    resetFilterStates();
 
-    mConvolverL1.configure(maxBlockSize, kIrLength);
-    mConvolverR1.configure(maxBlockSize, kIrLength);
-    mConvolverL2.configure(maxBlockSize, kIrLength);
-    mConvolverR2.configure(maxBlockSize, kIrLength);
-
-    mConvolverL1.setImpulseResponse(mPendingLeftIr.data(), kIrLength);
-    mConvolverR1.setImpulseResponse(mPendingRightIr.data(), kIrLength);
-
-    mMonoInput.assign(static_cast<size_t>(maxBlockSize), 0.0f);
-    mLeftOut1.assign(static_cast<size_t>(maxBlockSize), 0.0f);
-    mRightOut1.assign(static_cast<size_t>(maxBlockSize), 0.0f);
-    mLeftOut2.assign(static_cast<size_t>(maxBlockSize), 0.0f);
-    mRightOut2.assign(static_cast<size_t>(maxBlockSize), 0.0f);
-    mDryBuffer.assign(static_cast<size_t>(maxBlockSize) * 2, 0.0f);
-
-    mCrossfadeFramesTotal = static_cast<int>(mSampleRate * (kCrossfadeTimeMs / 1000.0f));
-    mBypassCrossfadeFramesTotal = static_cast<int>(mSampleRate * (kBypassCrossfadeTimeMs / 1000.0f));
-    mCrossfadeFramesLeft = 0;
+    mCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kCrossfadeTimeMs / 1000.0f)));
+    mBypassCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kBypassCrossfadeTimeMs / 1000.0f)));
+    mLastAzimuth = -1000.0f;
+    mLastElevation = -1000.0f;
 
     mHrtfLoaded.store(true, std::memory_order_release);
 }
@@ -125,21 +142,31 @@ bool SpatializerNode::isHrtfLoaded() const {
 
 void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
     (void)channels;
-    mSampleRate = sampleRate;
-    mCrossfadeFramesTotal = static_cast<int>(mSampleRate * (kCrossfadeTimeMs / 1000.0f));
-    mBypassCrossfadeFramesTotal = static_cast<int>(mSampleRate * (kBypassCrossfadeTimeMs / 1000.0f));
+    int validSr = (sampleRate > 0) ? sampleRate : 48000;
+    if (mSampleRate != validSr) {
+        mSampleRate = validSr;
+        mLastAzimuth = -1000.0f;
+        mLastElevation = -1000.0f;
+    }
+    mCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kCrossfadeTimeMs / 1000.0f)));
+    mBypassCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kBypassCrossfadeTimeMs / 1000.0f)));
 }
 
 float SpatializerNode::getDistanceGain(float distance) const {
-    if (distance <= 1.5f) return 1.0f;
-    float gain = 1.5f / std::max(1.5f, distance);
-    return std::max(gain, 0.15f);
+    // 1.8 m default orbit radius sits at unity (1.0f); close-in gives gentle +1.5 dB warmth;
+    // far edge (3.0 m) drops naturally without disappearing.
+    if (distance <= 1.8f) {
+        float closeness = std::clamp((1.8f - distance) / 1.8f, 0.0f, 1.0f);
+        return 1.0f + 0.18f * closeness;
+    }
+    float gain = 1.8f / std::max(1.8f, distance);
+    return std::max(gain, 0.42f);
 }
 
 float SpatializerNode::getDistanceLowpassAlpha(float distance) const {
     if (distance <= 2.0f) return 1.0f;
-    float alpha = 1.0f / (1.0f + 0.05f * (std::max(2.0f, distance) - 2.0f));
-    return std::clamp(alpha, 0.15f, 1.0f);
+    float alpha = 1.0f / (1.0f + 0.06f * (distance - 2.0f));
+    return std::clamp(alpha, 0.45f, 1.0f);
 }
 
 void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChannels) {
@@ -151,24 +178,17 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
         return;
     }
 
+    if (numFrames <= 0) return;
+
     if (active && !mWasActive) {
+        resetFilterStates();
         mBypassCrossfadeFramesLeft = mBypassCrossfadeFramesTotal;
         mLastAzimuth = -1000.0f;
         mLastElevation = -1000.0f;
     } else if (!active && mWasActive) {
         mBypassCrossfadeFramesLeft = mBypassCrossfadeFramesTotal;
     }
-
-    if (numFrames <= 0 || numFrames > static_cast<int32_t>(mMonoInput.size()) ||
-        numFrames * 2 > static_cast<int32_t>(mDryBuffer.size())) {
-        return;
-    }
     mWasActive = active;
-
-    int32_t totalSamples = numFrames * 2;
-    for (int32_t i = 0; i < totalSamples; ++i) {
-        mDryBuffer[i] = buffer[i];
-    }
 
     SphericalCoord target = cartesianToSpherical(
         mPosX.load(std::memory_order_relaxed),
@@ -176,112 +196,145 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
         mPosZ.load(std::memory_order_relaxed)
     );
 
-    for (int32_t i = 0; i < numFrames; ++i) {
-        mMonoInput[i] = (buffer[i * 2] + buffer[i * 2 + 1]) * 0.5f;
-    }
-
     float dAzim = std::abs(target.azimuthDeg - mLastAzimuth);
     if (dAzim > 180.0f) dAzim = 360.0f - dAzim;
     float dElev = std::abs(target.elevationDeg - mLastElevation);
 
-    if (dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg) {
+    if (active && (dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg)) {
+        bool firstInit = (mLastAzimuth < -500.0f);
         mLastAzimuth = target.azimuthDeg;
         mLastElevation = target.elevationDeg;
 
         mHrtfDb.getInterpolatedHrir(target.azimuthDeg, target.elevationDeg,
-                                    mPendingLeftIr.data(), mPendingRightIr.data(), kIrLength);
+                                    mTempLeftIr.data(), mTempRightIr.data(),
+                                    kIrLength, mSampleRate);
 
-        mUseSet1 = !mUseSet1;
-        if (mUseSet1) {
-            mConvolverL1.setImpulseResponse(mPendingLeftIr.data(), kIrLength);
-            mConvolverR1.setImpulseResponse(mPendingRightIr.data(), kIrLength);
+        if (firstInit) {
+            for (int k = 0; k < kIrLength; ++k) {
+                int rev = kIrLength - 1 - k;
+                mRevIrActiveL[k] = mTempLeftIr[rev];
+                mRevIrActiveR[k] = mTempRightIr[rev];
+                mRevIrTargetL[k] = mTempLeftIr[rev];
+                mRevIrTargetR[k] = mTempRightIr[rev];
+            }
+            mCrossfadeFramesLeft = 0;
         } else {
-            mConvolverL2.setImpulseResponse(mPendingLeftIr.data(), kIrLength);
-            mConvolverR2.setImpulseResponse(mPendingRightIr.data(), kIrLength);
-        }
-        mCrossfadeFramesLeft = mCrossfadeFramesTotal;
-    }
-
-    float* leftOutActive = mUseSet1 ? mLeftOut1.data() : mLeftOut2.data();
-    float* rightOutActive = mUseSet1 ? mRightOut1.data() : mRightOut2.data();
-
-    if (mUseSet1) {
-        mConvolverL1.process(mMonoInput.data(), leftOutActive, numFrames);
-        mConvolverR1.process(mMonoInput.data(), rightOutActive, numFrames);
-    } else {
-        mConvolverL2.process(mMonoInput.data(), leftOutActive, numFrames);
-        mConvolverR2.process(mMonoInput.data(), rightOutActive, numFrames);
-    }
-
-    if (mCrossfadeFramesLeft > 0) {
-        float* leftOutFading = mUseSet1 ? mLeftOut2.data() : mLeftOut1.data();
-        float* rightOutFading = mUseSet1 ? mRightOut2.data() : mRightOut1.data();
-
-        if (mUseSet1) {
-            mConvolverL2.process(mMonoInput.data(), leftOutFading, numFrames);
-            mConvolverR2.process(mMonoInput.data(), rightOutFading, numFrames);
-        } else {
-            mConvolverL1.process(mMonoInput.data(), leftOutFading, numFrames);
-            mConvolverR1.process(mMonoInput.data(), rightOutFading, numFrames);
-        }
-
-        for (int32_t i = 0; i < numFrames; ++i) {
+            // Bake any mid-flight crossfade seamlessly into Active before setting new Target
             if (mCrossfadeFramesLeft > 0) {
                 float t = 1.0f - static_cast<float>(mCrossfadeFramesLeft) /
                           static_cast<float>(std::max(1, mCrossfadeFramesTotal));
                 float fadeIn = std::sin(t * static_cast<float>(M_PI) * 0.5f);
                 float fadeOut = std::cos(t * static_cast<float>(M_PI) * 0.5f);
-                leftOutActive[i] = leftOutFading[i] * fadeOut + leftOutActive[i] * fadeIn;
-                rightOutActive[i] = rightOutFading[i] * fadeOut + rightOutActive[i] * fadeIn;
-                mCrossfadeFramesLeft--;
+                for (int k = 0; k < kIrLength; ++k) {
+                    mRevIrActiveL[k] = mRevIrActiveL[k] * fadeOut + mRevIrTargetL[k] * fadeIn;
+                    mRevIrActiveR[k] = mRevIrActiveR[k] * fadeOut + mRevIrTargetR[k] * fadeIn;
+                }
+            } else {
+                mRevIrActiveL = mRevIrTargetL;
+                mRevIrActiveR = mRevIrTargetR;
             }
+            for (int k = 0; k < kIrLength; ++k) {
+                int rev = kIrLength - 1 - k;
+                mRevIrTargetL[k] = mTempLeftIr[rev];
+                mRevIrTargetR[k] = mTempRightIr[rev];
+            }
+            mCrossfadeFramesLeft = mCrossfadeFramesTotal;
         }
     }
 
     float distGain = getDistanceGain(target.distance);
     float alpha = getDistanceLowpassAlpha(target.distance);
 
-    // Pinna shadow attenuation for rear sources (enhances front/back localization)
+    // Subtle pinna warmth for rear sources without muting high-end clarity
     float rearFactor = 0.0f;
     if (target.azimuthDeg > 90.0f && target.azimuthDeg < 270.0f) {
         rearFactor = 1.0f - std::abs(target.azimuthDeg - 180.0f) / 90.0f;
     }
-    float combinedAlpha = alpha * (1.0f - rearFactor * 0.65f);
+    float combinedAlpha = std::clamp(alpha * (1.0f - rearFactor * 0.28f), 0.25f, 1.0f);
+
+    // Room early-reflection tap offsets (~11.5 ms and ~17.2 ms scaled by sample rate)
+    const int delayTapL = std::clamp(static_cast<int>(mSampleRate * 0.0115f), 64, kRoomDelaySize - 1);
+    const int delayTapR = std::clamp(static_cast<int>(mSampleRate * 0.0172f), 64, kRoomDelaySize - 1);
+    const float distRoomMix = kRoomAmbienceWet * (0.65f + 0.35f * std::clamp(target.distance / 3.0f, 0.0f, 1.0f));
+    const float sideScale = kStereoSideBlend * std::clamp(1.1f - target.distance * 0.12f, 0.5f, 1.0f);
 
     for (int32_t i = 0; i < numFrames; ++i) {
-        if (combinedAlpha < 0.999f) {
-            mLowpassStateL = combinedAlpha * leftOutActive[i] + (1.0f - combinedAlpha) * mLowpassStateL;
-            mLowpassStateR = combinedAlpha * rightOutActive[i] + (1.0f - combinedAlpha) * mLowpassStateR;
-            leftOutActive[i] = mLowpassStateL;
-            rightOutActive[i] = mLowpassStateR;
-        }
-        leftOutActive[i] *= distGain * kWetGainBoost;
-        rightOutActive[i] *= distGain * kWetGainBoost;
-    }
+        float dryL = buffer[i * 2];
+        float dryR = buffer[i * 2 + 1];
+        float mid = (dryL + dryR) * 0.5f;
+        float side = (dryL - dryR) * 0.5f;
 
-    for (int32_t i = 0; i < numFrames; ++i) {
-        buffer[i * 2] = std::tanh(leftOutActive[i]);
-        buffer[i * 2 + 1] = std::tanh(rightOutActive[i]);
-    }
+        // Push mono mid sample into doubled linear history
+        mHistIdx = (mHistIdx + 1) & (kIrLength - 1);
+        mMonoHistory[mHistIdx] = mid;
+        mMonoHistory[mHistIdx + kIrLength] = mid;
+        const float* __restrict histPtr = &mMonoHistory[mHistIdx + 1];
 
-    if (mBypassCrossfadeFramesLeft > 0) {
-        for (int32_t i = 0; i < numFrames; ++i) {
-            if (mBypassCrossfadeFramesLeft > 0) {
-                float t = 1.0f - static_cast<float>(mBypassCrossfadeFramesLeft) /
-                          static_cast<float>(std::max(1, mBypassCrossfadeFramesTotal));
-                float wetGain = active
-                    ? std::sin(t * static_cast<float>(M_PI) * 0.5f)
-                    : std::cos(t * static_cast<float>(M_PI) * 0.5f);
-                float dryGain = active
-                    ? std::cos(t * static_cast<float>(M_PI) * 0.5f)
-                    : std::sin(t * static_cast<float>(M_PI) * 0.5f);
-                buffer[i * 2] = buffer[i * 2] * wetGain + mDryBuffer[i * 2] * dryGain;
-                buffer[i * 2 + 1] = buffer[i * 2 + 1] * wetGain + mDryBuffer[i * 2 + 1] * dryGain;
-                mBypassCrossfadeFramesLeft--;
-            } else if (!active) {
-                buffer[i * 2] = mDryBuffer[i * 2];
-                buffer[i * 2 + 1] = mDryBuffer[i * 2 + 1];
+        float outL = 0.0f;
+        float outR = 0.0f;
+
+        if (mCrossfadeFramesLeft > 0) {
+            float aL = dot128(histPtr, mRevIrActiveL.data());
+            float aR = dot128(histPtr, mRevIrActiveR.data());
+            float bL = dot128(histPtr, mRevIrTargetL.data());
+            float bR = dot128(histPtr, mRevIrTargetR.data());
+
+            float t = 1.0f - static_cast<float>(mCrossfadeFramesLeft) /
+                      static_cast<float>(std::max(1, mCrossfadeFramesTotal));
+            float fadeIn = std::sin(t * static_cast<float>(M_PI) * 0.5f);
+            float fadeOut = std::cos(t * static_cast<float>(M_PI) * 0.5f);
+            outL = aL * fadeOut + bL * fadeIn;
+            outR = aR * fadeOut + bR * fadeIn;
+            mCrossfadeFramesLeft--;
+            if (mCrossfadeFramesLeft == 0) {
+                mRevIrActiveL = mRevIrTargetL;
+                mRevIrActiveR = mRevIrTargetR;
             }
+        } else {
+            outL = dot128(histPtr, mRevIrTargetL.data());
+            outR = dot128(histPtr, mRevIrTargetR.data());
+        }
+
+        // Distance + subtle rear pinna filter
+        if (combinedAlpha < 0.995f) {
+            mLowpassStateL = combinedAlpha * outL + (1.0f - combinedAlpha) * mLowpassStateL;
+            mLowpassStateR = combinedAlpha * outR + (1.0f - combinedAlpha) * mLowpassStateR;
+            outL = mLowpassStateL;
+            outR = mLowpassStateR;
+        }
+
+        // Clean level matching without tanh saturation crushing ILD contrast
+        float spatialL = outL * distGain * kWetGainBoost;
+        float spatialR = outR * distGain * kWetGainBoost;
+
+        // Cross-ear early reflection ambience for out-of-head acoustic stage
+        mRoomDelayL[mRoomDelayIdx] = spatialL;
+        mRoomDelayR[mRoomDelayIdx] = spatialR;
+        float reflL = mRoomDelayR[(mRoomDelayIdx - delayTapL) & (kRoomDelaySize - 1)];
+        float reflR = mRoomDelayL[(mRoomDelayIdx - delayTapR) & (kRoomDelaySize - 1)];
+        mRoomDelayIdx = (mRoomDelayIdx + 1) & (kRoomDelaySize - 1);
+
+        mRoomLpL = 0.35f * reflL + 0.65f * mRoomLpL;
+        mRoomLpR = 0.35f * reflR + 0.65f * mRoomLpR;
+
+        float wetL = spatialL + (side * sideScale) + (mRoomLpL * distRoomMix);
+        float wetR = spatialR - (side * sideScale) + (mRoomLpR * distRoomMix);
+
+        if (mBypassCrossfadeFramesLeft > 0) {
+            float t = 1.0f - static_cast<float>(mBypassCrossfadeFramesLeft) /
+                      static_cast<float>(std::max(1, mBypassCrossfadeFramesTotal));
+            float wetMix = active
+                ? std::sin(t * static_cast<float>(M_PI) * 0.5f)
+                : std::cos(t * static_cast<float>(M_PI) * 0.5f);
+            float dryMix = active
+                ? std::cos(t * static_cast<float>(M_PI) * 0.5f)
+                : std::sin(t * static_cast<float>(M_PI) * 0.5f);
+            buffer[i * 2]     = wetL * wetMix + dryL * dryMix;
+            buffer[i * 2 + 1] = wetR * wetMix + dryR * dryMix;
+            mBypassCrossfadeFramesLeft--;
+        } else if (active) {
+            buffer[i * 2]     = wetL;
+            buffer[i * 2 + 1] = wetR;
         }
     }
 }

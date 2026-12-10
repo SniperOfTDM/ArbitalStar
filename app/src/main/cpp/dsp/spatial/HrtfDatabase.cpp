@@ -23,6 +23,7 @@ bool HrtfDatabase::parseBuffer(const uint8_t* ptr, size_t len) {
     }
 
     mIrLength = irLength;
+    mSampleRate = (sampleRate > 0) ? sampleRate : 48000;
     mEntries.resize(entryCount);
     for (uint32_t i = 0; i < entryCount; ++i) {
         std::memcpy(&mEntries[i].elevationDeg, ptr, 4); ptr += 4;
@@ -130,7 +131,8 @@ void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
 }
 
 void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
-                                       float* outLeftIr, float* outRightIr, int irLength) const {
+                                       float* outLeftIr, float* outRightIr, int irLength,
+                                       int targetSampleRate) const {
     if (mEntries.empty() || irLength <= 0 || irLength > static_cast<int>(mIrLength)) {
         if (irLength > 0) {
             std::memset(outLeftIr, 0, static_cast<size_t>(irLength) * sizeof(float));
@@ -144,18 +146,51 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
     findNearestEntries(azimuthDeg, elevationDeg, nearest, weights);
 
     constexpr float kScale = 1.0f / 32768.0f;
+    const float srcSr = static_cast<float>(mSampleRate > 0 ? mSampleRate : 48000);
+    const float dstSr = static_cast<float>(targetSampleRate > 0 ? targetSampleRate : 48000);
+    const float rateRatio = srcSr / dstSr;
+    const int srcMaxIdx = static_cast<int>(mIrLength) - 1;
 
+    if (std::abs(rateRatio - 1.0f) < 0.005f) {
+        for (int i = 0; i < irLength; ++i) {
+            float lSum = 0.0f;
+            float rSum = 0.0f;
+            for (int j = 0; j < 4; ++j) {
+                if (nearest[j]) {
+                    lSum += nearest[j]->leftIr[i] * kScale * weights[j];
+                    rSum += nearest[j]->rightIr[i] * kScale * weights[j];
+                }
+            }
+            outLeftIr[i] = lSum;
+            outRightIr[i] = rSum;
+        }
+        return;
+    }
+
+    // Linearly resample 48 kHz KEMAR taps when track plays at 44.1 kHz / 96 kHz
     for (int i = 0; i < irLength; ++i) {
-        float lSum = 0.0f;
-        float rSum = 0.0f;
+        float srcPos = static_cast<float>(i) * rateRatio;
+        int idx0 = static_cast<int>(srcPos);
+        if (idx0 >= srcMaxIdx) {
+            outLeftIr[i] = 0.0f;
+            outRightIr[i] = 0.0f;
+            continue;
+        }
+        float frac = srcPos - static_cast<float>(idx0);
+        int idx1 = idx0 + 1;
+
+        float l0 = 0.0f, l1 = 0.0f, r0 = 0.0f, r1 = 0.0f;
         for (int j = 0; j < 4; ++j) {
             if (nearest[j]) {
-                lSum += nearest[j]->leftIr[i] * kScale * weights[j];
-                rSum += nearest[j]->rightIr[i] * kScale * weights[j];
+                float w = kScale * weights[j];
+                l0 += nearest[j]->leftIr[idx0] * w;
+                l1 += nearest[j]->leftIr[idx1] * w;
+                r0 += nearest[j]->rightIr[idx0] * w;
+                r1 += nearest[j]->rightIr[idx1] * w;
             }
         }
-        outLeftIr[i] = lSum;
-        outRightIr[i] = rSum;
+        outLeftIr[i] = (l0 + (l1 - l0) * frac) * rateRatio;
+        outRightIr[i] = (r0 + (r1 - r0) * frac) * rateRatio;
     }
 }
 
