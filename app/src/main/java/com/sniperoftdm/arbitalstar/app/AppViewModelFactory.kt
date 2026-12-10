@@ -19,7 +19,10 @@ class AppViewModelFactory(
                 queueManager = container.queueManager,
                 libraryRepository = container.libraryRepository,
                 artworkLoader = container.artworkLoader,
-                demoTrackGenerator = container.demoTrackGenerator
+                demoTrackGenerator = container.demoTrackGenerator,
+                audioQualityExtractor = container.audioQualityExtractor,
+                waveformExtractor = container.waveformExtractor,
+                settingsStore = container.settingsStore
             ) as T
 
             modelClass.isAssignableFrom(EqViewModel::class.java) -> EqViewModel(

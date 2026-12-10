@@ -2,10 +2,16 @@ package com.sniperoftdm.arbitalstar.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sniperoftdm.arbitalstar.app.AppSettings
+import com.sniperoftdm.arbitalstar.app.AppSettingsStore
 import com.sniperoftdm.arbitalstar.app.ArtworkLoader
 import com.sniperoftdm.arbitalstar.app.ArtworkResult
 import com.sniperoftdm.arbitalstar.app.DemoTrackGenerator
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
+import com.sniperoftdm.arbitalstar.extractors.AudioQualityExtractor
+import com.sniperoftdm.arbitalstar.extractors.AudioQualityInfo
+import com.sniperoftdm.arbitalstar.extractors.WaveformData
+import com.sniperoftdm.arbitalstar.extractors.WaveformExtractor
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
 import com.sniperoftdm.arbitalstar.library.model.Track
 import com.sniperoftdm.arbitalstar.queue.QueueItem
@@ -13,11 +19,13 @@ import com.sniperoftdm.arbitalstar.queue.QueueManager
 import com.sniperoftdm.arbitalstar.queue.QueueState
 import com.sniperoftdm.arbitalstar.queue.RepeatMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -35,7 +43,10 @@ class PlaybackViewModel(
     private val queueManager: QueueManager,
     private val libraryRepository: LibraryRepository,
     val artworkLoader: ArtworkLoader,
-    private val demoTrackGenerator: DemoTrackGenerator
+    private val demoTrackGenerator: DemoTrackGenerator,
+    private val audioQualityExtractor: AudioQualityExtractor,
+    private val waveformExtractor: WaveformExtractor,
+    val settingsStore: AppSettingsStore
 ) : ViewModel() {
 
     val queueState: StateFlow<QueueState> = queueManager.state
@@ -45,6 +56,7 @@ class PlaybackViewModel(
     val durationMs: StateFlow<Long> = spatialEngine.durationMs
     val isHrtfEnabled: StateFlow<Boolean> = spatialEngine.isEnabled
     val eqEnabled: StateFlow<Boolean> = spatialEngine.eqEnabled
+    val appSettings: StateFlow<AppSettings> = settingsStore.settings
 
     val shuffleEnabled: StateFlow<Boolean> = queueManager.state
         .map { it.shuffleEnabled }
@@ -54,8 +66,24 @@ class PlaybackViewModel(
         .map { it.repeatMode }
         .stateIn(viewModelScope, SharingStarted.Eagerly, queueManager.state.value.repeatMode)
 
+    val favoriteTrackIds: StateFlow<Set<Long>> = libraryRepository.observeFavoriteTrackIds()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    val isCurrentTrackFavorite: StateFlow<Boolean> = combine(
+        currentItem,
+        favoriteTrackIds
+    ) { item, favIds ->
+        item != null && favIds.contains(item.track.id)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private val _currentArtwork = MutableStateFlow(ArtworkResult())
     val currentArtwork: StateFlow<ArtworkResult> = _currentArtwork.asStateFlow()
+
+    private val _currentQuality = MutableStateFlow<AudioQualityInfo?>(null)
+    val currentQuality: StateFlow<AudioQualityInfo?> = _currentQuality.asStateFlow()
+
+    private val _currentWaveform = MutableStateFlow<WaveformData?>(null)
+    val currentWaveform: StateFlow<WaveformData?> = _currentWaveform.asStateFlow()
 
     private val _sessionInitialized = MutableStateFlow(false)
     val sessionInitialized: StateFlow<Boolean> = _sessionInitialized.asStateFlow()
@@ -67,6 +95,8 @@ class PlaybackViewModel(
     val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
 
     private val engineMutex = Mutex()
+    private var waveformJob: Job? = null
+    private var preloadedNextTrackId: Long = Long.MIN_VALUE
     @Volatile
     private var isRestoringSession = false
     @Volatile
@@ -94,6 +124,8 @@ class PlaybackViewModel(
                 if (item == null) {
                     lastLoadedUid = null
                     _currentArtwork.value = ArtworkResult()
+                    _currentQuality.value = null
+                    _currentWaveform.value = null
                     if (!isRestoringSession && permissionBootstrapped) {
                         engineMutex.withLock {
                             withContext(Dispatchers.IO) { spatialEngine.stop() }
@@ -102,11 +134,15 @@ class PlaybackViewModel(
                     return@collect
                 }
 
-                // Update artwork & dynamic Palette for the active track
+                // Update artwork, audio quality badge, and cached/extracted waveform
                 launch {
                     _currentArtwork.value = artworkLoader.getCached(item.track)
                     _currentArtwork.value = artworkLoader.load(item.track)
                 }
+                launch {
+                    _currentQuality.value = audioQualityExtractor.inspect(item.track)
+                }
+                loadWaveformForTrack(item.track)
 
                 // Guard against reloading during or right after cold session restore
                 if (isRestoringSession || item.uid == lastLoadedUid) {
@@ -126,6 +162,50 @@ class PlaybackViewModel(
                     queueManager.savePosition(spatialEngine.positionMs.value)
                 }
             }
+        }
+
+        // Seamless next-track waveform preloader: generates next track's waveform once <= 30s remain
+        viewModelScope.launch {
+            combine(positionMs, durationMs, queueState) { pos, dur, q ->
+                Triple(pos, dur, q)
+            }.collect { (pos, dur, q) ->
+                val activeDur = if (dur > 0L) dur else q.currentItem?.track?.durationMs ?: 0L
+                val remainingMs = activeDur - pos
+                val nextTrack = q.nextItem?.track
+                if (nextTrack != null &&
+                    nextTrack.id != q.currentItem?.track?.id &&
+                    activeDur > 0L &&
+                    remainingMs in 0L..WAVEFORM_PRELOAD_WINDOW_MS &&
+                    preloadedNextTrackId != nextTrack.id
+                ) {
+                    preloadedNextTrackId = nextTrack.id
+                    launch {
+                        waveformExtractor.preload(nextTrack)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun loadWaveformForTrack(track: Track) {
+        waveformJob?.cancel()
+        val cached = waveformExtractor.getCached(track.id)
+        if (cached != null) {
+            _currentWaveform.value = cached
+            return
+        }
+        waveformJob = viewModelScope.launch {
+            val extracted = waveformExtractor.extract(track)
+            if (queueManager.currentItem.value?.track?.id == track.id) {
+                _currentWaveform.value = extracted
+            }
+        }
+    }
+
+    fun toggleFavoriteCurrentTrack() {
+        val track = queueManager.currentItem.value?.track ?: return
+        viewModelScope.launch {
+            libraryRepository.toggleFavorite(track.id)
         }
     }
 
@@ -321,5 +401,6 @@ class PlaybackViewModel(
     companion object {
         private const val CHECKPOINT_SAVE_INTERVAL_MS = 5_000L
         private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
+        private const val WAVEFORM_PRELOAD_WINDOW_MS = 30_000L
     }
 }
