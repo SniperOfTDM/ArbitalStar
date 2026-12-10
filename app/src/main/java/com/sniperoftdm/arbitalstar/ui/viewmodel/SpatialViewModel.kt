@@ -1,6 +1,7 @@
 package com.sniperoftdm.arbitalstar.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.sniperoftdm.arbitalstar.engine.GeneratorConfig
 import com.sniperoftdm.arbitalstar.engine.LoopBehavior
 import com.sniperoftdm.arbitalstar.engine.OutputDeviceType
@@ -10,13 +11,19 @@ import com.sniperoftdm.arbitalstar.engine.SpatialKeyframe
 import com.sniperoftdm.arbitalstar.engine.SpatialMode
 import com.sniperoftdm.arbitalstar.engine.SpatialPath
 import com.sniperoftdm.arbitalstar.engine.SpatialPosition
+import com.sniperoftdm.arbitalstar.engine.SpatialSensorTracker
 import com.sniperoftdm.arbitalstar.engine.SpatialVisualizationState
 import com.sniperoftdm.arbitalstar.engine.SphericalPosition
 import com.sniperoftdm.arbitalstar.engine.TransitionProfile
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 enum class SpatialSnapPreset(val label: String, val azimuthDeg: Float) {
     FRONT("Front", 0f),
@@ -25,8 +32,18 @@ enum class SpatialSnapPreset(val label: String, val azimuthDeg: Float) {
     BEHIND("Behind", 180f)
 }
 
+enum class SpatialChoreography(val label: String) {
+    MANUAL("Manual"),
+    ORBIT("Orbit"),
+    FIGURE_8("Figure-8"),
+    HELIX("Helix"),
+    RANDOM_3D("Random 3D"),
+    GYRO_LOCK("Gyro Lock")
+}
+
 class SpatialViewModel(
-    private val spatialEngine: SpatialEngine
+    private val spatialEngine: SpatialEngine,
+    private val sensorTracker: SpatialSensorTracker
 ) : ViewModel() {
 
     val isHrtfEnabled: StateFlow<Boolean> = spatialEngine.isEnabled
@@ -34,24 +51,35 @@ class SpatialViewModel(
     val outputDeviceType: StateFlow<OutputDeviceType> = spatialEngine.outputDeviceType
     val allowSpeakerPreview: StateFlow<Boolean> = spatialEngine.allowSpeakerPreview
     val sourcePosition: StateFlow<SpatialPosition> = spatialEngine.sourcePosition
+    val isGyroAvailable: Boolean = sensorTracker.isAvailable
 
     private val _orbitSpeed = MutableStateFlow(0.55f)
     val orbitSpeed: StateFlow<Float> = _orbitSpeed.asStateFlow()
 
-    private val _isRandom3d = MutableStateFlow(false)
-    val isRandom3d: StateFlow<Boolean> = _isRandom3d.asStateFlow()
+    private val _activeChoreography = MutableStateFlow(SpatialChoreography.MANUAL)
+    val activeChoreography: StateFlow<SpatialChoreography> = _activeChoreography.asStateFlow()
 
     private val _activeSnapPreset = MutableStateFlow<SpatialSnapPreset?>(null)
     val activeSnapPreset: StateFlow<SpatialSnapPreset?> = _activeSnapPreset.asStateFlow()
 
-    // Cached spherical radius/elevation so Auto-Orbit preserves user's chosen distance & elevation
+    private val _isComparingStereo = MutableStateFlow(false)
+    val isComparingStereo: StateFlow<Boolean> = _isComparingStereo.asStateFlow()
+
+    private val _gyroYawDeg = MutableStateFlow(0f)
+    val gyroYawDeg: StateFlow<Float> = _gyroYawDeg.asStateFlow()
+
+    // Cached spherical radius/elevation so choreographies preserve user's chosen distance & elevation
     private var lastDistanceM: Float = 1.8f
     private var lastElevationDeg: Float = 0f
+    private var gyroAnchorAzimuthDeg: Float = 0f
+    private var gyroAnchorElevationDeg: Float = 0f
+    private var gyroJob: Job? = null
+    private var hrtfBeforeCompare: Boolean = false
 
     fun setHrtfEnabled(enabled: Boolean) {
+        _isComparingStereo.value = false
         if (!enabled) {
-            spatialEngine.stopAlgorithmicPath()
-            _isRandom3d.value = false
+            stopAllMotion()
         }
         spatialEngine.setEnabled(enabled)
     }
@@ -60,13 +88,36 @@ class SpatialViewModel(
         spatialEngine.setAllowSpeakerPreview(allow)
     }
 
+    /**
+     * Hold-to-Compare A/B: temporarily bypasses native KEMAR HRTF while held without
+     * cancelling the active orbit/gyro choreography, then restores HRTF on release.
+     */
+    fun setCompareStereoHeld(held: Boolean) {
+        if (held) {
+            if (!_isComparingStereo.value && isHrtfEnabled.value) {
+                hrtfBeforeCompare = true
+                _isComparingStereo.value = true
+                spatialEngine.setEnabled(false)
+            }
+        } else {
+            if (_isComparingStereo.value) {
+                _isComparingStereo.value = false
+                if (hrtfBeforeCompare) {
+                    hrtfBeforeCompare = false
+                    spatialEngine.setEnabled(true)
+                }
+            }
+        }
+    }
+
     fun setSourceSpherical(azimuthDeg: Float, elevationDeg: Float, distanceM: Float) {
         val normAz = ((azimuthDeg % 360f) + 360f) % 360f
         val clampedEl = elevationDeg.coerceIn(MIN_ELEVATION, MAX_ELEVATION)
         val clampedDist = distanceM.coerceIn(MIN_DISTANCE_M, MAX_DISTANCE_M)
         lastDistanceM = clampedDist
         lastElevationDeg = clampedEl
-        _isRandom3d.value = false
+        stopGyroTracking()
+        _activeChoreography.value = SpatialChoreography.MANUAL
         _activeSnapPreset.value = null
         spatialEngine.setSourcePosition(normAz, clampedEl, clampedDist)
     }
@@ -77,7 +128,8 @@ class SpatialViewModel(
         val clampedDist = distanceM.coerceIn(MIN_DISTANCE_M, MAX_DISTANCE_M)
         lastDistanceM = clampedDist
         lastElevationDeg = clampedEl
-        _isRandom3d.value = false
+        stopGyroTracking()
+        _activeChoreography.value = SpatialChoreography.MANUAL
         _activeSnapPreset.value = preset
         spatialEngine.setSourcePosition(normAz, clampedEl, clampedDist)
     }
@@ -87,10 +139,14 @@ class SpatialViewModel(
         lastDistanceM = clamped
         _activeSnapPreset.value = null
         val sph = currentDisplayedSpherical()
-        if (activeMode.value == SpatialMode.ALGORITHMIC && !_isRandom3d.value) {
-            startCircularOrbit(startAzimuthDeg = sph.azimuthDeg, radiusM = clamped, elevationDeg = lastElevationDeg)
-        } else {
-            spatialEngine.setSourcePosition(sph.azimuthDeg, lastElevationDeg, clamped)
+        when (_activeChoreography.value) {
+            SpatialChoreography.ORBIT -> startCircularOrbit(sph.azimuthDeg, clamped, lastElevationDeg)
+            SpatialChoreography.FIGURE_8 -> startFigureEightPath(clamped, lastElevationDeg)
+            SpatialChoreography.HELIX -> startHelixPath(sph.azimuthDeg, clamped)
+            SpatialChoreography.GYRO_LOCK -> {
+                spatialEngine.setSourcePosition(sph.azimuthDeg, sph.elevationDeg, clamped)
+            }
+            else -> spatialEngine.setSourcePosition(sph.azimuthDeg, lastElevationDeg, clamped)
         }
     }
 
@@ -98,42 +154,199 @@ class SpatialViewModel(
         val clamped = elevationDeg.coerceIn(MIN_ELEVATION, MAX_ELEVATION)
         lastElevationDeg = clamped
         val sph = currentDisplayedSpherical()
-        if (activeMode.value == SpatialMode.ALGORITHMIC && !_isRandom3d.value) {
-            startCircularOrbit(startAzimuthDeg = sph.azimuthDeg, radiusM = lastDistanceM, elevationDeg = clamped)
-        } else {
-            spatialEngine.setSourcePosition(sph.azimuthDeg, clamped, lastDistanceM)
+        when (_activeChoreography.value) {
+            SpatialChoreography.ORBIT -> startCircularOrbit(sph.azimuthDeg, lastDistanceM, clamped)
+            SpatialChoreography.FIGURE_8 -> startFigureEightPath(lastDistanceM, clamped)
+            SpatialChoreography.GYRO_LOCK -> {
+                gyroAnchorElevationDeg = clamped
+                spatialEngine.setSourcePosition(sph.azimuthDeg, clamped, lastDistanceM)
+            }
+            else -> spatialEngine.setSourcePosition(sph.azimuthDeg, clamped, lastDistanceM)
         }
     }
 
-    fun setAutoOrbit(enabled: Boolean) {
-        if (!enabled) {
-            _isRandom3d.value = false
-            spatialEngine.stopAlgorithmicPath()
+    fun selectChoreography(mode: SpatialChoreography) {
+        if (mode == _activeChoreography.value && mode != SpatialChoreography.MANUAL) {
+            stopAllMotion()
             return
         }
-        if (!isHrtfEnabled.value) {
+        if (mode == SpatialChoreography.MANUAL) {
+            stopAllMotion()
+            return
+        }
+        if (!isHrtfEnabled.value && !_isComparingStereo.value) {
             spatialEngine.setEnabled(true)
         }
-        _isRandom3d.value = false
         _activeSnapPreset.value = null
+        stopGyroTracking()
+
         val sph = currentDisplayedSpherical()
-        val radius = sph.distance.coerceIn(0.6f, MAX_DISTANCE_M)
+        val radius = sph.distance.coerceIn(0.8f, MAX_DISTANCE_M)
         lastDistanceM = radius
-        startCircularOrbit(startAzimuthDeg = sph.azimuthDeg, radiusM = radius, elevationDeg = lastElevationDeg)
+
+        when (mode) {
+            SpatialChoreography.ORBIT -> {
+                _activeChoreography.value = SpatialChoreography.ORBIT
+                startCircularOrbit(sph.azimuthDeg, radius, lastElevationDeg)
+            }
+            SpatialChoreography.FIGURE_8 -> {
+                _activeChoreography.value = SpatialChoreography.FIGURE_8
+                startFigureEightPath(radius, lastElevationDeg)
+            }
+            SpatialChoreography.HELIX -> {
+                _activeChoreography.value = SpatialChoreography.HELIX
+                startHelixPath(sph.azimuthDeg, radius)
+            }
+            SpatialChoreography.RANDOM_3D -> {
+                _activeChoreography.value = SpatialChoreography.RANDOM_3D
+                startRandom3dPath()
+            }
+            SpatialChoreography.GYRO_LOCK -> {
+                startGyroAnchor(sph.azimuthDeg, lastElevationDeg)
+            }
+            SpatialChoreography.MANUAL -> stopAllMotion()
+        }
     }
 
-    fun setRandom3d(enabled: Boolean) {
-        if (!enabled) {
-            _isRandom3d.value = false
-            spatialEngine.stopAlgorithmicPath()
+    fun recenterGyro() {
+        if (_activeChoreography.value != SpatialChoreography.GYRO_LOCK) return
+        sensorTracker.recenter()
+        gyroAnchorAzimuthDeg = 0f
+        gyroAnchorElevationDeg = 0f
+        lastElevationDeg = 0f
+        _gyroYawDeg.value = 0f
+        spatialEngine.setSourcePosition(0f, 0f, lastDistanceM)
+    }
+
+    fun setOrbitSpeed(speed: Float) {
+        val clamped = speed.coerceIn(MIN_SPEED, MAX_SPEED)
+        _orbitSpeed.value = clamped
+        val sph = currentDisplayedSpherical()
+        val radius = lastDistanceM.coerceIn(0.8f, MAX_DISTANCE_M)
+        when (_activeChoreography.value) {
+            SpatialChoreography.ORBIT -> startCircularOrbit(sph.azimuthDeg, radius, lastElevationDeg)
+            SpatialChoreography.FIGURE_8 -> startFigureEightPath(radius, lastElevationDeg)
+            SpatialChoreography.HELIX -> startHelixPath(sph.azimuthDeg, radius)
+            SpatialChoreography.RANDOM_3D -> startRandom3dPath()
+            else -> Unit
+        }
+    }
+
+    fun pollVisualizationState(): SpatialVisualizationState {
+        val raw = spatialEngine.getVisualizationState()
+        val pos = if (raw.isSpatialActive) raw.cartesian else spatialEngine.sourcePosition.value
+        return raw.copy(
+            cartesian = pos,
+            spherical = pos.toSpherical()
+        )
+    }
+
+    fun currentDisplayedSpherical(): SphericalPosition {
+        val sph = pollVisualizationState().spherical
+        return SphericalPosition(
+            azimuthDeg = sph.azimuthDeg,
+            elevationDeg = sph.elevationDeg.coerceIn(MIN_ELEVATION, MAX_ELEVATION),
+            distance = sph.distance.coerceIn(0f, MAX_DISTANCE_M)
+        )
+    }
+
+    private fun stopAllMotion() {
+        stopGyroTracking()
+        spatialEngine.stopAlgorithmicPath()
+        _activeChoreography.value = SpatialChoreography.MANUAL
+    }
+
+    private fun stopGyroTracking() {
+        gyroJob?.cancel()
+        gyroJob = null
+        sensorTracker.stop()
+        _gyroYawDeg.value = 0f
+    }
+
+    private fun startGyroAnchor(anchorAz: Float, anchorEl: Float) {
+        spatialEngine.stopAlgorithmicPath()
+        if (!sensorTracker.start()) {
+            _activeChoreography.value = SpatialChoreography.MANUAL
             return
         }
-        if (!isHrtfEnabled.value) {
-            spatialEngine.setEnabled(true)
+        gyroAnchorAzimuthDeg = anchorAz
+        gyroAnchorElevationDeg = anchorEl
+        _activeChoreography.value = SpatialChoreography.GYRO_LOCK
+
+        gyroJob?.cancel()
+        gyroJob = viewModelScope.launch {
+            sensorTracker.orientationDelta.collect { delta ->
+                _gyroYawDeg.value = delta.yawDeltaDeg
+                // Turning the phone right (+yaw) shifts the anchored sound source left (-yaw)
+                val targetAz = ((gyroAnchorAzimuthDeg - delta.yawDeltaDeg) % 360f + 360f) % 360f
+                val targetEl = (gyroAnchorElevationDeg + delta.pitchDeltaDeg)
+                    .coerceIn(MIN_ELEVATION, MAX_ELEVATION)
+                spatialEngine.setSourcePosition(targetAz, targetEl, lastDistanceM)
+            }
         }
-        _isRandom3d.value = true
-        _activeSnapPreset.value = null
-        val speed = _orbitSpeed.value
+    }
+
+    private fun startCircularOrbit(startAzimuthDeg: Float, radiusM: Float, elevationDeg: Float) {
+        val speed = _orbitSpeed.value.coerceIn(MIN_SPEED, MAX_SPEED)
+        val steps = ORBIT_KEYFRAME_COUNT
+        val revolutionMs = (6_000f / speed).coerceIn(1_800f, 45_000f)
+        val stepDurationMs = (revolutionMs / steps).roundToInt().toLong().coerceAtLeast(36L)
+
+        val keyframes = List(steps) { idx ->
+            val az = (startAzimuthDeg + ((idx + 1) * (360f / steps))) % 360f
+            SpatialKeyframe(
+                position = SphericalPosition(az, elevationDeg, radiusM).toCartesian(),
+                durationMs = stepDurationMs,
+                transitionProfile = TransitionProfile.GLIDE
+            )
+        }
+        launchLoopingPath("Auto-Orbit", keyframes, speed)
+    }
+
+    private fun startFigureEightPath(radiusM: Float, elevationDeg: Float) {
+        val speed = _orbitSpeed.value.coerceIn(MIN_SPEED, MAX_SPEED)
+        val steps = 48
+        val cycleMs = (8_500f / speed).coerceIn(2_600f, 55_000f)
+        val stepDurationMs = (cycleMs / steps).roundToInt().toLong().coerceAtLeast(36L)
+
+        val scale = radiusM.coerceIn(1.0f, 2.5f)
+        val y = (scale * sin(elevationDeg * (PI / 180.0))).toFloat()
+        val keyframes = List(steps) { idx ->
+            val theta = (2.0 * PI * (idx + 1) / steps).toFloat()
+            val x = scale * sin(theta)
+            val z = -scale * sin(theta) * cos(theta) * 1.45f
+            SpatialKeyframe(
+                position = SpatialPosition(x, y, z),
+                durationMs = stepDurationMs,
+                transitionProfile = TransitionProfile.GLIDE
+            )
+        }
+        launchLoopingPath("Figure-8", keyframes, speed)
+    }
+
+    private fun startHelixPath(startAzimuthDeg: Float, radiusM: Float) {
+        val speed = _orbitSpeed.value.coerceIn(MIN_SPEED, MAX_SPEED)
+        val steps = 48
+        val cycleMs = (9_000f / speed).coerceIn(2_800f, 60_000f)
+        val stepDurationMs = (cycleMs / steps).roundToInt().toLong().coerceAtLeast(36L)
+
+        val keyframes = List(steps) { idx ->
+            val frac = (idx + 1).toFloat() / steps
+            val az = (startAzimuthDeg + frac * 720f) % 360f
+            val el = (15f + 45f * sin(frac * 2f * PI.toFloat())).coerceIn(MIN_ELEVATION, MAX_ELEVATION)
+            val r = (radiusM * (0.82f + 0.25f * cos(frac * 2f * PI.toFloat())))
+                .coerceIn(0.75f, MAX_DISTANCE_M)
+            SpatialKeyframe(
+                position = SphericalPosition(az, el, r).toCartesian(),
+                durationMs = stepDurationMs,
+                transitionProfile = TransitionProfile.GLIDE
+            )
+        }
+        launchLoopingPath("Helix", keyframes, speed)
+    }
+
+    private fun startRandom3dPath() {
+        val speed = _orbitSpeed.value.coerceIn(MIN_SPEED, MAX_SPEED)
         val config = GeneratorConfig(
             seed = System.currentTimeMillis(),
             stepCount = 16,
@@ -151,63 +364,11 @@ class SpatialViewModel(
         )
     }
 
-    fun setOrbitSpeed(speed: Float) {
-        val clamped = speed.coerceIn(MIN_SPEED, MAX_SPEED)
-        _orbitSpeed.value = clamped
-        if (activeMode.value == SpatialMode.ALGORITHMIC) {
-            if (_isRandom3d.value) {
-                setRandom3d(true)
-            } else {
-                val sph = currentDisplayedSpherical()
-                startCircularOrbit(
-                    startAzimuthDeg = sph.azimuthDeg,
-                    radiusM = lastDistanceM.coerceIn(0.6f, MAX_DISTANCE_M),
-                    elevationDeg = lastElevationDeg
-                )
-            }
-        }
-    }
-
-    fun pollVisualizationState(): SpatialVisualizationState {
-        val raw = spatialEngine.getVisualizationState()
-        // When headphones aren't connected, native bridge gating leaves native position static
-        // while engine.sourcePosition still tracks algorithmic / manual updates.
-        val pos = if (raw.isSpatialActive) raw.cartesian else spatialEngine.sourcePosition.value
-        return raw.copy(
-            cartesian = pos,
-            spherical = pos.toSpherical()
-        )
-    }
-
-    fun currentDisplayedSpherical(): SphericalPosition {
-        val sph = pollVisualizationState().spherical
-        return SphericalPosition(
-            azimuthDeg = sph.azimuthDeg,
-            elevationDeg = sph.elevationDeg.coerceIn(MIN_ELEVATION, MAX_ELEVATION),
-            distance = sph.distance.coerceIn(0f, MAX_DISTANCE_M)
-        )
-    }
-
-    private fun startCircularOrbit(startAzimuthDeg: Float, radiusM: Float, elevationDeg: Float) {
-        val speed = _orbitSpeed.value.coerceIn(MIN_SPEED, MAX_SPEED)
-        val steps = ORBIT_KEYFRAME_COUNT
-        // Full 360 deg revolution duration scaled smoothly by speedMultiplier
-        val revolutionMs = (6_000f / speed).coerceIn(1_800f, 45_000f)
-        val stepDurationMs = (revolutionMs / steps).roundToInt().toLong().coerceAtLeast(36L)
-
-        val keyframes = List(steps) { idx ->
-            val az = (startAzimuthDeg + ((idx + 1) * (360f / steps))) % 360f
-            SpatialKeyframe(
-                position = SphericalPosition(az, elevationDeg, radiusM).toCartesian(),
-                durationMs = stepDurationMs,
-                transitionProfile = TransitionProfile.GLIDE
-            )
-        }
-
+    private fun launchLoopingPath(name: String, keyframes: List<SpatialKeyframe>, speed: Float) {
         val path = SpatialPath(
             keyframes = keyframes,
             loopBehavior = LoopBehavior.LOOP,
-            name = "Auto-Orbit",
+            name = name,
             config = GeneratorConfig(
                 seed = 0L,
                 stepCount = keyframes.size,
@@ -217,6 +378,11 @@ class SpatialViewModel(
             )
         )
         spatialEngine.startAlgorithmicPath(path)
+    }
+
+    override fun onCleared() {
+        stopGyroTracking()
+        super.onCleared()
     }
 
     companion object {

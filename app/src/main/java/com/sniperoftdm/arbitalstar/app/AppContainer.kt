@@ -3,6 +3,7 @@ package com.sniperoftdm.arbitalstar.app
 import android.content.Context
 import com.sniperoftdm.arbitalstar.engine.OboeSpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
+import com.sniperoftdm.arbitalstar.engine.SpatialSensorTracker
 import com.sniperoftdm.arbitalstar.library.DefaultLibraryRepository
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
 import com.sniperoftdm.arbitalstar.library.db.LibraryDatabase
@@ -42,6 +43,7 @@ class AppContainer(context: Context) {
         context = appContext,
         scope = appScope
     )
+    val spatialSensorTracker: SpatialSensorTracker = SpatialSensorTracker(appContext)
     val artworkLoader: ArtworkLoader = ArtworkLoader(appContext)
     val demoTrackGenerator: DemoTrackGenerator = DemoTrackGenerator(appContext)
 

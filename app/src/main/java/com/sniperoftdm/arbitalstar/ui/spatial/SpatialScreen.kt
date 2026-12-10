@@ -12,6 +12,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +56,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +74,7 @@ import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
+import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialChoreography
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialSnapPreset
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
 import kotlinx.coroutines.Job
@@ -86,12 +92,12 @@ fun SpatialScreen(
     val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
     val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
     val isHrtfEnabled by spatialViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
-    val activeMode by spatialViewModel.activeMode.collectAsStateWithLifecycle()
     val outputDeviceType by spatialViewModel.outputDeviceType.collectAsStateWithLifecycle()
     val allowSpeakerPreview by spatialViewModel.allowSpeakerPreview.collectAsStateWithLifecycle()
     val orbitSpeed by spatialViewModel.orbitSpeed.collectAsStateWithLifecycle()
-    val isRandom3d by spatialViewModel.isRandom3d.collectAsStateWithLifecycle()
+    val activeChoreography by spatialViewModel.activeChoreography.collectAsStateWithLifecycle()
     val activeSnapPreset by spatialViewModel.activeSnapPreset.collectAsStateWithLifecycle()
+    val isComparingStereo by spatialViewModel.isComparingStereo.collectAsStateWithLifecycle()
 
     val accent = LocalArtworkPalette.current.accent
     val scope = rememberCoroutineScope()
@@ -128,9 +134,9 @@ fun SpatialScreen(
         }
     }
 
-    val isAutoOrbit = activeMode == SpatialMode.ALGORITHMIC && !isRandom3d
+    val hrtfVisualActive = isHrtfEnabled || isComparingStereo
     val controlsAlpha by animateFloatAsState(
-        targetValue = if (isHrtfEnabled) 1f else 0.42f,
+        targetValue = if (hrtfVisualActive) 1f else 0.42f,
         animationSpec = tween(260),
         label = "spatialControlsAlpha"
     )
@@ -276,12 +282,13 @@ fun SpatialScreen(
                 }
             }
 
-            // CENTER: Interactive Top-Down Spatial Stage
-            Box(
+            // CENTER: Interactive Top-Down Spatial Stage + Hold-to-Compare Stereo A/B
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 2.dp),
-                contentAlignment = Alignment.Center
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SpatialStageCanvas(
                     azimuthDeg = displayAzimuth,
@@ -298,9 +305,52 @@ fun SpatialScreen(
                     },
                     onDragEnd = {},
                     modifier = Modifier
-                        .fillMaxWidth(0.76f)
-                        .widthIn(max = 314.dp)
+                        .fillMaxWidth(0.74f)
+                        .widthIn(max = 304.dp)
                 )
+
+                // Hold-to-Compare Stereo A/B Pill
+                if (hrtfVisualActive) {
+                    val abShape = RoundedCornerShape(999.dp)
+                    Row(
+                        modifier = Modifier
+                            .clip(abShape)
+                            .background(
+                                if (isComparingStereo) Color(0xCC2C1A2A) else Color(0x14FFFFFF)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isComparingStereo) GlassClayTokens.Danger.copy(alpha = 0.65f) else accent.copy(alpha = 0.35f),
+                                shape = abShape
+                            )
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    spatialViewModel.setCompareStereoHeld(true)
+                                    waitForUpOrCancellation()
+                                    spatialViewModel.setCompareStereoHeld(false)
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (isComparingStereo) GlassClayTokens.Danger else accent)
+                        )
+                        Text(
+                            text = if (isComparingStereo) "RAW STEREO (A/B)" else "Hold to Compare Stereo",
+                            color = if (isComparingStereo) GlassClayTokens.TextPrimary else GlassClayTokens.TextSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.3.sp
+                        )
+                    }
+                }
             }
 
             // LIVE READOUTS GRID: Azimuth, Distance, Elevation
@@ -334,7 +384,7 @@ fun SpatialScreen(
                 )
             }
 
-            // CARD 1: Auto-Orbit Toggle, Optional Random 3D chip & Orbit Speed Slider
+            // CARD 1: 3D Choreography Chips (Orbit, Figure-8, Helix, Random 3D, Gyro Lock) & Speed
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -348,48 +398,86 @@ fun SpatialScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
-                                text = "Auto-Orbit",
+                                text = "3D Flight Path",
                                 color = GlassClayTokens.TextPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            // Optional Random 3D algorithmic generator mode
+                            Text(
+                                text = when (activeChoreography) {
+                                    SpatialChoreography.GYRO_LOCK -> "Rotate phone · Sound stays locked in room"
+                                    SpatialChoreography.MANUAL -> "Drag orb or pick a live 3D choreography"
+                                    else -> "${activeChoreography.label} choreography active"
+                                },
+                                color = GlassClayTokens.TextMuted,
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        if (activeChoreography == SpatialChoreography.GYRO_LOCK) {
                             ClayButton(
                                 onClick = {
-                                    snapAnimJob?.cancel()
-                                    spatialViewModel.setRandom3d(!isRandom3d)
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    spatialViewModel.recenterGyro()
                                 },
-                                enabled = isHrtfEnabled,
-                                isAccent = isRandom3d,
+                                isHighlighted = true,
                                 cornerRadius = 999.dp,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
                             ) {
+                                AppIcons.ResetArrow(color = accent, size = 12.dp)
+                                Spacer(Modifier.width(5.dp))
                                 Text(
-                                    text = "Random 3D",
-                                    color = if (isRandom3d) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
+                                    text = "Recenter",
+                                    color = accent,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
                         }
-
-                        ClayToggleSwitch(
-                            checked = isAutoOrbit,
-                            onCheckedChange = { enabled ->
-                                snapAnimJob?.cancel()
-                                spatialViewModel.setAutoOrbit(enabled)
-                            },
-                            enabled = isHrtfEnabled,
-                            contentDescription = "Toggle Auto-Orbit"
-                        )
                     }
 
-                    val speedActive = isHrtfEnabled && activeMode == SpatialMode.ALGORITHMIC
+                    val modes = listOf(
+                        SpatialChoreography.ORBIT,
+                        SpatialChoreography.FIGURE_8,
+                        SpatialChoreography.HELIX,
+                        SpatialChoreography.RANDOM_3D,
+                        SpatialChoreography.GYRO_LOCK
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        modes.forEach { mode ->
+                            val isSelected = activeChoreography == mode
+                            val chipEnabled = hrtfVisualActive && (mode != SpatialChoreography.GYRO_LOCK || spatialViewModel.isGyroAvailable)
+                            ClayButton(
+                                onClick = {
+                                    snapAnimJob?.cancel()
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    spatialViewModel.selectChoreography(mode)
+                                },
+                                enabled = chipEnabled,
+                                isAccent = isSelected,
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    color = if (isSelected) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+
+                    val speedActive = hrtfVisualActive &&
+                        activeChoreography != SpatialChoreography.MANUAL &&
+                        activeChoreography != SpatialChoreography.GYRO_LOCK
                     Column(
                         modifier = Modifier.graphicsLayer { alpha = if (speedActive) 1f else 0.48f }
                     ) {
@@ -398,7 +486,7 @@ fun SpatialScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Orbit Speed",
+                                text = "Motion Speed",
                                 color = GlassClayTokens.TextSecondary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium
@@ -415,7 +503,7 @@ fun SpatialScreen(
                             value = orbitSpeed,
                             onValueChange = { spatialViewModel.setOrbitSpeed(it) },
                             valueRange = SpatialViewModel.MIN_SPEED..SpatialViewModel.MAX_SPEED,
-                            enabled = isHrtfEnabled,
+                            enabled = hrtfVisualActive,
                             accentColor = accent
                         )
                     }

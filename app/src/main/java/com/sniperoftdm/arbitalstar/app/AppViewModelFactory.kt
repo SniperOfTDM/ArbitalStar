@@ -27,7 +27,8 @@ class AppViewModelFactory(
             ) as T
 
             modelClass.isAssignableFrom(SpatialViewModel::class.java) -> SpatialViewModel(
-                spatialEngine = container.spatialEngine
+                spatialEngine = container.spatialEngine,
+                sensorTracker = container.spatialSensorTracker
             ) as T
 
             modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(
