@@ -45,7 +45,7 @@ class DefaultLibraryRepository(
         manualRescanTrigger.onStart { emit(Unit) }
     ) { _, filter, _ ->
         scanner.scanTracks(filter)
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     override fun observeTracks(sort: TrackSort, direction: SortDirection): Flow<List<Track>> {
         return combine(rawTracks, filterFlow) { tracks, filter ->

@@ -85,15 +85,12 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 94.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header
+            // Fixed Top Header (stays crisp above scroll content)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 2.dp),
+                    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -125,6 +122,15 @@ fun SettingsScreen(
                     AppIcons.SettingsGear(color = accent, size = 20.dp)
                 }
             }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 94.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
 
             // CARD 1: Audio Quality Badge (Red Audio / Hi-Res indicator on PlayerScreen)
             GlassCard(
@@ -320,6 +326,7 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
             }
         }
 
