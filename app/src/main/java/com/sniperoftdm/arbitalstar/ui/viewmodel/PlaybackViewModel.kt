@@ -10,6 +10,8 @@ import com.sniperoftdm.arbitalstar.app.DemoTrackGenerator
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityExtractor
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityInfo
+import com.sniperoftdm.arbitalstar.extractors.LyricsExtractor
+import com.sniperoftdm.arbitalstar.extractors.TrackLyrics
 import com.sniperoftdm.arbitalstar.extractors.WaveformData
 import com.sniperoftdm.arbitalstar.extractors.WaveformExtractor
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
@@ -93,6 +95,9 @@ class PlaybackViewModel(
     private val _currentWaveform = MutableStateFlow<WaveformData?>(null)
     val currentWaveform: StateFlow<WaveformData?> = _currentWaveform.asStateFlow()
 
+    private val _currentLyrics = MutableStateFlow<TrackLyrics?>(null)
+    val currentLyrics: StateFlow<TrackLyrics?> = _currentLyrics.asStateFlow()
+
     private val _sessionInitialized = MutableStateFlow(false)
     val sessionInitialized: StateFlow<Boolean> = _sessionInitialized.asStateFlow()
 
@@ -145,6 +150,7 @@ class PlaybackViewModel(
                     _currentArtwork.value = ArtworkResult()
                     _currentQuality.value = null
                     _currentWaveform.value = null
+                    _currentLyrics.value = null
                     if (!isRestoringSession && permissionBootstrapped) {
                         engineMutex.withLock {
                             withContext(Dispatchers.IO) { spatialEngine.stop() }
@@ -153,13 +159,16 @@ class PlaybackViewModel(
                     return@collect
                 }
 
-                // Update artwork, audio quality badge, and cached/extracted waveform
+                // Update artwork, audio quality badge, synced lyrics, and cached/extracted waveform
                 launch {
                     _currentArtwork.value = artworkLoader.getCached(item.track)
                     _currentArtwork.value = artworkLoader.load(item.track)
                 }
                 launch {
                     _currentQuality.value = audioQualityExtractor.inspect(item.track)
+                }
+                launch {
+                    _currentLyrics.value = LyricsExtractor.loadForTrack(item.track)
                 }
                 loadWaveformForTrack(item.track)
 
