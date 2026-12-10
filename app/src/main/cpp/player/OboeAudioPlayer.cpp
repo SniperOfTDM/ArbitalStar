@@ -1,7 +1,9 @@
 #include "OboeAudioPlayer.h"
 #include <algorithm>
 #include <android/log.h>
+#include <chrono>
 #include <cmath>
+#include <thread>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "OboeAudioPlayer", __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "OboeAudioPlayer", __VA_ARGS__)
@@ -36,25 +38,57 @@ OboeAudioPlayer::~OboeAudioPlayer() {
     closeStream();
 }
 
-void OboeAudioPlayer::openStream(int sampleRate) {
-    oboe::AudioStreamBuilder builder;
-    builder.setDirection(oboe::Direction::Output)
-           ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
-           ->setSharingMode(oboe::SharingMode::Exclusive)
-           ->setFormat(oboe::AudioFormat::Float)
-           ->setChannelCount(2)
-           ->setSampleRate(sampleRate)
-           ->setSessionId(oboe::SessionId::Allocate)
-           ->setDataCallback(this)
-           ->setErrorCallback(this);
+bool OboeAudioPlayer::openStream(int sampleRate) {
+    auto tryOpen = [&](oboe::PerformanceMode perfMode, oboe::SharingMode shareMode, int sr) -> oboe::Result {
+        oboe::AudioStreamBuilder builder;
+        builder.setDirection(oboe::Direction::Output)
+               ->setPerformanceMode(perfMode)
+               ->setSharingMode(shareMode)
+               ->setFormat(oboe::AudioFormat::Float)
+               ->setChannelCount(2)
+               ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+               ->setSessionId(oboe::SessionId::Allocate)
+               ->setDataCallback(this)
+               ->setErrorCallback(this);
+        if (sr > 0) {
+            builder.setSampleRate(sr);
+        }
+        return builder.openStream(mStream);
+    };
 
-    oboe::Result result = builder.openStream(mStream);
+    oboe::Result result = tryOpen(oboe::PerformanceMode::LowLatency, oboe::SharingMode::Exclusive, sampleRate);
     if (result != oboe::Result::OK) {
-        LOGE("Failed to open Oboe stream: %s", oboe::convertToText(result));
-    } else {
-        mSampleRate.store(sampleRate, std::memory_order_release);
-        mDspChain.configureAll(sampleRate, 2);
+        LOGW("Exclusive LowLatency stream failed (%s); falling back to Shared LowLatency", oboe::convertToText(result));
+        result = tryOpen(oboe::PerformanceMode::LowLatency, oboe::SharingMode::Shared, sampleRate);
     }
+    if (result != oboe::Result::OK) {
+        LOGW("Shared LowLatency stream failed (%s); falling back to Shared default performance", oboe::convertToText(result));
+        result = tryOpen(oboe::PerformanceMode::None, oboe::SharingMode::Shared, sampleRate);
+    }
+    if (result != oboe::Result::OK || !mStream) {
+        LOGE("Failed to open any Oboe stream: %s", oboe::convertToText(result));
+        mStream.reset();
+        return false;
+    }
+
+    int32_t actualSr = mStream->getSampleRate();
+    int32_t burst = std::max(1, mStream->getFramesPerBurst());
+    int32_t capacity = mStream->getBufferCapacityInFrames();
+    int32_t targetBuffer = std::min(capacity, burst * 4);
+    if (targetBuffer > 0) {
+        mStream->setBufferSizeInFrames(targetBuffer);
+    }
+
+    mSampleRate.store(actualSr > 0 ? actualSr : sampleRate, std::memory_order_release);
+    mDspChain.configureAll(mSampleRate.load(std::memory_order_acquire), 2);
+    LOGI("Oboe stream opened: sr=%d burst=%d buf=%d/%d share=%d perf=%d",
+         mSampleRate.load(std::memory_order_acquire),
+         burst,
+         mStream->getBufferSizeInFrames(),
+         capacity,
+         static_cast<int>(mStream->getSharingMode()),
+         static_cast<int>(mStream->getPerformanceMode()));
+    return true;
 }
 
 void OboeAudioPlayer::closeStream() {
@@ -94,14 +128,30 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     mDurationMs.store(durationMs, std::memory_order_release);
     mBasePositionMs.store(clampedStart, std::memory_order_release);
     mPlayedFrames.store(0, std::memory_order_release);
+    mUnderrunCount.store(0, std::memory_order_relaxed);
 
-    mAudioBuffer->reconfigure(static_cast<size_t>(sampleRate) * 2);
+    // 3 seconds of stereo float ring buffer headroom to absorb decode/GC jitter
+    mAudioBuffer->reconfigure(static_cast<size_t>(std::max(sampleRate, 44100)) * 3);
 
     closeStream();
-    openStream(sampleRate);
 
     mDecoder = std::move(decoder);
     mDecoder->start();
+
+    // Brief pre-roll wait (up to 120 ms) so initial PCM is buffered and OUTPUT_FORMAT_CHANGED settles
+    const size_t minPreroll = static_cast<size_t>(std::max(sampleRate, 44100)) / 12;
+    for (int waitIter = 0; waitIter < 24; ++waitIter) {
+        if (mAudioBuffer->getAvailableFrames() >= minPreroll || mDecoder->isFinished()) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    int finalSampleRate = mDecoder->getSampleRate();
+    if (!openStream(finalSampleRate)) {
+        stop();
+        return false;
+    }
 
     if (autoPlay && mStream) {
         mStream->requestStart();
@@ -122,6 +172,10 @@ void OboeAudioPlayer::start() {
 void OboeAudioPlayer::pause() {
     mIsPlaying.store(false, std::memory_order_release);
     if (mStream && mStream->getState() == oboe::StreamState::Started) {
+        auto xruns = mStream->getXRunCount();
+        LOGI("Pause stats: oboeXRuns=%d ringUnderruns=%d",
+             xruns ? xruns.value() : -1,
+             mUnderrunCount.load(std::memory_order_relaxed));
         mStream->requestPause();
     }
 }
@@ -215,6 +269,9 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
     mPlayedFrames.fetch_add(static_cast<int64_t>(framesRead), std::memory_order_relaxed);
 
     if (static_cast<int32_t>(framesRead) < numFrames) {
+        if (!mDecoder->isFinished()) {
+            mUnderrunCount.fetch_add(1, std::memory_order_relaxed);
+        }
         std::fill(floatData + (framesRead * static_cast<size_t>(numChannels)),
                   floatData + totalSamples,
                   0.0f);

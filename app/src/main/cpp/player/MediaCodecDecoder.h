@@ -20,7 +20,7 @@ public:
     void stop();
     void seekTo(int64_t positionMs);
 
-    int getSampleRate() const { return mSampleRate; }
+    int getSampleRate() const { return mSampleRate.load(std::memory_order_acquire); }
     int64_t getDurationMs() const { return mDurationMs; }
     bool isFinished() const { return mFinished.load(std::memory_order_acquire); }
 
@@ -44,7 +44,7 @@ private:
     AMediaCodec* mCodec{nullptr};
     AMediaFormat* mFormat{nullptr};
     int mTrackIndex{-1};
-    int mSampleRate{48000};
+    std::atomic<int> mSampleRate{48000};
     int mChannelCount{2};
     int mPcmEncoding{2}; // AudioFormat.ENCODING_PCM_16BIT
     int64_t mDurationMs{0};

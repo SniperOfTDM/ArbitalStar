@@ -2,6 +2,7 @@
 #include <android/log.h>
 #include <chrono>
 #include <cstring>
+#include <sys/resource.h>
 #include <vector>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "MediaCodecDecoder", __VA_ARGS__)
@@ -45,7 +46,9 @@ bool MediaCodecDecoder::setupExtractorAndCodec(int64_t startPositionMs) {
     }
 
     AMediaExtractor_selectTrack(mExtractor, static_cast<size_t>(mTrackIndex));
-    AMediaFormat_getInt32(mFormat, AMEDIAFORMAT_KEY_SAMPLE_RATE, &mSampleRate);
+    int32_t sr = 48000;
+    AMediaFormat_getInt32(mFormat, AMEDIAFORMAT_KEY_SAMPLE_RATE, &sr);
+    mSampleRate.store(sr > 0 ? sr : 48000, std::memory_order_release);
     AMediaFormat_getInt32(mFormat, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &mChannelCount);
     AMediaFormat_getInt32(mFormat, "pcm-encoding", &mPcmEncoding);
 
@@ -82,7 +85,7 @@ bool MediaCodecDecoder::setupExtractorAndCodec(int64_t startPositionMs) {
     mSawInputEOS = false;
     mSawOutputEOS = false;
     mFinished.store(false, std::memory_order_release);
-    LOGI("Decoder ready: %d Hz, %d ch, %lld ms", mSampleRate, mChannelCount, static_cast<long long>(mDurationMs));
+    LOGI("Decoder ready: %d Hz, %d ch, %lld ms", mSampleRate.load(std::memory_order_acquire), mChannelCount, static_cast<long long>(mDurationMs));
     return true;
 }
 
@@ -129,9 +132,12 @@ void MediaCodecDecoder::decodeLoop() {
         return;
     }
 
+    // Elevate decode thread priority so UI/GC work doesn't starve the audio ring buffer
+    setpriority(PRIO_PROCESS, 0, -16);
+
     std::vector<float> stereoBuf;
 
-    while (!mShouldStop.load(std::memory_order_acquire) && !mSawOutputEOS) {
+    while (!mShouldStop.load(std::memory_order_acquire)) {
         if (mSeekRequested.exchange(false, std::memory_order_acq_rel)) {
             int64_t targetMs = mSeekTargetMs.load(std::memory_order_relaxed);
             AMediaExtractor_seekTo(mExtractor, targetMs * 1000, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
@@ -140,6 +146,13 @@ void MediaCodecDecoder::decodeLoop() {
             mSawInputEOS = false;
             mSawOutputEOS = false;
             mFinished.store(false, std::memory_order_release);
+        }
+
+        if (mSawOutputEOS) {
+            mFinished.store(true, std::memory_order_release);
+            // Stay alive so seekTo(0) (RepeatMode.ONE or replay-from-end) restarts cleanly
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
         }
 
         if (!mSawInputEOS) {
@@ -243,16 +256,18 @@ void MediaCodecDecoder::decodeLoop() {
                 AMediaCodec_releaseOutputBuffer(mCodec, static_cast<size_t>(status), false);
             } else if (status == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
                 AMediaFormat* format = AMediaCodec_getOutputFormat(mCodec);
-                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_SAMPLE_RATE, &mSampleRate);
+                int32_t outSr = mSampleRate.load(std::memory_order_acquire);
+                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_SAMPLE_RATE, &outSr);
+                if (outSr > 0) {
+                    mSampleRate.store(outSr, std::memory_order_release);
+                }
                 AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &mChannelCount);
                 AMediaFormat_getInt32(format, "pcm-encoding", &mPcmEncoding);
                 AMediaFormat_delete(format);
+                LOGI("Decoder output format changed: %d Hz, %d ch, pcm=%d",
+                     mSampleRate.load(std::memory_order_acquire), mChannelCount, mPcmEncoding);
             }
         }
-    }
-
-    if (mSawOutputEOS) {
-        mFinished.store(true, std::memory_order_release);
     }
 }
 

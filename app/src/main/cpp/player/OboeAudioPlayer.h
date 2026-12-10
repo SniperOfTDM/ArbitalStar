@@ -48,7 +48,7 @@ public:
     void onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Result error) override;
 
 private:
-    void openStream(int sampleRate = 48000);
+    bool openStream(int sampleRate = 48000);
     void closeStream();
 
     std::shared_ptr<oboe::AudioStream> mStream;
@@ -59,6 +59,7 @@ private:
     std::atomic<int64_t> mPlayedFrames{0};
     std::atomic<float> mRmsLeft{0.0f};
     std::atomic<float> mRmsRight{0.0f};
+    std::atomic<int32_t> mUnderrunCount{0};
 
     std::unique_ptr<RingAudioBuffer> mAudioBuffer;
     std::unique_ptr<MediaCodecDecoder> mDecoder;

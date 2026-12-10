@@ -1,11 +1,17 @@
 package com.sniperoftdm.arbitalstar.engine
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -60,6 +66,53 @@ class OboeSpatialEngine(
     private var onTrackCompleted: (() -> Unit)? = null
     private var completionNotified = false
     private var initialized = false
+    private var noisyReceiverRegistered = false
+    private var resumeOnFocusGain = false
+    private var userVolume = 1.0f
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                resumeOnFocusGain = false
+                pauseInternal(abandonFocus = false)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                resumeOnFocusGain = _isPlaying.value
+                pauseInternal(abandonFocus = false)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                bridge.setVolume((userVolume * 0.30f).coerceIn(0f, 1f))
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                bridge.setVolume(userVolume)
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false
+                    bridge.start()
+                    _isPlaying.value = bridge.isPlaying()
+                }
+            }
+        }
+    }
+
+    private val audioFocusRequest: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+        )
+        .setAcceptsDelayedFocusGain(false)
+        .setOnAudioFocusChangeListener(audioFocusListener)
+        .build()
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && _isPlaying.value) {
+                resumeOnFocusGain = false
+                pauseInternal(abandonFocus = true)
+            }
+        }
+    }
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
@@ -76,6 +129,15 @@ class OboeSpatialEngine(
         bridge.create()
         val hrtfLoaded = bridge.initHrtfAssets(context.assets)
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
+        if (!noisyReceiverRegistered) {
+            ContextCompat.registerReceiver(
+                context,
+                becomingNoisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            noisyReceiverRegistered = true
+        }
         updateOutputDevice()
         startPlaybackPoller()
         initialized = true
@@ -91,33 +153,49 @@ class OboeSpatialEngine(
         val pfd = openFileDescriptor(uri) ?: return false
         currentPfd = pfd
 
+        val shouldAutoPlay = if (autoPlay) requestAudioFocus() else false
         val length = pfd.statSize.takeIf { it > 0L } ?: Long.MAX_VALUE
-        val ok = bridge.load(pfd.fd, 0L, length, startPositionMs.coerceAtLeast(0L), autoPlay)
+        val ok = bridge.load(pfd.fd, 0L, length, startPositionMs.coerceAtLeast(0L), shouldAutoPlay)
         if (ok) {
             _durationMs.value = bridge.getDurationMs()
             _positionMs.value = startPositionMs.coerceAtLeast(0L)
-            _isPlaying.value = autoPlay
+            _isPlaying.value = shouldAutoPlay
+            bridge.setVolume(userVolume)
         } else {
             closeCurrentPfd()
+            abandonAudioFocus()
             _isPlaying.value = false
         }
         return ok
     }
 
     override fun start() {
+        if (!requestAudioFocus()) return
+        resumeOnFocusGain = false
+        bridge.setVolume(userVolume)
         bridge.start()
         _isPlaying.value = bridge.isPlaying()
     }
 
     override fun pause() {
+        resumeOnFocusGain = false
+        pauseInternal(abandonFocus = true)
+    }
+
+    private fun pauseInternal(abandonFocus: Boolean) {
         bridge.pause()
         _isPlaying.value = false
         _positionMs.value = bridge.getPositionMs()
+        if (abandonFocus) {
+            abandonAudioFocus()
+        }
     }
 
     override fun stop() {
+        resumeOnFocusGain = false
         bridge.stop()
         closeCurrentPfd()
+        abandonAudioFocus()
         _isPlaying.value = false
         _positionMs.value = 0L
         completionNotified = false
@@ -131,7 +209,8 @@ class OboeSpatialEngine(
     }
 
     override fun setVolume(volume: Float) {
-        bridge.setVolume(volume.coerceIn(0f, 1f))
+        userVolume = volume.coerceIn(0f, 1f)
+        bridge.setVolume(userVolume)
     }
 
     override fun setEqEnabled(enabled: Boolean) {
@@ -286,9 +365,23 @@ class OboeSpatialEngine(
         if (initialized) {
             audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         }
+        if (noisyReceiverRegistered) {
+            runCatching { context.unregisterReceiver(becomingNoisyReceiver) }
+            noisyReceiverRegistered = false
+        }
         stop()
         bridge.destroy()
         initialized = false
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        val result = runCatching { audioManager.requestAudioFocus(audioFocusRequest) }
+            .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonAudioFocus() {
+        runCatching { audioManager.abandonAudioFocusRequest(audioFocusRequest) }
     }
 
     private fun startPlaybackPoller() {
