@@ -355,15 +355,15 @@ fun EqualizerScreen(
                     val isSelected = activePresetName == preset.name
                     ClayButton(
                         onClick = { eqViewModel.applyPreset(preset) },
-                        enabled = eqEnabled,
-                        isAccent = isSelected,
+                        enabled = true,
+                        isAccent = isSelected && eqEnabled,
                         cornerRadius = 999.dp,
-                        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = preset.name,
-                            color = if (isSelected) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
-                            fontSize = 12.5.sp,
+                            color = if (isSelected && eqEnabled) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -374,16 +374,58 @@ fun EqualizerScreen(
                 ClayButton(
                     onClick = {},
                     enabled = eqEnabled && isCustom,
-                    isAccent = isCustom,
+                    isAccent = isCustom && eqEnabled,
                     cornerRadius = 999.dp,
-                    contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
                         text = EqViewModel.CUSTOM_PRESET_NAME,
-                        color = if (isCustom) GlassClayTokens.TextOnAccent else GlassClayTokens.TextMuted,
-                        fontSize = 12.5.sp,
+                        color = if (isCustom && eqEnabled) GlassClayTokens.TextOnAccent else GlassClayTokens.TextMuted,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+            }
+
+            // AUTOEQ HEADPHONE PROFILES ROW
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = controlsAlpha }
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(end = 2.dp)
+                ) {
+                    AppIcons.Headphones(color = accent, size = 14.dp)
+                    Text(
+                        text = "AUTOEQ",
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
+
+                eqViewModel.autoEqProfiles.forEach { profile ->
+                    val isSelected = activePresetName == profile.name && eqEnabled
+                    ClayButton(
+                        onClick = { eqViewModel.applyPreset(profile) },
+                        isHighlighted = isSelected,
+                        cornerRadius = 999.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = profile.name,
+                            color = if (isSelected) accent else GlassClayTokens.TextSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
 

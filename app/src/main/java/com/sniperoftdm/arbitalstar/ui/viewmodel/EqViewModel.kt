@@ -39,6 +39,15 @@ class EqViewModel(
         EqPreset("Spatial", floatArrayOf(3.2f, -2.0f, 1.4f, 5.2f, 6.0f))
     )
 
+    val autoEqProfiles: List<EqPreset> = listOf(
+        EqPreset("Harman", floatArrayOf(2.4f, -0.6f, 0.2f, 2.2f, 1.0f)),
+        EqPreset("AirPods Pro", floatArrayOf(-1.2f, 0.8f, 1.4f, 2.6f, 1.8f)),
+        EqPreset("Sony XM5", floatArrayOf(-4.5f, -2.6f, 1.5f, 2.8f, 1.2f)),
+        EqPreset("HD 600", floatArrayOf(4.2f, 0.6f, -0.8f, -1.2f, 1.6f)),
+        EqPreset("Galaxy Buds", floatArrayOf(-0.8f, 1.2f, 0.4f, -1.5f, 2.4f)),
+        EqPreset("IEM Studio", floatArrayOf(1.6f, -1.4f, 0.8f, 1.8f, 0.6f))
+    )
+
     private val _activePresetName = MutableStateFlow(inferPresetName(spatialEngine.eqBandGainsDb.value))
     val activePresetName: StateFlow<String> = _activePresetName.asStateFlow()
 
@@ -54,6 +63,9 @@ class EqViewModel(
     }
 
     fun applyPreset(preset: EqPreset) {
+        if (!eqEnabled.value) {
+            spatialEngine.setEqEnabled(true)
+        }
         _activePresetName.value = preset.name
         preset.gainsDb.forEachIndexed { idx, gain ->
             if (idx in bandFrequenciesHz.indices) {
@@ -71,7 +83,7 @@ class EqViewModel(
         spatialEngine.getVisualizationState()
 
     private fun inferPresetName(gains: List<Float>): String {
-        for (preset in presets) {
+        for (preset in presets + autoEqProfiles) {
             if (preset.gainsDb.size == gains.size &&
                 preset.gainsDb.indices.all { i -> abs(preset.gainsDb[i] - gains[i]) < 0.08f }
             ) {
