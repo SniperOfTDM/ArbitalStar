@@ -115,9 +115,24 @@ private val LIBRARY_TABS = listOf("Songs", "Albums", "Artists", "Playlists")
 fun LibraryScreen(
     libraryViewModel: LibraryViewModel,
     playbackViewModel: PlaybackViewModel,
+    initialArtistId: Long? = null,
+    initialAlbumId: Long? = null,
+    onConsumeDeepLink: () -> Unit = {},
     onNavigateBack: () -> Unit,
     onOpenPlayer: () -> Unit
 ) {
+    LaunchedEffect(initialArtistId, initialAlbumId) {
+        when {
+            initialArtistId != null && initialArtistId > 0L -> {
+                libraryViewModel.openArtist(initialArtistId)
+                onConsumeDeepLink()
+            }
+            initialAlbumId != null && initialAlbumId > 0L -> {
+                libraryViewModel.openAlbum(initialAlbumId)
+                onConsumeDeepLink()
+            }
+        }
+    }
     val tracks by libraryViewModel.tracks.collectAsStateWithLifecycle()
     val albums by libraryViewModel.albums.collectAsStateWithLifecycle()
     val artists by libraryViewModel.artists.collectAsStateWithLifecycle()

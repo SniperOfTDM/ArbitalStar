@@ -15,6 +15,7 @@ import com.sniperoftdm.arbitalstar.ui.library.LibraryScreen
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalNavGraph
 import com.sniperoftdm.arbitalstar.ui.permission.AudioPermissionGate
 import com.sniperoftdm.arbitalstar.ui.player.PlayerScreen
+import com.sniperoftdm.arbitalstar.ui.settings.SettingsScreen
 import com.sniperoftdm.arbitalstar.ui.spatial.SpatialScreen
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
 import com.sniperoftdm.arbitalstar.ui.viewmodel.EqViewModel
@@ -46,13 +47,16 @@ class MainActivity : ComponentActivity() {
                     onPermissionGranted = { playbackViewModel.onPermissionGranted() }
                 ) {
                     ArbitalNavGraph(
-                        playerContent = { onOpenWheel, onOpenLibrary, onOpenEqualizer, onOpenSpatial ->
+                        playerContent = { onOpenWheel, onOpenLibrary, onOpenEqualizer, onOpenSpatial, onOpenSettings, onOpenArtist, onOpenAlbum ->
                             PlayerScreen(
                                 playbackViewModel = playbackViewModel,
                                 onOpenWheel = onOpenWheel,
                                 onOpenLibrary = onOpenLibrary,
                                 onOpenEqualizer = onOpenEqualizer,
-                                onOpenSpatial = onOpenSpatial
+                                onOpenSpatial = onOpenSpatial,
+                                onOpenSettings = onOpenSettings,
+                                onOpenArtist = onOpenArtist,
+                                onOpenAlbum = onOpenAlbum
                             )
                         },
                         wheelContent = { onSelectRoute, onReturnToPlayer ->
@@ -62,13 +66,16 @@ class MainActivity : ComponentActivity() {
                                 onReturnToPlayer = onReturnToPlayer
                             )
                         },
-                        libraryContent = { onBack, onOpenPlayer ->
+                        libraryContent = { initialArtistId, initialAlbumId, onConsumeDeepLink, onBack, onOpenPlayer ->
                             val libraryViewModel: LibraryViewModel = viewModel(
                                 factory = appContainer.viewModelFactory
                             )
                             LibraryScreen(
                                 libraryViewModel = libraryViewModel,
                                 playbackViewModel = playbackViewModel,
+                                initialArtistId = initialArtistId,
+                                initialAlbumId = initialAlbumId,
+                                onConsumeDeepLink = onConsumeDeepLink,
                                 onNavigateBack = onBack,
                                 onOpenPlayer = onOpenPlayer
                             )
@@ -90,6 +97,13 @@ class MainActivity : ComponentActivity() {
                             )
                             SpatialScreen(
                                 spatialViewModel = spatialViewModel,
+                                playbackViewModel = playbackViewModel,
+                                onNavigateBack = onBack,
+                                onOpenPlayer = onOpenPlayer
+                            )
+                        },
+                        settingsContent = { onBack, onOpenPlayer ->
+                            SettingsScreen(
                                 playbackViewModel = playbackViewModel,
                                 onNavigateBack = onBack,
                                 onOpenPlayer = onOpenPlayer

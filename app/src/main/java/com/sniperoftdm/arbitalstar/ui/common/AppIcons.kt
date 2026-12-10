@@ -497,4 +497,66 @@ object AppIcons {
             drawLine(color, Offset(13f * sx, 16f * sy), Offset(21f * sx, 16f * sy), w, StrokeCap.Round)
         }
     }
+
+    @Composable
+    fun Heart(
+        filled: Boolean,
+        color: Color,
+        size: Dp = 22.dp,
+        modifier: Modifier = Modifier
+    ) {
+        Canvas(modifier = modifier.size(size)) {
+            val sx = this.size.width / 24f
+            val sy = this.size.height / 24f
+            val path = Path().apply {
+                moveTo(12f * sx, 20.6f * sy)
+                cubicTo(12f * sx, 20.6f * sy, 3.5f * sx, 14.9f * sy, 3.5f * sx, 8.8f * sy)
+                cubicTo(3.5f * sx, 5.6f * sy, 6.0f * sx, 3.5f * sy, 8.7f * sx, 3.5f * sy)
+                cubicTo(10.3f * sx, 3.5f * sy, 11.4f * sx, 4.3f * sy, 12f * sx, 5.3f * sy)
+                cubicTo(12.6f * sx, 4.3f * sy, 13.7f * sx, 3.5f * sy, 15.3f * sx, 3.5f * sy)
+                cubicTo(18.0f * sx, 3.5f * sy, 20.5f * sx, 5.6f * sy, 20.5f * sx, 8.8f * sy)
+                cubicTo(20.5f * sx, 14.9f * sy, 12f * sx, 20.6f * sy, 12f * sx, 20.6f * sy)
+                close()
+            }
+            if (filled) {
+                drawPath(path, color)
+            } else {
+                drawPath(path, color, style = Stroke(width = 1.9f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+        }
+    }
+
+    @Composable
+    fun MoreDotsHorizontal(color: Color, size: Dp = 18.dp, modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier.size(size)) {
+            val sx = this.size.width / 24f
+            val sy = this.size.height / 24f
+            val r = 1.75f * sx
+            drawCircle(color, r, Offset(6f * sx, 12f * sy))
+            drawCircle(color, r, Offset(12f * sx, 12f * sy))
+            drawCircle(color, r, Offset(18f * sx, 12f * sy))
+        }
+    }
+
+    @Composable
+    fun SettingsGear(color: Color, size: Dp = 26.dp, modifier: Modifier = Modifier) {
+        Canvas(modifier = modifier.size(size)) {
+            val sx = this.size.width / 24f
+            val sy = this.size.height / 24f
+            val stroke = Stroke(width = 1.9f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawCircle(color, 3.2f * sx, center, style = stroke)
+            drawCircle(color, 7.2f * sx, center, style = stroke)
+            for (k in 0 until 8) {
+                rotate(k * 45f) {
+                    drawLine(
+                        color = color,
+                        start = Offset(12f * sx, 2.2f * sy),
+                        end = Offset(12f * sx, 4.6f * sy),
+                        strokeWidth = 2.2f * sx,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+        }
+    }
 }

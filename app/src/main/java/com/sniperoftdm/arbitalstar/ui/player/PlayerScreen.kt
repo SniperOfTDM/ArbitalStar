@@ -94,7 +94,10 @@ fun PlayerScreen(
     onOpenWheel: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenEqualizer: () -> Unit,
-    onOpenSpatial: () -> Unit
+    onOpenSpatial: () -> Unit,
+    onOpenSettings: () -> Unit = {},
+    onOpenArtist: (Long) -> Unit = {},
+    onOpenAlbum: (Long) -> Unit = {}
 ) {
     val queueState by playbackViewModel.queueState.collectAsStateWithLifecycle()
     val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
