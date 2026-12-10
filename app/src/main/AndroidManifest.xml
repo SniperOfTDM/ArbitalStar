@@ -12,7 +12,9 @@
         android:name=".ArbitalStarApp"
         android:allowBackup="true"
         android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/icon"
         android:label="@string/app_name"
+        android:roundIcon="@mipmap/icon"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
