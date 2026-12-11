@@ -54,6 +54,7 @@ class SpatialViewModel(
     val outputDeviceType: StateFlow<OutputDeviceType> = spatialEngine.outputDeviceType
     val allowSpeakerPreview: StateFlow<Boolean> = spatialEngine.allowSpeakerPreview
     val enhancedElevation: StateFlow<Boolean> = spatialEngine.enhancedElevation
+    val audioGlazeEnabled: StateFlow<Boolean> = spatialEngine.audioGlazeEnabled
     val sourcePosition: StateFlow<SpatialPosition> = spatialEngine.sourcePosition
     val isGyroAvailable: Boolean = sensorTracker.isAvailable
 
@@ -75,6 +76,7 @@ class SpatialViewModel(
     // Cached spherical radius/elevation so choreographies preserve user's chosen distance & elevation
     private var lastDistanceM: Float = 1.8f
     private var lastElevationDeg: Float = 0f
+    private var lastStableAzimuthDeg: Float = 0f
     private var gyroAnchorAzimuthDeg: Float = 0f
     private var gyroAnchorElevationDeg: Float = 0f
     private var gyroJob: Job? = null
@@ -94,6 +96,10 @@ class SpatialViewModel(
 
     fun setEnhancedElevation(enhanced: Boolean) {
         spatialEngine.setEnhancedElevation(enhanced)
+    }
+
+    fun setAudioGlazeEnabled(enabled: Boolean) {
+        spatialEngine.setAudioGlazeEnabled(enabled)
     }
 
     /**
@@ -248,10 +254,18 @@ class SpatialViewModel(
 
     fun pollVisualizationState(): SpatialVisualizationState {
         val raw = spatialEngine.getVisualizationState()
-        val pos = if (raw.isSpatialActive) raw.cartesian else spatialEngine.sourcePosition.value
+        val pos = raw.cartesian
+        val sphRaw = pos.toSpherical()
+        val horizDist = kotlin.math.hypot(pos.x, pos.z)
+        val stableAz = if (horizDist > 0.03f) {
+            lastStableAzimuthDeg = sphRaw.azimuthDeg
+            sphRaw.azimuthDeg
+        } else {
+            lastStableAzimuthDeg
+        }
         return raw.copy(
             cartesian = pos,
-            spherical = pos.toSpherical()
+            spherical = sphRaw.copy(azimuthDeg = stableAz)
         )
     }
 

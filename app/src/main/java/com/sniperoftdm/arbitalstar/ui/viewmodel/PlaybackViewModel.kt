@@ -96,6 +96,7 @@ class PlaybackViewModel(
     val audioBalance: StateFlow<Float> = spatialEngine.balance
     val playbackSpeed: StateFlow<Float> = spatialEngine.playbackSpeed
     val normalizationEnabled: StateFlow<Boolean> = spatialEngine.normalizationEnabled
+    val audioGlazeEnabled: StateFlow<Boolean> = spatialEngine.audioGlazeEnabled
     val appSettings: StateFlow<AppSettings> = settingsStore.settings
 
     val shuffleEnabled: StateFlow<Boolean> = queueManager.state
@@ -159,6 +160,7 @@ class PlaybackViewModel(
         spatialEngine.setBalance(initialSettings.audioBalance)
         spatialEngine.setPlaybackSpeed(initialSettings.playbackSpeed)
         spatialEngine.setNormalizationEnabled(initialSettings.normalizationEnabled)
+        spatialEngine.setAudioGlazeEnabled(initialSettings.audioGlazeEnabled)
 
         mediaSessionController.bindCallbacks(object : MediaSessionController.Callbacks {
             override fun onPlay() {
@@ -725,6 +727,11 @@ class PlaybackViewModel(
     fun setNormalizationEnabled(enabled: Boolean) {
         settingsStore.setNormalizationEnabled(enabled)
         spatialEngine.setNormalizationEnabled(enabled)
+    }
+
+    fun setAudioGlazeEnabled(enabled: Boolean) {
+        settingsStore.setAudioGlazeEnabled(enabled)
+        spatialEngine.setAudioGlazeEnabled(enabled)
     }
 
     fun applySlowedAnd8D() {
