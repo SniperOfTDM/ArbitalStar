@@ -23,7 +23,8 @@ class AppViewModelFactory(
                 audioQualityExtractor = container.audioQualityExtractor,
                 waveformExtractor = container.waveformExtractor,
                 settingsStore = container.settingsStore,
-                overridesStore = container.trackOverridesStore
+                overridesStore = container.trackOverridesStore,
+                mediaSessionController = container.mediaSessionController
             ) as T
 
             modelClass.isAssignableFrom(EqViewModel::class.java) -> EqViewModel(

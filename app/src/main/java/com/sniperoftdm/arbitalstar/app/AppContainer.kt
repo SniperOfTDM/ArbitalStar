@@ -10,6 +10,7 @@ import com.sniperoftdm.arbitalstar.library.DefaultLibraryRepository
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
 import com.sniperoftdm.arbitalstar.library.db.LibraryDatabase
 import com.sniperoftdm.arbitalstar.library.scanner.MediaStoreScanner
+import com.sniperoftdm.arbitalstar.playback.MediaSessionController
 import com.sniperoftdm.arbitalstar.queue.DefaultQueueManager
 import com.sniperoftdm.arbitalstar.queue.PlaybackCheckpointStore
 import com.sniperoftdm.arbitalstar.queue.QueueManager
@@ -53,6 +54,7 @@ class AppContainer(context: Context) {
     val settingsStore: AppSettingsStore = AppSettingsStore(appContext)
     val audioQualityExtractor: AudioQualityExtractor = AudioQualityExtractor(appContext)
     val waveformExtractor: WaveformExtractor = WaveformExtractor(appContext)
+    val mediaSessionController: MediaSessionController = MediaSessionController(appContext)
 
     val viewModelFactory: AppViewModelFactory = AppViewModelFactory(this)
 }
