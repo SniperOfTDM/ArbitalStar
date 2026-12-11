@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 data class DeviceOrientationDelta(
     val yawDeltaDeg: Float = 0f,
@@ -16,8 +19,9 @@ data class DeviceOrientationDelta(
 )
 
 /**
- * Zero-dependency gyroscope / rotation-vector tracker powering "Gyro Lock" (Spatial Anchor).
- * Measures relative yaw & pitch from the last [recenter] heading at ~50 Hz.
+ * Gimbal-lock-free 3D gyroscope / rotation-vector tracker powering Spatial Anchor.
+ * Computes relative Yaw and Pitch from TYPE_GAME_ROTATION_VECTOR via 3x3 rotation matrix
+ * multiplication against the anchor reference frame (zero Euler subtraction).
  */
 class SpatialSensorTracker(context: Context) : SensorEventListener {
 
@@ -32,21 +36,27 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
     private val _orientationDelta = MutableStateFlow(DeviceOrientationDelta())
     val orientationDelta: StateFlow<DeviceOrientationDelta> = _orientationDelta.asStateFlow()
 
-    private val rotationMatrix = FloatArray(9)
-    private val orientationAngles = FloatArray(3)
+    // Pre-allocated 3x3 row-major matrices (zero per-event allocations)
+    private val currentMatrix = FloatArray(9)
+    private val anchorMatrix = FloatArray(9)
+    private val relMatrix = FloatArray(9)
+
+    // Anchor's orthonormal world-horizontal basis (fwd, right, up=(0,0,1))
+    private var anchorFwdX = 0f
+    private var anchorFwdY = 1f
+    private var anchorRightX = 1f
+    private var anchorRightY = 0f
 
     @Volatile
     private var isListening = false
     private var hasReference = false
-    private var refYawDeg = 0f
-    private var refPitchDeg = 0f
-    private var lastRawYawDeg = 0f
-    private var lastRawPitchDeg = 0f
+    private var hasCurrentSample = false
 
     fun start(): Boolean {
         val sensor = rotationSensor ?: return false
         if (isListening) return true
         hasReference = false
+        hasCurrentSample = false
         _orientationDelta.value = DeviceOrientationDelta()
         isListening = sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
         return isListening
@@ -57,34 +67,43 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         sensorManager.unregisterListener(this)
         isListening = false
         hasReference = false
+        hasCurrentSample = false
     }
 
     fun recenter() {
-        refYawDeg = lastRawYawDeg
-        refPitchDeg = lastRawPitchDeg
-        hasReference = true
+        if (hasCurrentSample) {
+            captureAnchorFromCurrent()
+        } else {
+            hasReference = false
+        }
         _orientationDelta.value = DeviceOrientationDelta(0f, 0f)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-        SensorManager.getOrientation(rotationMatrix, orientationAngles)
-
-        // orientationAngles[0] = azimuth/yaw in radians, [1] = pitch in radians
-        val rawYawDeg = orientationAngles[0] * RAD_TO_DEG
-        val rawPitchDeg = (-orientationAngles[1]) * RAD_TO_DEG
-
-        lastRawYawDeg = rawYawDeg
-        lastRawPitchDeg = rawPitchDeg
+        SensorManager.getRotationMatrixFromVector(currentMatrix, event.values)
+        hasCurrentSample = true
 
         if (!hasReference) {
-            refYawDeg = rawYawDeg
-            refPitchDeg = rawPitchDeg
-            hasReference = true
+            captureAnchorFromCurrent()
+            _orientationDelta.value = DeviceOrientationDelta(0f, 0f)
+            return
         }
 
-        val yawDelta = wrapSigned180(rawYawDeg - refYawDeg)
-        val pitchDelta = (rawPitchDeg - refPitchDeg).coerceIn(-60f, 60f)
+        // World-space relative rotation: R_rel = R_current * R_anchor^T
+        multiplyWithTranspose(currentMatrix, anchorMatrix, relMatrix)
+
+        // Rotate anchor horizontal forward vector (anchorFwdX, anchorFwdY, 0) by R_rel
+        val fx = relMatrix[0] * anchorFwdX + relMatrix[1] * anchorFwdY
+        val fy = relMatrix[3] * anchorFwdX + relMatrix[4] * anchorFwdY
+        val fz = relMatrix[6] * anchorFwdX + relMatrix[7] * anchorFwdY
+
+        // Project onto anchor basis (right, fwd, world-up) for gimbal-lock-free Yaw & Pitch
+        val localRight = fx * anchorRightX + fy * anchorRightY
+        val localFwd = fx * anchorFwdX + fy * anchorFwdY
+        val localUp = fz.coerceIn(-1f, 1f)
+
+        val yawDelta = atan2(localRight, localFwd) * RAD_TO_DEG
+        val pitchDelta = (asin(localUp) * RAD_TO_DEG).coerceIn(-85f, 85f)
 
         _orientationDelta.value = DeviceOrientationDelta(
             yawDeltaDeg = yawDelta,
@@ -94,10 +113,43 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
-    private fun wrapSigned180(deg: Float): Float {
-        var d = (deg + 180f) % 360f
-        if (d < 0f) d += 360f
-        return d - 180f
+    private fun captureAnchorFromCurrent() {
+        System.arraycopy(currentMatrix, 0, anchorMatrix, 0, 9)
+
+        // World-space projection of device -Z (rear camera forward); fallback to +Y if phone is held flat
+        var wx = -anchorMatrix[2]
+        var wy = -anchorMatrix[5]
+        var horizLen = hypot(wx, wy)
+        if (horizLen < 0.25f) {
+            wx = anchorMatrix[1]
+            wy = anchorMatrix[4]
+            horizLen = hypot(wx, wy)
+        }
+        if (horizLen > 1e-4f) {
+            anchorFwdX = wx / horizLen
+            anchorFwdY = wy / horizLen
+        } else {
+            anchorFwdX = 0f
+            anchorFwdY = 1f
+        }
+        // Right = fwd x (0, 0, 1) = (fwdY, -fwdX, 0)
+        anchorRightX = anchorFwdY
+        anchorRightY = -anchorFwdX
+        hasReference = true
+    }
+
+    // out = a * b^T (both 3x3 row-major)
+    private fun multiplyWithTranspose(a: FloatArray, b: FloatArray, out: FloatArray) {
+        for (row in 0 until 3) {
+            val r = row * 3
+            val a0 = a[r]
+            val a1 = a[r + 1]
+            val a2 = a[r + 2]
+            for (col in 0 until 3) {
+                val c = col * 3
+                out[r + col] = a0 * b[c] + a1 * b[c + 1] + a2 * b[c + 2]
+            }
+        }
     }
 
     companion object {
