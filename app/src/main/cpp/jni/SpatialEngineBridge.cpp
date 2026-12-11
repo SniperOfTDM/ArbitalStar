@@ -63,6 +63,21 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setVolume(JNIEnv*, j
 }
 
 JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setBalance(JNIEnv*, jobject, jfloat balance) {
+    if (gAudioPlayer) gAudioPlayer->setBalance(balance);
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setPlaybackSpeed(JNIEnv*, jobject, jfloat speed) {
+    if (gAudioPlayer) gAudioPlayer->setPlaybackSpeed(speed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setNormalizationEnabled(JNIEnv*, jobject, jboolean enabled) {
+    if (gAudioPlayer) gAudioPlayer->setNormalizationEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setEqEnabled(JNIEnv*, jobject, jboolean enabled) {
     if (gAudioPlayer) gAudioPlayer->setEqEnabled(enabled == JNI_TRUE);
 }
