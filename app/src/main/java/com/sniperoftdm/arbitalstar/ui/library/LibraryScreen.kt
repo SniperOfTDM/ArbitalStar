@@ -99,11 +99,12 @@ import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.LibrarySortChip
 import com.sniperoftdm.arbitalstar.ui.viewmodel.LibraryViewModel
+import com.sniperoftdm.arbitalstar.ui.viewmodel.MusicFolder
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val LIBRARY_TABS = listOf("Songs", "Albums", "Artists", "Playlists")
+private val LIBRARY_TABS = listOf("Songs", "Albums", "Artists", "Playlists", "Folders")
 
 /**
  * Browse-only Library screen ported from library.html (no mini-player, queue sheet, or fake data).
@@ -137,6 +138,7 @@ fun LibraryScreen(
     val albums by libraryViewModel.albums.collectAsStateWithLifecycle()
     val artists by libraryViewModel.artists.collectAsStateWithLifecycle()
     val playlists by libraryViewModel.playlists.collectAsStateWithLifecycle()
+    val folders by libraryViewModel.folders.collectAsStateWithLifecycle()
     val sortChip by libraryViewModel.sortChip.collectAsStateWithLifecycle()
     val searchQuery by libraryViewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResult by libraryViewModel.searchResult.collectAsStateWithLifecycle()
@@ -177,6 +179,12 @@ fun LibraryScreen(
     val visibleAlbums = if (isSearching) searchResult.albums else albums
     val visibleArtists = if (isSearching) searchResult.artists else artists
     val visiblePlaylists = if (isSearching) searchResult.playlists else playlists
+    val visibleFolders = if (isSearching) {
+        val q = searchQuery.trim().lowercase()
+        folders.filter { it.name.lowercase().contains(q) || it.displayPath.lowercase().contains(q) }
+    } else {
+        folders
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AmbientGradientBackground()
@@ -262,6 +270,19 @@ fun LibraryScreen(
                             showNewPlaylistDialog = true
                         },
                         onOpenPlaylist = { libraryViewModel.openPlaylist(it.id) }
+                    )
+
+                    4 -> FoldersTabPane(
+                        folders = visibleFolders,
+                        isSearching = isSearching,
+                        artworkLoader = playbackViewModel.artworkLoader,
+                        onOpenFolder = { libraryViewModel.openFolder(it.path) },
+                        onPlayFolder = { folder ->
+                            if (folder.tracks.isNotEmpty()) {
+                                playbackViewModel.play(folder.tracks, 0)
+                                showToast("Playing ${folder.name}")
+                            }
+                        }
                     )
                 }
             }
@@ -603,7 +624,7 @@ private fun LibrarySegmentedTabs(
                     Text(
                         text = title,
                         color = if (isSelected) accent else GlassClayTokens.TextSecondary,
-                        fontSize = 13.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
@@ -1065,6 +1086,90 @@ private fun PlaylistsTabPane(
                         }
 
                         AppIcons.ChevronRight(color = GlassClayTokens.TextMuted, size = 18.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoldersTabPane(
+    folders: List<MusicFolder>,
+    isSearching: Boolean,
+    artworkLoader: ArtworkLoader,
+    onOpenFolder: (MusicFolder) -> Unit,
+    onPlayFolder: (MusicFolder) -> Unit
+) {
+    val accent = LocalArtworkPalette.current.accent
+
+    if (folders.isEmpty()) {
+        LibraryEmptyState(
+            title = if (isSearching) "No matching folders" else "No music folders found",
+            subtitle = if (isSearching) "Try a different folder name" else "Folders containing your audio files will appear here."
+        )
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(folders, key = { it.path }) { folder ->
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenFolder(folder) },
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(start = 11.dp, end = 12.dp, top = 11.dp, bottom = 11.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    PlaylistCollageCover(
+                        tracks = folder.tracks,
+                        artworkLoader = artworkLoader,
+                        modifier = Modifier.size(58.dp),
+                        cornerRadius = 14.dp
+                    )
+
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = folder.name,
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = folder.displayPath,
+                            color = GlassClayTokens.TextMuted,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${folder.trackCount} ${if (folder.trackCount == 1) "song" else "songs"}",
+                            color = accent,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.16f))
+                            .border(1.dp, accent.copy(alpha = 0.40f), CircleShape)
+                            .clickable { onPlayFolder(folder) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppIcons.PlaySolid(color = accent, size = 15.dp)
                     }
                 }
             }
