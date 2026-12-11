@@ -25,6 +25,7 @@ data class AppSettings(
     val audioBalance: Float = 0f,
     val playbackSpeed: Float = 1f,
     val normalizationEnabled: Boolean = false,
+    val audioGlazeEnabled: Boolean = true,
     val minTrackDurationSec: Int = 0
 ) {
     fun colorForRoute(route: String): Color {
@@ -92,6 +93,11 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(normalizationEnabled = enabled)
     }
 
+    fun setAudioGlazeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUDIO_GLAZE, enabled).apply()
+        _settings.value = _settings.value.copy(audioGlazeEnabled = enabled)
+    }
+
     fun setMinTrackDurationSec(seconds: Int) {
         val clamped = seconds.coerceIn(0, 300)
         prefs.edit().putInt(KEY_MIN_TRACK_DURATION_SEC, clamped).apply()
@@ -139,6 +145,7 @@ class AppSettingsStore(context: Context) {
         val balance = prefs.getFloat(KEY_AUDIO_BALANCE, 0f).coerceIn(-1f, 1f)
         val speed = prefs.getFloat(KEY_PLAYBACK_SPEED, 1f).coerceIn(0.5f, 2.0f)
         val normalization = prefs.getBoolean(KEY_NORMALIZATION, false)
+        val audioGlaze = prefs.getBoolean(KEY_AUDIO_GLAZE, true)
         val minDurationSec = prefs.getInt(KEY_MIN_TRACK_DURATION_SEC, 0).coerceIn(0, 300)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             prefs.getLong(routeColorKey(route), def)
@@ -150,6 +157,7 @@ class AppSettingsStore(context: Context) {
             audioBalance = balance,
             playbackSpeed = speed,
             normalizationEnabled = normalization,
+            audioGlazeEnabled = audioGlaze,
             minTrackDurationSec = minDurationSec
         )
     }
@@ -163,6 +171,7 @@ class AppSettingsStore(context: Context) {
         private const val KEY_AUDIO_BALANCE = "audio_balance"
         private const val KEY_PLAYBACK_SPEED = "playback_speed"
         private const val KEY_NORMALIZATION = "audio_normalization"
+        private const val KEY_AUDIO_GLAZE = "audio_glaze_smoother"
         private const val KEY_MIN_TRACK_DURATION_SEC = "min_track_duration_sec"
     }
 }
