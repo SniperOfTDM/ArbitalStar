@@ -56,6 +56,7 @@ public:
     void setSphericalPosition(float azimuthDeg, float elevationDeg, float distance);
     void setSpatializerEnabled(bool enabled);
     void setEnhancedElevationEnabled(bool enhanced);
+    void setAudioGlazeEnabled(bool enabled);
     void notifyOutputDeviceType(int type);
 
     void getPosition(float& x, float& y, float& z) const;
@@ -65,6 +66,7 @@ public:
     float getDistanceLowpassAlpha(float distance) const;
 
 private:
+    void processSubBlock(float* buffer, int32_t numFrames, bool active);
     void prepareBuffers(int maxBlockSize, int sampleRate);
     void configureElevationFilters(int sampleRate);
     void resetFilterStates();
@@ -110,8 +112,15 @@ private:
     std::atomic<float> mPosZ{-1.0f}; // Front center (azimuth 0, elevation 0, distance 1)
     std::atomic<bool> mSpatializerEnabled{false};
     std::atomic<bool> mEnhancedElevation{false};
+    std::atomic<bool> mAudioGlaze{true};
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
+
+    // Smoothed 3D Cartesian position to prevent stair-stepping on large Bluetooth bursts
+    float mSmoothPosX = 0.0f;
+    float mSmoothPosY = 0.0f;
+    float mSmoothPosZ = -1.0f;
+    bool mSmoothPosInitialized = false;
 
     float mLastAzimuth = -1000.0f;
     float mLastElevation = -1000.0f;
