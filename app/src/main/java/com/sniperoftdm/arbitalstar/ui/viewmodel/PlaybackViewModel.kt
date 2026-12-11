@@ -1,5 +1,6 @@
 package com.sniperoftdm.arbitalstar.ui.viewmodel
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sniperoftdm.arbitalstar.app.AppSettings
@@ -25,6 +26,7 @@ import com.sniperoftdm.arbitalstar.extractors.WaveformData
 import com.sniperoftdm.arbitalstar.extractors.WaveformExtractor
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
 import com.sniperoftdm.arbitalstar.library.model.Track
+import com.sniperoftdm.arbitalstar.playback.MediaSessionController
 import com.sniperoftdm.arbitalstar.queue.QueueItem
 import com.sniperoftdm.arbitalstar.queue.QueueManager
 import com.sniperoftdm.arbitalstar.queue.QueueState
@@ -66,7 +68,8 @@ class PlaybackViewModel(
     private val audioQualityExtractor: AudioQualityExtractor,
     private val waveformExtractor: WaveformExtractor,
     val settingsStore: AppSettingsStore,
-    val overridesStore: TrackOverridesStore
+    val overridesStore: TrackOverridesStore,
+    private val mediaSessionController: MediaSessionController
 ) : ViewModel() {
 
     val queueState: StateFlow<QueueState> = queueManager.state
@@ -138,6 +141,62 @@ class PlaybackViewModel(
         spatialEngine.setBalance(initialSettings.audioBalance)
         spatialEngine.setPlaybackSpeed(initialSettings.playbackSpeed)
         spatialEngine.setNormalizationEnabled(initialSettings.normalizationEnabled)
+
+        mediaSessionController.bindCallbacks(object : MediaSessionController.Callbacks {
+            override fun onPlay() {
+                if (!spatialEngine.isPlaying.value) togglePlay()
+            }
+
+            override fun onPause() {
+                if (spatialEngine.isPlaying.value) togglePlay()
+            }
+
+            override fun onTogglePlayPause() {
+                togglePlay()
+            }
+
+            override fun onNext() {
+                next()
+            }
+
+            override fun onPrevious() {
+                previous()
+            }
+
+            override fun onSeekTo(positionMs: Long) {
+                seekTo(positionMs)
+            }
+
+            override fun onStop() {
+                if (spatialEngine.isPlaying.value) {
+                    spatialEngine.pause()
+                    queueManager.savePosition(spatialEngine.getPositionMs())
+                }
+            }
+        })
+
+        // Keep lockscreen / notification metadata synced with active track, duration & artwork
+        viewModelScope.launch {
+            combine(queueManager.currentItem, spatialEngine.durationMs, _currentArtwork) { item, dur, art ->
+                Triple(item?.track, dur, art.imageBitmap)
+            }.collect { (track, dur, bitmap) ->
+                val androidBmp = runCatching { bitmap?.asAndroidBitmap() }.getOrNull()
+                mediaSessionController.updateMetadata(track, dur, androidBmp)
+            }
+        }
+
+        // Keep lockscreen / notification playback state & scrubber synced
+        viewModelScope.launch {
+            combine(spatialEngine.isPlaying, spatialEngine.playbackSpeed) { playing, speed ->
+                playing to speed
+            }.collect { (playing, speed) ->
+                mediaSessionController.updatePlaybackState(
+                    isPlaying = playing,
+                    positionMs = spatialEngine.getPositionMs(),
+                    speed = speed
+                )
+            }
+        }
 
         spatialEngine.setOnTrackCompletedListener {
             viewModelScope.launch {
@@ -518,6 +577,11 @@ class PlaybackViewModel(
         val clamped = ms.coerceAtLeast(0L)
         spatialEngine.seekTo(clamped)
         queueManager.savePosition(clamped)
+        mediaSessionController.updatePlaybackState(
+            isPlaying = spatialEngine.isPlaying.value,
+            positionMs = clamped,
+            speed = spatialEngine.playbackSpeed.value
+        )
     }
 
     fun jumpTo(index: Int) {
