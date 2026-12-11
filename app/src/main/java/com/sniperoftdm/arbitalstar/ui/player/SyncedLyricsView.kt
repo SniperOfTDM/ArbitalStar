@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -76,7 +77,6 @@ import com.sniperoftdm.arbitalstar.extractors.LyricsExtractor
 import com.sniperoftdm.arbitalstar.extractors.TrackLyrics
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
-import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -88,6 +88,8 @@ fun SyncedLyricsPane(
     lyrics: TrackLyrics?,
     positionMs: Long,
     accent: Color,
+    isExpanded: Boolean = false,
+    onToggleExpand: () -> Unit = {},
     onSeekTo: (Long) -> Unit,
     onOpenTrackDetails: () -> Unit,
     onClose: () -> Unit,
@@ -119,7 +121,7 @@ fun SyncedLyricsPane(
     }
 
     // Viewport-centered smooth auto-alignment whenever active line changes or browsing ends
-    LaunchedEffect(activeIdx, userBrowsing, lyrics) {
+    LaunchedEffect(activeIdx, userBrowsing, lyrics, isExpanded) {
         if (lyrics == null || !lyrics.isSynced || activeIdx !in lyrics.lines.indices) return@LaunchedEffect
         if (userBrowsing || isDragged) return@LaunchedEffect
 
@@ -150,60 +152,114 @@ fun SyncedLyricsPane(
         }
     }
 
-    GlassCard(
-        modifier = modifier,
-        cornerRadius = 26.dp,
-        backgroundColor = Color(0xC2090E1C),
-        borderColor = accent.copy(alpha = 0.34f),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+    // Gentle ambient aura breathing behind the centered lyric focal band
+    val auraTransition = rememberInfiniteTransition(label = "lyricsAura")
+    val auraPulse by auraTransition.animateFloat(
+        initialValue = 0.86f,
+        targetValue = 1.14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4_200, easing = EaseInOut),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "lyricsAuraPulse"
+    )
+
+    val containerShape = RoundedCornerShape(if (isExpanded) 28.dp else 26.dp)
+    Box(
+        modifier = modifier
+            .clip(containerShape)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0x6E080D1C),
+                        0.45f to Color(0x52090F22),
+                        1.0f to Color(0x88060A16)
+                    )
+                )
+            )
+            .drawBehind {
+                val center = Offset(size.width * 0.5f, size.height * 0.45f)
+                val radius = size.minDimension * 0.68f * auraPulse
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to accent.copy(alpha = 0.20f),
+                            0.48f to accent.copy(alpha = 0.06f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = center,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = center
+                )
+            }
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.22f),
+                        accent.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.08f)
+                    )
+                ),
+                shape = containerShape
+            )
+            .padding(horizontal = 16.dp, vertical = 13.dp)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header row: status label | Center/Left align toggle | Close
+            // Minimal translucent top chrome
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (lyrics?.isSynced == true) "SYNCED LYRICS · TAP TO SEEK" else "LYRICS",
-                    color = accent,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.9.sp
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                    )
+                    Text(
+                        text = if (lyrics?.isSynced == true) "SYNCED LYRICS" else "LYRICS",
+                        color = accent.copy(alpha = 0.92f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.1.sp
+                    )
+                }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (lyrics != null && lyrics.lines.isNotEmpty()) {
-                        val chipShape = RoundedCornerShape(999.dp)
-                        Box(
-                            modifier = Modifier
-                                .clip(chipShape)
-                                .background(Color(0x1CFFFFFF))
-                                .border(0.8.dp, accent.copy(alpha = 0.35f), chipShape)
-                                .clickable { centerAligned = !centerAligned }
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = if (centerAligned) "Center" else "Left",
-                                color = GlassClayTokens.TextPrimary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        LyricsHeaderChip(
+                            label = if (centerAligned) "Center" else "Left",
+                            accent = accent,
+                            onClick = { centerAligned = !centerAligned }
+                        )
+                        LyricsHeaderChip(
+                            label = if (isExpanded) "Compact" else "Expand",
+                            accent = accent,
+                            onClick = onToggleExpand
+                        )
                     }
 
                     Box(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(Color(0x1CFFFFFF))
+                            .background(Color(0x20FFFFFF))
+                            .border(0.7.dp, Color(0x28FFFFFF), CircleShape)
                             .clickable(onClick = onClose),
                         contentAlignment = Alignment.Center
                     ) {
-                        AppIcons.Close(color = GlassClayTokens.TextPrimary, size = 13.dp)
+                        AppIcons.Close(color = GlassClayTokens.TextPrimary, size = 12.dp)
                     }
                 }
             }
@@ -222,7 +278,7 @@ fun SyncedLyricsPane(
                         Text(
                             text = "No synced lyrics yet",
                             color = GlassClayTokens.TextPrimary,
-                            fontSize = 16.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -249,7 +305,7 @@ fun SyncedLyricsPane(
                 }
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val halfPad = (maxHeight * 0.36f).coerceIn(44.dp, 130.dp)
+                    val halfPad = (maxHeight * 0.36f).coerceIn(48.dp, 160.dp)
                     val density = LocalDensity.current
 
                     LazyColumn(
@@ -259,20 +315,20 @@ fun SyncedLyricsPane(
                             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                             .drawWithContent {
                                 drawContent()
-                                val fadePx = with(density) { 38.dp.toPx() }.coerceAtMost(size.height * 0.22f)
+                                val fadePx = with(density) { 46.dp.toPx() }.coerceAtMost(size.height * 0.24f)
                                 drawRect(
                                     brush = Brush.verticalGradient(
                                         colorStops = arrayOf(
                                             0f to Color.Transparent,
-                                            (fadePx / size.height).coerceIn(0.01f, 0.25f) to Color.Black,
-                                            (1f - fadePx / size.height).coerceIn(0.75f, 0.99f) to Color.Black,
+                                            (fadePx / size.height).coerceIn(0.01f, 0.26f) to Color.Black,
+                                            (1f - fadePx / size.height).coerceIn(0.74f, 0.99f) to Color.Black,
                                             1f to Color.Transparent
                                         )
                                     ),
                                     blendMode = BlendMode.DstIn
                                 )
                             },
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isExpanded) 20.dp else 16.dp),
                         contentPadding = PaddingValues(top = halfPad, bottom = halfPad)
                     ) {
                         itemsIndexed(
@@ -299,13 +355,23 @@ fun SyncedLyricsPane(
                                     }
                                 )
                             } else {
+                                val lineSpan = (line.endTimestampMs - line.timestampMs).coerceAtLeast(300L)
+                                val lineProgress = if (isActive) {
+                                    ((adjustedPositionMs - line.timestampMs).toFloat() / lineSpan.toFloat())
+                                        .coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+
                                 SyncedLyricLineRow(
                                     line = line,
                                     isActive = isActive,
                                     isPast = isPast,
+                                    lineProgress = lineProgress,
                                     distanceFromActive = distance,
                                     allowBlur = lyrics.isSynced && !userBrowsing && !isDragged,
                                     centerAligned = centerAligned,
+                                    isExpanded = isExpanded,
                                     accent = accent,
                                     onClick = {
                                         if (lyrics.isSynced) {
@@ -324,44 +390,108 @@ fun SyncedLyricsPane(
 }
 
 @Composable
+private fun LyricsHeaderChip(
+    label: String,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val chipShape = RoundedCornerShape(999.dp)
+    Box(
+        modifier = Modifier
+            .clip(chipShape)
+            .background(Color(0x1EFFFFFF))
+            .border(0.75.dp, accent.copy(alpha = 0.34f), chipShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
+    ) {
+        Text(
+            text = label,
+            color = GlassClayTokens.TextPrimary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
 private fun SyncedLyricLineRow(
     line: LyricLine,
     isActive: Boolean,
     isPast: Boolean,
+    lineProgress: Float,
     distanceFromActive: Int,
     allowBlur: Boolean,
     centerAligned: Boolean,
+    isExpanded: Boolean,
     accent: Color,
     onClick: () -> Unit
 ) {
     val scale by animateFloatAsState(
-        targetValue = if (isActive) 1.06f else 0.96f,
-        animationSpec = spring(stiffness = 260f, dampingRatio = 0.78f),
+        targetValue = if (isActive) 1.07f else 0.95f,
+        animationSpec = spring(stiffness = 240f, dampingRatio = 0.76f),
         label = "lyricScale"
     )
     val alpha by animateFloatAsState(
         targetValue = when {
             isActive -> 1f
-            isPast -> 0.34f
-            distanceFromActive == 1 -> 0.68f
-            distanceFromActive == 2 -> 0.48f
-            else -> 0.32f
+            isPast -> 0.30f
+            distanceFromActive == 1 -> 0.64f
+            distanceFromActive == 2 -> 0.44f
+            else -> 0.28f
         },
-        animationSpec = tween(320),
+        animationSpec = tween(340),
         label = "lyricAlpha"
     )
     val blurPx by animateFloatAsState(
         targetValue = when {
             !allowBlur || isActive -> 0f
-            distanceFromActive == 1 -> 1.4f
-            else -> 3.0f
+            distanceFromActive == 1 -> 1.6f
+            else -> 3.4f
         },
-        animationSpec = tween(320),
+        animationSpec = tween(340),
         label = "lyricBlur"
     )
 
     val textAlign = if (centerAligned) TextAlign.Center else TextAlign.Start
     val pivot = if (centerAligned) TransformOrigin.Center else TransformOrigin(0f, 0.5f)
+    val activeFontSize = if (isExpanded) 23.sp else 21.sp
+    val inactiveFontSize = if (isExpanded) 18.sp else 16.5.sp
+
+    val sweepStop = (0.18f + lineProgress * 0.82f).coerceIn(0.18f, 1.0f)
+    val softAccentHighlight = Color(
+        red = accent.red * 0.25f + 0.75f,
+        green = accent.green * 0.25f + 0.75f,
+        blue = accent.blue * 0.25f + 0.75f,
+        alpha = 1f
+    )
+    val activeStyle = if (isActive) {
+        TextStyle(
+            brush = Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White,
+                    sweepStop to softAccentHighlight,
+                    (sweepStop + 0.14f).coerceAtMost(1f) to Color(0xCCFFFFFF),
+                    1.0f to Color(0xB8FFFFFF)
+                )
+            ),
+            fontSize = activeFontSize,
+            fontWeight = FontWeight.ExtraBold,
+            lineHeight = if (isExpanded) 31.sp else 28.sp,
+            letterSpacing = (-0.3).sp,
+            shadow = Shadow(
+                color = accent.copy(alpha = 0.62f),
+                offset = Offset(0f, 0f),
+                blurRadius = 18f
+            )
+        )
+    } else {
+        TextStyle(
+            color = GlassClayTokens.TextPrimary,
+            fontSize = inactiveFontSize,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = if (isExpanded) 25.sp else 23.sp
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -377,21 +507,7 @@ private fun SyncedLyricLineRow(
         Text(
             text = line.text,
             textAlign = textAlign,
-            style = TextStyle(
-                color = if (isActive) Color.White else GlassClayTokens.TextPrimary,
-                fontSize = if (isActive) 19.sp else 16.5.sp,
-                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                lineHeight = if (isActive) 26.sp else 23.sp,
-                shadow = if (isActive) {
-                    Shadow(
-                        color = accent.copy(alpha = 0.55f),
-                        offset = Offset(0f, 0f),
-                        blurRadius = 14f
-                    )
-                } else {
-                    Shadow.None
-                }
-            ),
+            style = activeStyle,
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -476,7 +592,7 @@ private fun InterludeDotsLine(
                         scaleY = anticipationScale
                     }
             ) {
-                val baseRadius = 5.2.dp.toPx()
+                val baseRadius = 5.4.dp.toPx()
                 val spacing = 19.dp.toPx()
                 val centerX = size.width / 2f
                 val centerY = size.height / 2f
@@ -491,19 +607,17 @@ private fun InterludeDotsLine(
                     val dotAlpha = (0.30f + 0.70f * dotFill).coerceIn(0.25f, 1f)
                     val dotCenter = Offset(centerX + (i - 1) * spacing + xShift, centerY + yOffset)
 
-                    // Soft glow halo on active dot
                     if (dotFill > 0.1f) {
                         drawCircle(
-                            color = accent.copy(alpha = 0.28f * dotFill),
-                            radius = radius * 1.85f,
+                            color = accent.copy(alpha = 0.30f * dotFill),
+                            radius = radius * 1.9f,
                             center = dotCenter
                         )
                     }
-                    // Main rolling dot blending accent into crisp white as it fills
                     val dotColor = Color(
-                        red = accent.red + (1f - accent.red) * (0.45f * dotFill),
-                        green = accent.green + (1f - accent.green) * (0.45f * dotFill),
-                        blue = accent.blue + (1f - accent.blue) * (0.45f * dotFill),
+                        red = accent.red + (1f - accent.red) * (0.48f * dotFill),
+                        green = accent.green + (1f - accent.green) * (0.48f * dotFill),
+                        blue = accent.blue + (1f - accent.blue) * (0.48f * dotFill),
                         alpha = dotAlpha
                     )
                     drawCircle(
@@ -515,7 +629,6 @@ private fun InterludeDotsLine(
             }
         }
 
-        // Subtle resting 3-dot spacer when inactive so interlude remains tappable
         if (!isActive) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
