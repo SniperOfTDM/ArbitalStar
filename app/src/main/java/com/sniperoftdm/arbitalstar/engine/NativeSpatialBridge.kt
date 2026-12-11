@@ -33,6 +33,9 @@ class NativeSpatialEngine {
     external fun stop()
     external fun seekTo(positionMs: Long)
     external fun setVolume(volume: Float)
+    external fun setBalance(balance: Float)
+    external fun setPlaybackSpeed(speed: Float)
+    external fun setNormalizationEnabled(enabled: Boolean)
     external fun setEqEnabled(enabled: Boolean)
     external fun setEqBandLevel(bandIndex: Int, levelDb: Float)
 
@@ -62,6 +65,9 @@ interface SpatialBridge {
     fun stop()
     fun seekTo(positionMs: Long)
     fun setVolume(volume: Float)
+    fun setBalance(balance: Float)
+    fun setPlaybackSpeed(speed: Float)
+    fun setNormalizationEnabled(enabled: Boolean)
     fun setEqEnabled(enabled: Boolean)
     fun setEqBandLevel(bandIndex: Int, levelDb: Float)
     fun getPositionMs(): Long
@@ -90,6 +96,9 @@ class OboeNativeSpatialBridge(
     override fun stop() = native.stop()
     override fun seekTo(positionMs: Long) = native.seekTo(positionMs)
     override fun setVolume(volume: Float) = native.setVolume(volume)
+    override fun setBalance(balance: Float) = native.setBalance(balance)
+    override fun setPlaybackSpeed(speed: Float) = native.setPlaybackSpeed(speed)
+    override fun setNormalizationEnabled(enabled: Boolean) = native.setNormalizationEnabled(enabled)
     override fun setEqEnabled(enabled: Boolean) = native.setEqEnabled(enabled)
     override fun setEqBandLevel(bandIndex: Int, levelDb: Float) = native.setEqBandLevel(bandIndex, levelDb)
     override fun getPositionMs(): Long = native.getPositionMs()
@@ -132,6 +141,9 @@ class FakeSpatialBridge : SpatialBridge {
 
     override fun seekTo(positionMs: Long) { this.positionMs.set(positionMs) }
     override fun setVolume(volume: Float) = Unit
+    override fun setBalance(balance: Float) = Unit
+    override fun setPlaybackSpeed(speed: Float) = Unit
+    override fun setNormalizationEnabled(enabled: Boolean) = Unit
     override fun setEqEnabled(enabled: Boolean) = Unit
     override fun setEqBandLevel(bandIndex: Int, levelDb: Float) = Unit
     override fun getPositionMs(): Long = positionMs.get()
