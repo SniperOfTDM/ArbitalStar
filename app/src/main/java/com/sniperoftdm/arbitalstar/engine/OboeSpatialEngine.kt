@@ -63,6 +63,15 @@ class OboeSpatialEngine(
     private val _eqBandGainsDb = MutableStateFlow(List(eqBandFrequenciesHz.size) { 0f })
     override val eqBandGainsDb: StateFlow<List<Float>> = _eqBandGainsDb.asStateFlow()
 
+    private val _balance = MutableStateFlow(0f)
+    override val balance: StateFlow<Float> = _balance.asStateFlow()
+
+    private val _playbackSpeed = MutableStateFlow(1f)
+    override val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+    private val _normalizationEnabled = MutableStateFlow(false)
+    override val normalizationEnabled: StateFlow<Boolean> = _normalizationEnabled.asStateFlow()
+
     private var currentPfd: ParcelFileDescriptor? = null
     private var algorithmicJob: Job? = null
     private var playbackPollJob: Job? = null
@@ -164,6 +173,9 @@ class OboeSpatialEngine(
             _positionMs.value = startPositionMs.coerceAtLeast(0L)
             _isPlaying.value = shouldAutoPlay
             bridge.setVolume(userVolume)
+            bridge.setBalance(_balance.value)
+            bridge.setPlaybackSpeed(_playbackSpeed.value)
+            bridge.setNormalizationEnabled(_normalizationEnabled.value)
         } else {
             closeCurrentPfd()
             abandonAudioFocus()
@@ -214,6 +226,23 @@ class OboeSpatialEngine(
     override fun setVolume(volume: Float) {
         userVolume = volume.coerceIn(0f, 1f)
         bridge.setVolume(userVolume)
+    }
+
+    override fun setBalance(balance: Float) {
+        val clamped = balance.coerceIn(-1f, 1f)
+        _balance.value = clamped
+        bridge.setBalance(clamped)
+    }
+
+    override fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        _playbackSpeed.value = clamped
+        bridge.setPlaybackSpeed(clamped)
+    }
+
+    override fun setNormalizationEnabled(enabled: Boolean) {
+        _normalizationEnabled.value = enabled
+        bridge.setNormalizationEnabled(enabled)
     }
 
     override fun setEqEnabled(enabled: Boolean) {
