@@ -3,6 +3,7 @@
 #include <android/log.h>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <thread>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "OboeAudioPlayer", __VA_ARGS__)
@@ -13,6 +14,7 @@ namespace arbiter {
 
 OboeAudioPlayer::OboeAudioPlayer() {
     mAudioBuffer = std::make_unique<RingAudioBuffer>(48000 * 2);
+    mResampleBuf.resize(kResampleCapacityFrames * 2, 0.0f);
 
     auto gainNode = std::make_unique<GainNode>();
     mGainNode = gainNode.get();
@@ -24,12 +26,17 @@ OboeAudioPlayer::OboeAudioPlayer() {
     auto spatializerNode = std::make_unique<SpatializerNode>();
     mSpatializerNode = spatializerNode.get();
 
+    auto normalizerNode = std::make_unique<NormalizerNode>();
+    normalizerNode->setEnabled(false);
+    mNormalizerNode = normalizerNode.get();
+
     auto limiterNode = std::make_unique<Limiter>();
     mLimiterNode = limiterNode.get();
 
     mDspChain.addNode(std::move(gainNode));
     mDspChain.addNode(std::move(eqNode));
     mDspChain.addNode(std::move(spatializerNode));
+    mDspChain.addNode(std::move(normalizerNode));
     mDspChain.addNode(std::move(limiterNode));
 }
 
@@ -129,6 +136,7 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     mBasePositionMs.store(clampedStart, std::memory_order_release);
     mPlayedFrames.store(0, std::memory_order_release);
     mUnderrunCount.store(0, std::memory_order_relaxed);
+    mResetResampler.store(true, std::memory_order_release);
 
     // 3 seconds of stereo float ring buffer headroom to absorb decode/GC jitter
     mAudioBuffer->reconfigure(static_cast<size_t>(std::max(sampleRate, 44100)) * 3);
@@ -190,6 +198,7 @@ void OboeAudioPlayer::stop() {
         mDecoder.reset();
     }
     mAudioBuffer->clear();
+    mResetResampler.store(true, std::memory_order_release);
     mBasePositionMs.store(0, std::memory_order_release);
     mPlayedFrames.store(0, std::memory_order_release);
     mRmsLeft.store(0.0f, std::memory_order_relaxed);
@@ -201,6 +210,7 @@ void OboeAudioPlayer::seekTo(int64_t positionMs) {
     int64_t target = (duration > 0) ? std::clamp(positionMs, int64_t{0}, duration) : std::max(int64_t{0}, positionMs);
     mBasePositionMs.store(target, std::memory_order_release);
     mPlayedFrames.store(0, std::memory_order_release);
+    mResetResampler.store(true, std::memory_order_release);
     if (mDecoder) {
         mDecoder->seekTo(target);
     }
@@ -209,6 +219,22 @@ void OboeAudioPlayer::seekTo(int64_t positionMs) {
 void OboeAudioPlayer::setVolume(float volume) {
     if (mGainNode) {
         mGainNode->setVolume(volume);
+    }
+}
+
+void OboeAudioPlayer::setBalance(float balance) {
+    if (mGainNode) {
+        mGainNode->setBalance(balance);
+    }
+}
+
+void OboeAudioPlayer::setPlaybackSpeed(float speed) {
+    mPlaybackSpeed.store(std::clamp(speed, 0.5f, 2.0f), std::memory_order_relaxed);
+}
+
+void OboeAudioPlayer::setNormalizationEnabled(bool enabled) {
+    if (mNormalizerNode) {
+        mNormalizerNode->setEnabled(enabled);
     }
 }
 
@@ -258,6 +284,11 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
     int32_t numChannels = audioStream->getChannelCount();
     int32_t totalSamples = numFrames * numChannels;
 
+    if (mResetResampler.exchange(false, std::memory_order_acq_rel)) {
+        mResampleCachedFrames = 0;
+        mResamplePhase = 0.0;
+    }
+
     if (!mIsPlaying.load(std::memory_order_acquire) || !mDecoder) {
         std::fill(floatData, floatData + totalSamples, 0.0f);
         mRmsLeft.store(0.0f, std::memory_order_relaxed);
@@ -265,16 +296,86 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         return oboe::DataCallbackResult::Continue;
     }
 
-    size_t framesRead = mAudioBuffer->read(floatData, static_cast<size_t>(numFrames), numChannels);
-    mPlayedFrames.fetch_add(static_cast<int64_t>(framesRead), std::memory_order_relaxed);
-
-    if (static_cast<int32_t>(framesRead) < numFrames) {
-        if (!mDecoder->isFinished()) {
-            mUnderrunCount.fetch_add(1, std::memory_order_relaxed);
+    const float speed = std::clamp(mPlaybackSpeed.load(std::memory_order_relaxed), 0.5f, 2.0f);
+    if (std::fabs(speed - 1.0f) < 1e-4f || numChannels != 2) {
+        // Fast 1.0x path: flush any leftover cached resample frames first, then read directly
+        size_t written = 0;
+        if (mResampleCachedFrames > 0 && numChannels == 2) {
+            size_t take = std::min(mResampleCachedFrames, static_cast<size_t>(numFrames));
+            std::memcpy(floatData, mResampleBuf.data(), take * 2 * sizeof(float));
+            size_t rem = mResampleCachedFrames - take;
+            if (rem > 0) {
+                std::memmove(mResampleBuf.data(), mResampleBuf.data() + take * 2, rem * 2 * sizeof(float));
+            }
+            mResampleCachedFrames = rem;
+            mResamplePhase = 0.0;
+            written = take;
+            mPlayedFrames.fetch_add(static_cast<int64_t>(take), std::memory_order_relaxed);
         }
-        std::fill(floatData + (framesRead * static_cast<size_t>(numChannels)),
-                  floatData + totalSamples,
-                  0.0f);
+
+        size_t need = static_cast<size_t>(numFrames) - written;
+        size_t framesRead = (need > 0)
+            ? mAudioBuffer->read(floatData + written * static_cast<size_t>(numChannels), need, numChannels)
+            : 0;
+        mPlayedFrames.fetch_add(static_cast<int64_t>(framesRead), std::memory_order_relaxed);
+
+        size_t totalWritten = written + framesRead;
+        if (static_cast<int32_t>(totalWritten) < numFrames) {
+            if (!mDecoder->isFinished()) {
+                mUnderrunCount.fetch_add(1, std::memory_order_relaxed);
+            }
+            std::fill(floatData + (totalWritten * static_cast<size_t>(numChannels)),
+                      floatData + totalSamples,
+                      0.0f);
+        }
+    } else {
+        // Zero-allocation linear varispeed resampler (0.5x - 2.0x)
+        const double step = static_cast<double>(speed);
+        size_t neededFrames = static_cast<size_t>(std::ceil(mResamplePhase + static_cast<double>(numFrames) * step)) + 2;
+        if (neededFrames > kResampleCapacityFrames) {
+            neededFrames = kResampleCapacityFrames;
+        }
+        if (mResampleCachedFrames < neededFrames) {
+            size_t toRead = neededFrames - mResampleCachedFrames;
+            size_t got = mAudioBuffer->read(mResampleBuf.data() + mResampleCachedFrames * 2, toRead, 2);
+            mResampleCachedFrames += got;
+            if (got < toRead && !mDecoder->isFinished()) {
+                mUnderrunCount.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+
+        for (int32_t i = 0; i < numFrames; ++i) {
+            size_t idx = static_cast<size_t>(mResamplePhase);
+            float frac = static_cast<float>(mResamplePhase - static_cast<double>(idx));
+            float l = 0.0f;
+            float r = 0.0f;
+            if (idx + 1 < mResampleCachedFrames) {
+                const float* p0 = &mResampleBuf[idx * 2];
+                const float* p1 = &mResampleBuf[(idx + 1) * 2];
+                l = p0[0] + (p1[0] - p0[0]) * frac;
+                r = p0[1] + (p1[1] - p0[1]) * frac;
+                mResamplePhase += step;
+            } else if (idx < mResampleCachedFrames) {
+                l = mResampleBuf[idx * 2];
+                r = mResampleBuf[idx * 2 + 1];
+                mResamplePhase += step;
+            }
+            floatData[i * 2] = l;
+            floatData[i * 2 + 1] = r;
+        }
+
+        size_t consumed = std::min(static_cast<size_t>(mResamplePhase), mResampleCachedFrames);
+        if (consumed > 0) {
+            size_t remaining = mResampleCachedFrames - consumed;
+            if (remaining > 0) {
+                std::memmove(mResampleBuf.data(),
+                             mResampleBuf.data() + consumed * 2,
+                             remaining * 2 * sizeof(float));
+            }
+            mResampleCachedFrames = remaining;
+            mResamplePhase -= static_cast<double>(consumed);
+            mPlayedFrames.fetch_add(static_cast<int64_t>(consumed), std::memory_order_relaxed);
+        }
     }
 
     mDspChain.process(floatData, numFrames, numChannels);
