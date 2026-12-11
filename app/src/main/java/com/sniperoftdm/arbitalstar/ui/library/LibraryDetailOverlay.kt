@@ -33,9 +33,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sniperoftdm.arbitalstar.app.ArtistArtLoader
 import com.sniperoftdm.arbitalstar.app.ArtworkLoader
 import com.sniperoftdm.arbitalstar.library.model.Track
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.ArtistPortraitAvatar
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
@@ -53,6 +55,7 @@ fun LibraryDetailOverlay(
     currentTrackId: Long?,
     isPlaying: Boolean,
     artworkLoader: ArtworkLoader,
+    artistArtLoader: ArtistArtLoader,
     onClose: () -> Unit,
     onPlayTrack: (tracks: List<Track>, index: Int) -> Unit,
     onPlayAll: (List<Track>) -> Unit,
@@ -130,7 +133,11 @@ fun LibraryDetailOverlay(
                         .padding(top = 6.dp, bottom = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    DetailHeroArt(detail = detail, artworkLoader = artworkLoader)
+                    DetailHeroArt(
+                        detail = detail,
+                        artworkLoader = artworkLoader,
+                        artistArtLoader = artistArtLoader
+                    )
 
                     Spacer(Modifier.height(16.dp))
 
@@ -242,7 +249,8 @@ fun LibraryDetailOverlay(
 @Composable
 private fun DetailHeroArt(
     detail: ResolvedLibraryDetail,
-    artworkLoader: ArtworkLoader
+    artworkLoader: ArtworkLoader,
+    artistArtLoader: ArtistArtLoader
 ) {
     when (detail) {
         is ResolvedLibraryDetail.AlbumView -> {
@@ -256,27 +264,14 @@ private fun DetailHeroArt(
         }
 
         is ResolvedLibraryDetail.ArtistView -> {
-            val palette = TrackArtworkPalette.fromTitleHash(detail.artist.name)
-            Box(
-                modifier = Modifier
-                    .size(176.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(palette.accent.copy(alpha = 0.85f), palette.orb1, palette.orb2)
-                        )
-                    )
-                    .border(1.5.dp, Color(0x45FFFFFF), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = artistInitials(detail.artist.name),
-                    color = Color.White,
-                    fontSize = 52.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-2).sp
-                )
-            }
+            ArtistPortraitAvatar(
+                artistName = detail.artist.name,
+                initials = artistInitials(detail.artist.name),
+                artistArtLoader = artistArtLoader,
+                borderWidth = 1.5.dp,
+                initialsFontSize = 52.sp,
+                modifier = Modifier.size(176.dp)
+            )
         }
 
         is ResolvedLibraryDetail.PlaylistView -> {
