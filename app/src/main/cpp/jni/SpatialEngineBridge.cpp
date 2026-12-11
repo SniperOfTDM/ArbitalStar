@@ -143,6 +143,13 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setSpatialEnabled(JN
 }
 
 JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setEnhancedElevationEnabled(JNIEnv*, jobject, jboolean enhanced) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->setEnhancedElevationEnabled(enhanced == JNI_TRUE);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_notifyOutputDeviceType(JNIEnv*, jobject, jint type) {
     if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
         gAudioPlayer->getSpatializerNode()->notifyOutputDeviceType(type);
