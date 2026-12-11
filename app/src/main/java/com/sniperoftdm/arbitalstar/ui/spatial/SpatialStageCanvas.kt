@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -235,11 +236,22 @@ fun SpatialStageCanvas(
             val cy = h / 2f
             val maxR = (w / 2f) * 0.84f
 
-            val orbX = cx + nx * maxR
-            val orbY = cy + ny * maxR
+            val elRad = elevationDeg * (PI.toFloat() / 180f)
+            val elevNorm = (elevationDeg / 90f).coerceIn(-1f, 1f)
+            val horizProj = 0.22f + 0.78f * cos(elRad)
+            val floorX = cx + nx * maxR * horizProj
+            val floorY = cy + ny * maxR * horizProj
+            val liftPx = -sin(elRad) * (w * 0.145f)
+            val orbX = floorX
+            val orbY = (floorY + liftPx).coerceIn(h * 0.10f, h * 0.90f)
             val closeness = (1f - normDist).coerceIn(0f, 1f)
             val heightNorm = ((elevationDeg - SpatialViewModel.MIN_ELEVATION) /
                 (SpatialViewModel.MAX_ELEVATION - SpatialViewModel.MIN_ELEVATION)).coerceIn(0f, 1f)
+            val orbAccent = when {
+                elevNorm > 0f -> lerp(accent, Color(0xFF7CF8FF), elevNorm * 0.65f)
+                elevNorm < 0f -> lerp(accent, Color(0xFFA855F7), (-elevNorm) * 0.80f)
+                else -> accent
+            }
 
             // Update particle physics once per animation frame
             if (rippleState.lastTick != frameTick) {
@@ -510,39 +522,72 @@ fun SpatialStageCanvas(
                 cornerRadius = CornerRadius(bandH / 2f, bandH / 2f)
             )
 
-            // 6. Glowing Clay Sound Source Orb
-            val orbScale = 0.80f + closeness * 0.30f + heightNorm * 0.24f + if (isDragging) 0.08f else 0f
+            // 6. 3D Floor Shadow + Vertical Dashed Altitude Tether + Glowing Floating Clay Orb
+            val orbScale = 0.76f + closeness * 0.26f + heightNorm * 0.30f + if (isDragging) 0.08f else 0f
             val baseOrbR = 19.dp.toPx() * orbScale
-            val haloAlpha = (0.42f + closeness * 0.34f + heightNorm * 0.24f).coerceIn(0.35f, 1f)
+            val haloAlpha = (0.42f + closeness * 0.32f + heightNorm * 0.24f).coerceIn(0.35f, 1f)
+            val tetherLen = kotlin.math.abs(orbY - floorY)
+
+            // Grounded floor projection ellipse (shrinks & softens as orb rises overhead)
+            val shadowScale = (1.0f - elevNorm * 0.42f).coerceIn(0.45f, 1.35f)
+            val shadowW = baseOrbR * 1.65f * shadowScale
+            val shadowH = baseOrbR * 0.72f * shadowScale
+            val shadowAlpha = (0.52f - elevNorm * 0.22f).coerceIn(0.18f, 0.72f)
+            drawOval(
+                color = if (elevNorm < -0.05f) Color(0xFF1A0B38).copy(alpha = shadowAlpha) else Color.Black.copy(alpha = shadowAlpha),
+                topLeft = Offset(floorX - shadowW / 2f, floorY - shadowH / 2f),
+                size = Size(shadowW, shadowH)
+            )
+
+            // Vertical dashed altitude tether connecting floor projection to floating 3D orb
+            if (tetherLen > 4.dp.toPx()) {
+                drawCircle(
+                    color = orbAccent.copy(alpha = 0.55f),
+                    radius = 3.5.dp.toPx(),
+                    center = Offset(floorX, floorY)
+                )
+                drawCircle(
+                    color = orbAccent.copy(alpha = 0.28f),
+                    radius = 7.dp.toPx(),
+                    center = Offset(floorX, floorY),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+                drawLine(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(orbAccent.copy(alpha = 0.82f), orbAccent.copy(alpha = 0.26f)),
+                        startY = orbY,
+                        endY = floorY
+                    ),
+                    start = Offset(orbX, orbY),
+                    end = Offset(floorX, floorY),
+                    strokeWidth = 1.8.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+                )
+            }
 
             // Outer glowing halo
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        accent.copy(alpha = 0.62f * haloAlpha),
-                        accent.copy(alpha = 0.18f * haloAlpha),
+                        orbAccent.copy(alpha = 0.62f * haloAlpha),
+                        orbAccent.copy(alpha = 0.18f * haloAlpha),
                         Color.Transparent
                     ),
                     center = Offset(orbX, orbY),
-                    radius = baseOrbR * 2.1f
+                    radius = baseOrbR * 2.15f
                 ),
-                radius = baseOrbR * 2.1f,
+                radius = baseOrbR * 2.15f,
                 center = Offset(orbX, orbY)
             )
-            // Orb drop shadow
-            drawCircle(
-                color = Color(0x80000000),
-                radius = baseOrbR,
-                center = Offset(orbX, orbY + 6.dp.toPx())
-            )
-            // Clay sphere body
+            // Clay sphere body (sky-cyan overhead, accent ear-level, deep violet below)
             drawCircle(
                 brush = Brush.radialGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFFE4FDFF),
-                        0.28f to Color(0xFF52F1FF),
-                        0.68f to accent,
-                        1.0f to Color(0xFF006680)
+                        0.0f to Color(0xFFF0FEFF),
+                        0.28f to lerp(Color(0xFF52F1FF), orbAccent, 0.45f),
+                        0.68f to orbAccent,
+                        1.0f to lerp(Color(0xFF005570), Color(0xFF2D0F5E), (-elevNorm).coerceAtLeast(0f))
                     ),
                     center = Offset(orbX - baseOrbR * 0.32f, orbY - baseOrbR * 0.32f),
                     radius = baseOrbR * 1.55f
@@ -552,10 +597,10 @@ fun SpatialStageCanvas(
             )
             // Bright specular rim
             drawCircle(
-                color = Color(0xB8FFFFFF),
+                color = Color(if (elevNorm >= 0f) 0xCCFFFFFF else 0x88E4CCFF),
                 radius = baseOrbR - 0.8.dp.toPx(),
                 center = Offset(orbX, orbY),
-                style = Stroke(width = 1.dp.toPx())
+                style = Stroke(width = 1.1.dp.toPx())
             )
         }
 
