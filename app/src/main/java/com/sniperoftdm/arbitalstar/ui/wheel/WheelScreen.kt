@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -88,11 +89,12 @@ import kotlin.random.Random
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.hypot
-import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Single source of truth for wheel geometry, velocity thresholds, and spring physics
@@ -172,8 +174,6 @@ fun WheelScreen(
     val scope = rememberCoroutineScope()
 
     val itemSpacingPx = with(density) { WheelPhysics.ITEM_SPACING_DP.toPx() }
-    val arcDepthPx = with(density) { WheelPhysics.ARC_DEPTH_DP.toPx() }
-    val maxArcPx = with(density) { WheelPhysics.MAX_ARC_OFFSET_DP.toPx() }
     val velocityThresholdPx = with(density) { WheelPhysics.VELOCITY_THRESHOLD_DP_PER_SEC.dp.toPx() }
     val snapEngagePx = with(density) { WheelPhysics.SNAP_ENGAGE_SPEED_DP_PER_SEC.dp.toPx() }
     val tapMaxMovePx = with(density) { WheelPhysics.TAP_MAX_MOVE_DP.dp.toPx() }
@@ -314,12 +314,15 @@ fun WheelScreen(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val sharedArcRadiusPx = with(density) { (maxHeight * 0.52f).toPx().coerceAtLeast(320f) }
+
         AmbientGradientBackground(palette = wheelPalette)
 
-        // Curved half-circle frosted arc track behind the right-side wheel (matching Mockup 1)
+        // Curved half-circle frosted arc track behind the right-side wheel
         WheelArcRailCanvas(
             accent = accent,
+            arcRadiusPx = sharedArcRadiusPx,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -478,8 +481,11 @@ fun WheelScreen(
                             .graphicsLayer {
                                 val d = virtualIndex - scrollPos
                                 val ad = abs(d)
-                                val y = d * itemSpacingPx
-                                val x = min(maxArcPx, d * d * arcDepthPx)
+                                // Place every card strictly on the centerline of the frosted half-circle rail
+                                val angleStepRad = (itemSpacingPx / sharedArcRadiusPx).coerceIn(0.18f, 0.42f)
+                                val theta = (d * angleStepRad).coerceIn(-1.46f, 1.46f)
+                                val y = sharedArcRadiusPx * sin(theta)
+                                val x = sharedArcRadiusPx * (1f - cos(theta))
 
                                 val baseScale = (1f - ad * 0.095f).coerceAtLeast(0.72f)
                                 val centerBell = exp(-ad * ad * 5.2f)
@@ -487,7 +493,8 @@ fun WheelScreen(
                                     focusGain.coerceAtLeast(0f) * (WheelPhysics.FOCUS_SCALE - 1f) * centerBell
                                 val scale = baseScale + zoomBoost
 
-                                val baseAlpha = (1f - ad * 0.25f).coerceAtLeast(0.12f)
+                                val edgeFade = (1f - ((ad - 2.1f) / 0.85f).coerceIn(0f, 1f))
+                                val baseAlpha = (1f - ad * 0.24f).coerceAtLeast(0.14f) * edgeFade
                                 val finalAlpha =
                                     (baseAlpha + centerBell * focusGain.coerceAtLeast(0f) * 0.12f)
                                         .coerceIn(0f, 1f)
@@ -879,22 +886,23 @@ private fun WheelClayItem(
 @Composable
 private fun WheelArcRailCanvas(
     accent: Color,
+    arcRadiusPx: Float,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
         val cy = size.height * 0.5f
         val wheelCenterX = size.width - 98.dp.toPx()
-        val arcRadius = size.height * 0.58f
+        val arcRadius = arcRadiusPx
         val circleCenterX = wheelCenterX + arcRadius
-        val railThickness = 112.dp.toPx()
+        val railThickness = 118.dp.toPx()
 
-        // Soft tinted translucent curved track band
+        // Soft tinted translucent curved track band framing the half-circle path
         drawCircle(
             brush = Brush.radialGradient(
                 colorStops = arrayOf(
-                    0.78f to Color.Transparent,
-                    0.87f to accent.copy(alpha = 0.06f),
-                    0.93f to Color(0x14FFFFFF),
+                    0.76f to Color.Transparent,
+                    0.86f to accent.copy(alpha = 0.07f),
+                    0.93f to Color(0x16FFFFFF),
                     1.0f to Color.Transparent
                 ),
                 center = Offset(circleCenterX, cy),
@@ -904,18 +912,18 @@ private fun WheelArcRailCanvas(
             center = Offset(circleCenterX, cy)
         )
 
-        // Outer & inner crisp glass track borders
+        // Outer & inner crisp glass track borders keeping every card strictly inside the arc
         drawCircle(
-            color = accent.copy(alpha = 0.22f),
-            radius = arcRadius + railThickness * 0.44f,
+            color = accent.copy(alpha = 0.25f),
+            radius = arcRadius + railThickness * 0.46f,
             center = Offset(circleCenterX, cy),
-            style = Stroke(width = 1.2.dp.toPx())
+            style = Stroke(width = 1.25.dp.toPx())
         )
         drawCircle(
-            color = Color(0x20FFFFFF),
-            radius = arcRadius - railThickness * 0.44f,
+            color = Color(0x24FFFFFF),
+            radius = arcRadius - railThickness * 0.46f,
             center = Offset(circleCenterX, cy),
-            style = Stroke(width = 1.1.dp.toPx())
+            style = Stroke(width = 1.15.dp.toPx())
         )
     }
 }
