@@ -1,0 +1,207 @@
+package com.sniperoftdm.arbitalstar.playback
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
+import android.os.Build
+import android.view.KeyEvent
+import androidx.core.content.ContextCompat
+import com.sniperoftdm.arbitalstar.library.model.Track
+
+/**
+ * Coordinates Android's platform MediaSession for lock screen transport controls,
+ * notification shade media cards, and Bluetooth / wired headset media key events.
+ */
+class MediaSessionController(context: Context) {
+
+    interface Callbacks {
+        fun onPlay()
+        fun onPause()
+        fun onTogglePlayPause()
+        fun onNext()
+        fun onPrevious()
+        fun onSeekTo(positionMs: Long)
+        fun onStop()
+    }
+
+    private val appContext = context.applicationContext
+    private var callbacks: Callbacks? = null
+
+    val mediaSession: MediaSession = MediaSession(appContext, "ArbitalPlayerSession").apply {
+        setCallback(object : MediaSession.Callback() {
+            override fun onPlay() {
+                callbacks?.onPlay()
+            }
+
+            override fun onPause() {
+                callbacks?.onPause()
+            }
+
+            override fun onSkipToNext() {
+                callbacks?.onNext()
+            }
+
+            override fun onSkipToPrevious() {
+                callbacks?.onPrevious()
+            }
+
+            override fun onSeekTo(pos: Long) {
+                callbacks?.onSeekTo(pos)
+            }
+
+            override fun onStop() {
+                callbacks?.onStop()
+            }
+
+            override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                val event = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                }
+                if (event != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    when (event.keyCode) {
+                        KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                            callbacks?.onPlay(); return true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                            callbacks?.onPause(); return true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                        KeyEvent.KEYCODE_HEADSETHOOK -> {
+                            callbacks?.onTogglePlayPause(); return true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                            callbacks?.onNext(); return true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                            callbacks?.onPrevious(); return true
+                        }
+                        KeyEvent.KEYCODE_MEDIA_STOP -> {
+                            callbacks?.onStop(); return true
+                        }
+                    }
+                }
+                return super.onMediaButtonEvent(mediaButtonIntent)
+            }
+        })
+        isActive = false
+    }
+
+    @Volatile var currentTrack: Track? = null
+        private set
+    @Volatile var currentArtBitmap: Bitmap? = null
+        private set
+    @Volatile var currentIsPlaying: Boolean = false
+        private set
+    @Volatile var currentDurationMs: Long = 0L
+        private set
+
+    fun bindCallbacks(callbacks: Callbacks) {
+        this.callbacks = callbacks
+    }
+
+    fun dispatchAction(action: String) {
+        when (action) {
+            ACTION_PLAY_PAUSE -> callbacks?.onTogglePlayPause()
+            ACTION_NEXT -> callbacks?.onNext()
+            ACTION_PREV -> callbacks?.onPrevious()
+            ACTION_STOP -> callbacks?.onStop()
+        }
+    }
+
+    fun updateMetadata(track: Track?, durationMs: Long, artworkBitmap: Bitmap?) {
+        currentTrack = track
+        currentArtBitmap = artworkBitmap
+        currentDurationMs = durationMs
+
+        if (track == null) {
+            mediaSession.setMetadata(null)
+            mediaSession.isActive = false
+            stopServiceSafe()
+            return
+        }
+
+        val resolvedDuration = if (durationMs > 0L) durationMs else track.durationMs
+        val builder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artistName)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, track.albumName)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, resolvedDuration)
+        if (artworkBitmap != null && !artworkBitmap.isRecycled) {
+            builder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artworkBitmap)
+            builder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artworkBitmap)
+        }
+        mediaSession.setMetadata(builder.build())
+        if (!mediaSession.isActive) {
+            mediaSession.isActive = true
+        }
+        syncNotificationService(isPlaying = currentIsPlaying)
+    }
+
+    fun updatePlaybackState(isPlaying: Boolean, positionMs: Long, speed: Float) {
+        currentIsPlaying = isPlaying
+        val stateCode = when {
+            currentTrack == null -> PlaybackState.STATE_STOPPED
+            isPlaying -> PlaybackState.STATE_PLAYING
+            else -> PlaybackState.STATE_PAUSED
+        }
+        val actions = PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_SKIP_TO_NEXT or
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackState.ACTION_SEEK_TO or
+            PlaybackState.ACTION_STOP
+
+        val playbackState = PlaybackState.Builder()
+            .setActions(actions)
+            .setState(stateCode, positionMs.coerceAtLeast(0L), if (isPlaying) speed else 0f)
+            .build()
+        mediaSession.setPlaybackState(playbackState)
+
+        if (currentTrack != null) {
+            if (!mediaSession.isActive) mediaSession.isActive = true
+            syncNotificationService(isPlaying = isPlaying)
+        }
+    }
+
+    private fun syncNotificationService(isPlaying: Boolean) {
+        val intent = Intent(appContext, PlaybackMediaService::class.java).apply {
+            action = ACTION_SYNC
+            putExtra(EXTRA_IS_PLAYING, isPlaying)
+        }
+        runCatching {
+            if (isPlaying) {
+                ContextCompat.startForegroundService(appContext, intent)
+            } else {
+                appContext.startService(intent)
+            }
+        }
+    }
+
+    private fun stopServiceSafe() {
+        runCatching {
+            appContext.stopService(Intent(appContext, PlaybackMediaService::class.java))
+        }
+    }
+
+    fun release() {
+        stopServiceSafe()
+        mediaSession.isActive = false
+        mediaSession.release()
+    }
+
+    companion object {
+        const val ACTION_SYNC = "com.sniperoftdm.arbitalstar.action.SYNC_NOTIFICATION"
+        const val ACTION_PLAY_PAUSE = "com.sniperoftdm.arbitalstar.action.PLAY_PAUSE"
+        const val ACTION_NEXT = "com.sniperoftdm.arbitalstar.action.NEXT"
+        const val ACTION_PREV = "com.sniperoftdm.arbitalstar.action.PREV"
+        const val ACTION_STOP = "com.sniperoftdm.arbitalstar.action.STOP"
+        const val EXTRA_IS_PLAYING = "extra_is_playing"
+    }
+}
