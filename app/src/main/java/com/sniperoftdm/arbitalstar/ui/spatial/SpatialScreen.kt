@@ -94,6 +94,7 @@ fun SpatialScreen(
     val isHrtfEnabled by spatialViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
     val outputDeviceType by spatialViewModel.outputDeviceType.collectAsStateWithLifecycle()
     val allowSpeakerPreview by spatialViewModel.allowSpeakerPreview.collectAsStateWithLifecycle()
+    val enhancedElevation by spatialViewModel.enhancedElevation.collectAsStateWithLifecycle()
     val orbitSpeed by spatialViewModel.orbitSpeed.collectAsStateWithLifecycle()
     val activeChoreography by spatialViewModel.activeChoreography.collectAsStateWithLifecycle()
     val activeSnapPreset by spatialViewModel.activeSnapPreset.collectAsStateWithLifecycle()
@@ -159,7 +160,8 @@ fun SpatialScreen(
 
         val startDist = displayDistanceM
         val targetDist = if (startDist > 0.75f) startDist.coerceIn(0.9f, 2.85f) else 2.16f
-        val elev = displayElevationDeg
+        val startEl = displayElevationDeg
+        val targetEl = preset.elevationDeg
 
         snapAnimJob = scope.launch {
             val anim = Animatable(0f)
@@ -170,7 +172,23 @@ fun SpatialScreen(
                 val t = value
                 val az = ((startAz + deltaAz * t) % 360f + 360f) % 360f
                 val dist = startDist + (targetDist - startDist) * t
-                spatialViewModel.pushSnapStep(az, elev, dist, preset)
+                val el = startEl + (targetEl - startEl) * t
+                spatialViewModel.pushSnapStep(az, el, dist, preset)
+            }
+        }
+    }
+
+    fun animateElevationToZero() {
+        if (!isHrtfEnabled) return
+        snapAnimJob?.cancel()
+        val startEl = displayElevationDeg
+        snapAnimJob = scope.launch {
+            val anim = Animatable(startEl)
+            anim.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(stiffness = 220f, dampingRatio = 0.78f)
+            ) {
+                spatialViewModel.setElevation(value)
             }
         }
     }
@@ -286,76 +304,128 @@ fun SpatialScreen(
                 }
             }
 
-            // CENTER: Interactive Top-Down Spatial Stage + Hold-to-Compare Stereo A/B
+            // CENTER: Interactive 3D Circular Stage + Vertical Altitude Rail + Compare & 3D Depth Mode
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                SpatialStageCanvas(
-                    azimuthDeg = displayAzimuth,
-                    distanceM = displayDistanceM,
-                    elevationDeg = displayElevationDeg,
-                    rmsEnergy = liveRmsEnergy,
-                    rmsLeft = liveRmsLeft,
-                    rmsRight = liveRmsRight,
-                    isHrtfEnabled = isHrtfEnabled,
-                    isGyroLockActive = activeChoreography == SpatialChoreography.GYRO_LOCK,
-                    dtSec = lastDtSec,
-                    frameTick = frameTick,
-                    accent = accent,
-                    onDragStart = { snapAnimJob?.cancel() },
-                    onDragSpherical = { az, distM ->
-                        spatialViewModel.setSourceSpherical(az, displayElevationDeg, distM)
-                    },
-                    onDragEnd = {},
-                    modifier = Modifier
-                        .fillMaxWidth(0.74f)
-                        .widthIn(max = 304.dp)
-                )
-
-                // Hold-to-Compare Stereo A/B Pill
-                if (hrtfVisualActive) {
-                    val abShape = RoundedCornerShape(999.dp)
-                    Row(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SpatialStageCanvas(
+                        azimuthDeg = displayAzimuth,
+                        distanceM = displayDistanceM,
+                        elevationDeg = displayElevationDeg,
+                        rmsEnergy = liveRmsEnergy,
+                        rmsLeft = liveRmsLeft,
+                        rmsRight = liveRmsRight,
+                        isHrtfEnabled = isHrtfEnabled,
+                        isGyroLockActive = activeChoreography == SpatialChoreography.GYRO_LOCK,
+                        dtSec = lastDtSec,
+                        frameTick = frameTick,
+                        accent = accent,
+                        onDragStart = { snapAnimJob?.cancel() },
+                        onDragSpherical = { az, distM ->
+                            spatialViewModel.setSourceSpherical(az, displayElevationDeg, distM)
+                        },
+                        onDragEnd = {},
                         modifier = Modifier
-                            .clip(abShape)
-                            .background(
-                                if (isComparingStereo) Color(0xCC2C1A2A) else Color(0x14FFFFFF)
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (isComparingStereo) GlassClayTokens.Danger.copy(alpha = 0.65f) else accent.copy(alpha = 0.35f),
-                                shape = abShape
-                            )
-                            .pointerInput(Unit) {
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    spatialViewModel.setCompareStereoHeld(true)
-                                    waitForUpOrCancellation()
-                                    spatialViewModel.setCompareStereoHeld(false)
-                                }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            .weight(1f, fill = false)
+                            .widthIn(max = 276.dp)
+                    )
+
+                    Spacer(Modifier.width(10.dp))
+
+                    VerticalAltitudeRail(
+                        elevationDeg = displayElevationDeg,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        onElevationChange = { deg ->
+                            snapAnimJob?.cancel()
+                            spatialViewModel.setElevation(deg)
+                        },
+                        onResetToZero = { animateElevationToZero() },
+                        railHeight = 224.dp
+                    )
+                }
+
+                // Quick Pills: Hold-to-Compare Stereo A/B + Natural / Enhanced 3D Depth Curve
+                if (hrtfVisualActive) {
+                    val pillShape = RoundedCornerShape(999.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (isComparingStereo) GlassClayTokens.Danger else accent)
-                        )
-                        Text(
-                            text = if (isComparingStereo) "RAW STEREO (A/B)" else "Hold to Compare Stereo",
-                            color = if (isComparingStereo) GlassClayTokens.TextPrimary else GlassClayTokens.TextSecondary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.3.sp
-                        )
+                                .clip(pillShape)
+                                .background(
+                                    if (isComparingStereo) Color(0xCC2C1A2A) else Color(0x14FFFFFF)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isComparingStereo) GlassClayTokens.Danger.copy(alpha = 0.65f) else accent.copy(alpha = 0.35f),
+                                    shape = pillShape
+                                )
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        spatialViewModel.setCompareStereoHeld(true)
+                                        waitForUpOrCancellation()
+                                        spatialViewModel.setCompareStereoHeld(false)
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isComparingStereo) GlassClayTokens.Danger else accent)
+                            )
+                            Text(
+                                text = if (isComparingStereo) "RAW STEREO (A/B)" else "Hold Stereo A/B",
+                                color = if (isComparingStereo) GlassClayTokens.TextPrimary else GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.2.sp
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(
+                                    if (enhancedElevation) accent.copy(alpha = 0.20f) else Color(0x14FFFFFF)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (enhancedElevation) accent.copy(alpha = 0.60f) else Color(0x28FFFFFF),
+                                    shape = pillShape
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    spatialViewModel.setEnhancedElevation(!enhancedElevation)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Text(
+                                text = if (enhancedElevation) "Depth: Enhanced 3D" else "Depth: Natural",
+                                color = if (enhancedElevation) accent else GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -447,8 +517,9 @@ fun SpatialScreen(
 
                     val modes = listOf(
                         SpatialChoreography.ORBIT,
-                        SpatialChoreography.FIGURE_8,
+                        SpatialChoreography.DOME_FLYOVER,
                         SpatialChoreography.HELIX,
+                        SpatialChoreography.FIGURE_8,
                         SpatialChoreography.RANDOM_3D,
                         SpatialChoreography.GYRO_LOCK
                     )
@@ -592,7 +663,7 @@ fun SpatialScreen(
                 }
             }
 
-            // CARD 3: Clay Snap Preset Buttons (Front, Left, Right, Behind)
+            // CARD 3: Clay Snap Preset Buttons (Front/Left/Right/Behind + Overhead/Below)
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -600,26 +671,60 @@ fun SpatialScreen(
                 cornerRadius = 22.dp,
                 contentPadding = PaddingValues(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    SpatialSnapPreset.entries.forEach { preset ->
-                        val highlighted = activeSnapPreset == preset && isHrtfEnabled
-                        ClayButton(
-                            onClick = { animateSnapTo(preset) },
-                            enabled = isHrtfEnabled,
-                            isHighlighted = highlighted,
-                            cornerRadius = 15.dp,
-                            contentPadding = PaddingValues(vertical = 12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = preset.label,
-                                color = if (highlighted) accent else GlassClayTokens.TextPrimary,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            SpatialSnapPreset.FRONT,
+                            SpatialSnapPreset.LEFT,
+                            SpatialSnapPreset.RIGHT,
+                            SpatialSnapPreset.BEHIND
+                        ).forEach { preset ->
+                            val highlighted = activeSnapPreset == preset && isHrtfEnabled
+                            ClayButton(
+                                onClick = { animateSnapTo(preset) },
+                                enabled = isHrtfEnabled,
+                                isHighlighted = highlighted,
+                                cornerRadius = 15.dp,
+                                contentPadding = PaddingValues(vertical = 11.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = preset.label,
+                                    color = if (highlighted) accent else GlassClayTokens.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            SpatialSnapPreset.OVERHEAD to "Overhead (+90°)",
+                            SpatialSnapPreset.BELOW to "Below (-70°)"
+                        ).forEach { (preset, label) ->
+                            val highlighted = activeSnapPreset == preset && isHrtfEnabled
+                            ClayButton(
+                                onClick = { animateSnapTo(preset) },
+                                enabled = isHrtfEnabled,
+                                isHighlighted = highlighted,
+                                cornerRadius = 15.dp,
+                                contentPadding = PaddingValues(vertical = 11.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (highlighted) accent else GlassClayTokens.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
