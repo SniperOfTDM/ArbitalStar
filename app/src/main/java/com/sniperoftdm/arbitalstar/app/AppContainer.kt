@@ -50,6 +50,7 @@ class AppContainer(context: Context) {
     )
     val spatialSensorTracker: SpatialSensorTracker = SpatialSensorTracker(appContext)
     val artworkLoader: ArtworkLoader = ArtworkLoader(appContext, trackOverridesStore)
+    val artistArtLoader: ArtistArtLoader = ArtistArtLoader(appContext)
     val demoTrackGenerator: DemoTrackGenerator = DemoTrackGenerator(appContext)
     val settingsStore: AppSettingsStore = AppSettingsStore(appContext)
     val audioQualityExtractor: AudioQualityExtractor = AudioQualityExtractor(appContext)

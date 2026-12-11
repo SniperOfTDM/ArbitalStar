@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sniperoftdm.arbitalstar.app.AppSettingsStore
+import com.sniperoftdm.arbitalstar.app.ArtistArtLoader
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
 import com.sniperoftdm.arbitalstar.library.model.Album
 import com.sniperoftdm.arbitalstar.library.model.Artist
@@ -95,7 +96,8 @@ sealed interface ResolvedLibraryDetail {
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
     private val libraryRepository: LibraryRepository,
-    private val settingsStore: AppSettingsStore
+    private val settingsStore: AppSettingsStore,
+    val artistArtLoader: ArtistArtLoader
 ) : ViewModel() {
 
     private val _sortChip = MutableStateFlow(LibrarySortChip.AZ)

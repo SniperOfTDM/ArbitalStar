@@ -38,7 +38,8 @@ class AppViewModelFactory(
 
             modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(
                 libraryRepository = container.libraryRepository,
-                settingsStore = container.settingsStore
+                settingsStore = container.settingsStore,
+                artistArtLoader = container.artistArtLoader
             ) as T
 
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
