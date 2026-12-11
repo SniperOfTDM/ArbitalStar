@@ -203,6 +203,61 @@ fun SettingsScreen(
                 }
             }
 
+            // CARD 1B: Library Short-Clip Duration Filter
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Hide Short Audio Clips",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (settings.minTrackDurationSec <= 0) {
+                                "Showing all tracks in Library"
+                            } else {
+                                "Hiding voice notes & clips shorter than ${settings.minTrackDurationSec}s"
+                            },
+                            color = if (settings.minTrackDurationSec > 0) accent else GlassClayTokens.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(0 to "Off", 15 to "15s", 30 to "30s", 60 to "60s", 90 to "90s").forEach { (sec, label) ->
+                            val selected = settings.minTrackDurationSec == sec
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    settingsStore.setMinTrackDurationSec(sec)
+                                },
+                                isAccent = selected && sec > 0,
+                                isHighlighted = selected && sec == 0,
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected && sec > 0) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // CARD 2: Sleep Timer with Smooth 10s Audio Fade-Out
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
