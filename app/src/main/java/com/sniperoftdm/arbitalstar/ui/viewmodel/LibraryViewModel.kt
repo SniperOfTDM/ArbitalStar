@@ -1,7 +1,9 @@
 package com.sniperoftdm.arbitalstar.ui.viewmodel
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.sniperoftdm.arbitalstar.app.AppSettingsStore
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
 import com.sniperoftdm.arbitalstar.library.model.Album
 import com.sniperoftdm.arbitalstar.library.model.Artist
@@ -20,8 +22,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 
 enum class LibrarySortChip(
     val label: String,
@@ -33,10 +37,21 @@ enum class LibrarySortChip(
     ARTIST("Artist", TrackSort.ARTIST, SortDirection.ASCENDING)
 }
 
+@Immutable
+data class MusicFolder(
+    val path: String,
+    val name: String,
+    val displayPath: String,
+    val tracks: List<Track>
+) {
+    val trackCount: Int get() = tracks.size
+}
+
 sealed interface LibraryDetailTarget {
     data class AlbumDetail(val albumId: Long) : LibraryDetailTarget
     data class ArtistDetail(val artistId: Long) : LibraryDetailTarget
     data class PlaylistDetail(val playlistId: Long) : LibraryDetailTarget
+    data class FolderDetail(val folderPath: String) : LibraryDetailTarget
 }
 
 sealed interface ResolvedLibraryDetail {
@@ -68,11 +83,19 @@ sealed interface ResolvedLibraryDetail {
             get() = "Playlist · ${playlist.trackCount} ${if (playlist.trackCount == 1) "track" else "tracks"}"
         override val tracks: List<Track> get() = playlist.tracks
     }
+
+    data class FolderView(val folder: MusicFolder) : ResolvedLibraryDetail {
+        override val title: String get() = folder.name
+        override val subtitle: String
+            get() = "${folder.displayPath} · ${folder.trackCount} ${if (folder.trackCount == 1) "track" else "tracks"}"
+        override val tracks: List<Track> get() = folder.tracks
+    }
 }
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    private val settingsStore: AppSettingsStore
 ) : ViewModel() {
 
     private val _sortChip = MutableStateFlow(LibrarySortChip.AZ)
@@ -84,41 +107,102 @@ class LibraryViewModel(
     private val _detailTarget = MutableStateFlow<LibraryDetailTarget?>(null)
     val detailTarget: StateFlow<LibraryDetailTarget?> = _detailTarget.asStateFlow()
 
-    val tracks: StateFlow<List<Track>> = _sortChip
-        .flatMapLatest { chip -> libraryRepository.observeTracks(chip.sort, chip.direction) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+    private val minDurationMsFlow = settingsStore.settings
+        .map { it.minTrackDurationSec.coerceAtLeast(0) * 1_000L }
 
-    val albums: StateFlow<List<Album>> = libraryRepository.observeAlbums()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+    val tracks: StateFlow<List<Track>> = combine(
+        _sortChip.flatMapLatest { chip -> libraryRepository.observeTracks(chip.sort, chip.direction) },
+        minDurationMsFlow
+    ) { list, minMs ->
+        if (minMs <= 0L) list else list.filter { it.durationMs >= minMs }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
-    val artists: StateFlow<List<Artist>> = libraryRepository.observeArtists()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+    val albums: StateFlow<List<Album>> = combine(
+        libraryRepository.observeAlbums(),
+        minDurationMsFlow
+    ) { list, minMs ->
+        if (minMs <= 0L) list else list.mapNotNull { album ->
+            val filtered = album.tracks.filter { it.durationMs >= minMs }
+            if (filtered.isEmpty()) null else album.copy(tracks = filtered)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val artists: StateFlow<List<Artist>> = combine(
+        libraryRepository.observeArtists(),
+        minDurationMsFlow
+    ) { list, minMs ->
+        if (minMs <= 0L) list else list.mapNotNull { artist ->
+            val filtered = artist.tracks.filter { it.durationMs >= minMs }
+            if (filtered.isEmpty()) null else artist.copy(tracks = filtered)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
     val playlists: StateFlow<List<Playlist>> = libraryRepository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
-    val searchResult: StateFlow<LibrarySearchResult> = _searchQuery
-        .debounce(220L)
-        .flatMapLatest { query ->
-            val trimmed = query.trim()
-            if (trimmed.isEmpty()) {
-                flowOf(LibrarySearchResult("", emptyList(), emptyList(), emptyList(), emptyList()))
+    val folders: StateFlow<List<MusicFolder>> = tracks.map { list ->
+        list.groupBy { track ->
+            if (track.filePath.isBlank()) {
+                "Device Storage"
             } else {
-                libraryRepository.search(trimmed)
+                File(track.filePath).parent ?: "Device Storage"
             }
+        }.map { (dirPath, dirTracks) ->
+            val dirName = File(dirPath).name.ifBlank { "Device Storage" }
+            val prettyPath = dirPath
+                .removePrefix("/storage/emulated/0/")
+                .removePrefix("/storage/emulated/0")
+                .ifBlank { "Internal Storage" }
+            MusicFolder(
+                path = dirPath,
+                name = dirName,
+                displayPath = prettyPath,
+                tracks = dirTracks.sortedBy { it.title.lowercase() }
+            )
+        }.sortedBy { it.name.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
+
+    val searchResult: StateFlow<LibrarySearchResult> = combine(
+        _searchQuery
+            .debounce(220L)
+            .flatMapLatest { query ->
+                val trimmed = query.trim()
+                if (trimmed.isEmpty()) {
+                    flowOf(LibrarySearchResult("", emptyList(), emptyList(), emptyList(), emptyList()))
+                } else {
+                    libraryRepository.search(trimmed)
+                }
+            },
+        minDurationMsFlow
+    ) { res, minMs ->
+        if (minMs <= 0L) {
+            res
+        } else {
+            res.copy(
+                tracks = res.tracks.filter { it.durationMs >= minMs },
+                albums = res.albums.mapNotNull { a ->
+                    val f = a.tracks.filter { it.durationMs >= minMs }
+                    if (f.isEmpty()) null else a.copy(tracks = f)
+                },
+                artists = res.artists.mapNotNull { a ->
+                    val f = a.tracks.filter { it.durationMs >= minMs }
+                    if (f.isEmpty()) null else a.copy(tracks = f)
+                }
+            )
         }
-        .stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(5_000L),
-            LibrarySearchResult("", emptyList(), emptyList(), emptyList(), emptyList())
-        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000L),
+        LibrarySearchResult("", emptyList(), emptyList(), emptyList(), emptyList())
+    )
 
     val resolvedDetail: StateFlow<ResolvedLibraryDetail?> = combine(
         _detailTarget,
         albums,
         artists,
-        playlists
-    ) { target, albumList, artistList, playlistList ->
+        playlists,
+        folders
+    ) { target, albumList, artistList, playlistList, folderList ->
         when (target) {
             null -> null
             is LibraryDetailTarget.AlbumDetail ->
@@ -127,6 +211,8 @@ class LibraryViewModel(
                 artistList.firstOrNull { it.id == target.artistId }?.let { ResolvedLibraryDetail.ArtistView(it) }
             is LibraryDetailTarget.PlaylistDetail ->
                 playlistList.firstOrNull { it.id == target.playlistId }?.let { ResolvedLibraryDetail.PlaylistView(it) }
+            is LibraryDetailTarget.FolderDetail ->
+                folderList.firstOrNull { it.path == target.folderPath }?.let { ResolvedLibraryDetail.FolderView(it) }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
 
@@ -152,6 +238,10 @@ class LibraryViewModel(
 
     fun openPlaylist(playlistId: Long) {
         _detailTarget.value = LibraryDetailTarget.PlaylistDetail(playlistId)
+    }
+
+    fun openFolder(folderPath: String) {
+        _detailTarget.value = LibraryDetailTarget.FolderDetail(folderPath)
     }
 
     fun closeDetail() {

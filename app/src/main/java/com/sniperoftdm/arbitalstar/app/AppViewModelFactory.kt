@@ -37,7 +37,8 @@ class AppViewModelFactory(
             ) as T
 
             modelClass.isAssignableFrom(LibraryViewModel::class.java) -> LibraryViewModel(
-                libraryRepository = container.libraryRepository
+                libraryRepository = container.libraryRepository,
+                settingsStore = container.settingsStore
             ) as T
 
             else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
