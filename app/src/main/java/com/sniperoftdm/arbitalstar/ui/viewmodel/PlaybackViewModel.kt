@@ -489,13 +489,7 @@ class PlaybackViewModel(
                     val best = fetched?.bestLyrics
                     if (!best.isNullOrBlank()) {
                         withContext(Dispatchers.IO) {
-                            overridesStore.setCustomLyrics(track.id, best)
-                            if (track.filePath.isNotBlank()) {
-                                runCatching {
-                                    val sidecar = java.io.File(track.filePath.substringBeforeLast('.') + ".lrc")
-                                    sidecar.writeText(best, Charsets.UTF_8)
-                                }
-                            }
+                            overridesStore.saveCustomLyrics(track, best)
                         }
                         found++
                         if (queueManager.currentItem.value?.track?.id == track.id) {
