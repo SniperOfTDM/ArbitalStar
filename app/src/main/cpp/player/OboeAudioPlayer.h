@@ -30,6 +30,7 @@ public:
     void setBalance(float balance);
     void setPlaybackSpeed(float speed);
     void setNormalizationEnabled(bool enabled);
+    void setAudioGlazeEnabled(bool enabled);
     void setEqEnabled(bool enabled);
     void setEqBandLevel(int bandIndex, float levelDb);
 

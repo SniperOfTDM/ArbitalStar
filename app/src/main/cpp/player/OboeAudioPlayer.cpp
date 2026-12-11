@@ -238,6 +238,15 @@ void OboeAudioPlayer::setNormalizationEnabled(bool enabled) {
     }
 }
 
+void OboeAudioPlayer::setAudioGlazeEnabled(bool enabled) {
+    if (mLimiterNode) {
+        mLimiterNode->setAudioGlazeEnabled(enabled);
+    }
+    if (mSpatializerNode) {
+        mSpatializerNode->setAudioGlazeEnabled(enabled);
+    }
+}
+
 void OboeAudioPlayer::setEqEnabled(bool enabled) {
     if (mEqualizerNode) {
         mEqualizerNode->setEnabled(enabled);
