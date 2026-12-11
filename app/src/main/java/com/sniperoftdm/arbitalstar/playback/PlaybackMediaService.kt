@@ -1,0 +1,220 @@
+package com.sniperoftdm.arbitalstar.playback
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.IBinder
+import com.sniperoftdm.arbitalstar.ArbitalStarApp
+import com.sniperoftdm.arbitalstar.MainActivity
+import com.sniperoftdm.arbitalstar.R
+
+/**
+ * Foreground media playback service that posts the native lock screen & notification shade
+ * media card linked to MediaSession, keeping audio alive smoothly in the background.
+ */
+class PlaybackMediaService : Service() {
+
+    private val controller: MediaSessionController
+        get() = (application as ArbitalStarApp).container.mediaSessionController
+
+    private var isForeground = false
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureChannel()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        when (action) {
+            MediaSessionController.ACTION_PLAY_PAUSE,
+            MediaSessionController.ACTION_NEXT,
+            MediaSessionController.ACTION_PREV -> {
+                controller.dispatchAction(action)
+                return START_NOT_STICKY
+            }
+            MediaSessionController.ACTION_STOP -> {
+                controller.dispatchAction(action)
+                stopForegroundCompat(removeNotification = true)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+
+        val track = controller.currentTrack
+        if (track == null) {
+            stopForegroundCompat(removeNotification = true)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        val isPlaying = intent?.getBooleanExtra(
+            MediaSessionController.EXTRA_IS_PLAYING,
+            controller.currentIsPlaying
+        ) ?: controller.currentIsPlaying
+
+        val notification = buildMediaNotification(
+            title = track.title,
+            artist = track.artistName,
+            album = track.albumName,
+            isPlaying = isPlaying
+        )
+
+        if (isPlaying) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    )
+                } else {
+                    startForeground(NOTIFICATION_ID, notification)
+                }
+                isForeground = true
+            }.onFailure {
+                notifySafe(notification)
+            }
+        } else {
+            if (isForeground) {
+                stopForegroundCompat(removeNotification = false)
+            }
+            notifySafe(notification)
+        }
+
+        return START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (!controller.currentIsPlaying) {
+            stopForegroundCompat(removeNotification = true)
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        stopForegroundCompat(removeNotification = true)
+        super.onDestroy()
+    }
+
+    private fun buildMediaNotification(
+        title: String,
+        artist: String,
+        album: String,
+        isPlaying: Boolean
+    ): Notification {
+        val openAppIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val prevAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_previous),
+            "Previous",
+            actionPendingIntent(MediaSessionController.ACTION_PREV, 1)
+        ).build()
+
+        val playPauseAction = Notification.Action.Builder(
+            Icon.createWithResource(
+                this,
+                if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            ),
+            if (isPlaying) "Pause" else "Play",
+            actionPendingIntent(MediaSessionController.ACTION_PLAY_PAUSE, 2)
+        ).build()
+
+        val nextAction = Notification.Action.Builder(
+            Icon.createWithResource(this, android.R.drawable.ic_media_next),
+            "Next",
+            actionPendingIntent(MediaSessionController.ACTION_NEXT, 3)
+        ).build()
+
+        val style = Notification.MediaStyle()
+            .setMediaSession(controller.mediaSession.sessionToken)
+            .setShowActionsInCompactView(0, 1, 2)
+
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.icon)
+            .setContentTitle(title)
+            .setContentText(artist)
+            .setSubText(album.takeIf { it.isNotBlank() })
+            .setContentIntent(contentPendingIntent)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(isPlaying)
+            .setOnlyAlertOnce(true)
+            .addAction(prevAction)
+            .addAction(playPauseAction)
+            .addAction(nextAction)
+            .setStyle(style)
+
+        val art = controller.currentArtBitmap
+        if (art != null && !art.isRecycled) {
+            builder.setLargeIcon(art)
+        }
+
+        return builder.build()
+    }
+
+    private fun actionPendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, PlaybackMediaService::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun ensureChannel() {
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Now Playing",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Lock screen & notification playback controls"
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun notifySafe(notification: Notification) {
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun stopForegroundCompat(removeNotification: Boolean) {
+        if (!isForeground) return
+        runCatching {
+            val flag = if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH
+            stopForeground(flag)
+        }
+        isForeground = false
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "arbital_now_playing"
+        private const val NOTIFICATION_ID = 4201
+    }
+}
