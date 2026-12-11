@@ -287,6 +287,15 @@ private fun DetailHeroArt(
                 cornerRadius = 28.dp
             )
         }
+
+        is ResolvedLibraryDetail.FolderView -> {
+            PlaylistCollageCover(
+                tracks = detail.tracks,
+                artworkLoader = artworkLoader,
+                modifier = Modifier.size(192.dp),
+                cornerRadius = 28.dp
+            )
+        }
     }
 }
 
