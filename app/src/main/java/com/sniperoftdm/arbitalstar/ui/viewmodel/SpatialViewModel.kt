@@ -25,18 +25,21 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-enum class SpatialSnapPreset(val label: String, val azimuthDeg: Float) {
-    FRONT("Front", 0f),
-    LEFT("Left", 270f),
-    RIGHT("Right", 90f),
-    BEHIND("Behind", 180f)
+enum class SpatialSnapPreset(val label: String, val azimuthDeg: Float, val elevationDeg: Float = 0f) {
+    FRONT("Front", 0f, 0f),
+    LEFT("Left", 270f, 0f),
+    RIGHT("Right", 90f, 0f),
+    BEHIND("Behind", 180f, 0f),
+    OVERHEAD("Overhead", 0f, 90f),
+    BELOW("Below", 0f, -70f)
 }
 
 enum class SpatialChoreography(val label: String) {
     MANUAL("Manual"),
     ORBIT("Orbit"),
+    DOME_FLYOVER("Dome Flyover"),
     FIGURE_8("Figure-8"),
-    HELIX("Helix"),
+    HELIX("3D Helix"),
     RANDOM_3D("Random 3D"),
     GYRO_LOCK("Gyro Lock")
 }
@@ -50,6 +53,7 @@ class SpatialViewModel(
     val activeMode: StateFlow<SpatialMode> = spatialEngine.activeMode
     val outputDeviceType: StateFlow<OutputDeviceType> = spatialEngine.outputDeviceType
     val allowSpeakerPreview: StateFlow<Boolean> = spatialEngine.allowSpeakerPreview
+    val enhancedElevation: StateFlow<Boolean> = spatialEngine.enhancedElevation
     val sourcePosition: StateFlow<SpatialPosition> = spatialEngine.sourcePosition
     val isGyroAvailable: Boolean = sensorTracker.isAvailable
 
@@ -86,6 +90,10 @@ class SpatialViewModel(
 
     fun setAllowSpeakerPreview(allow: Boolean) {
         spatialEngine.setAllowSpeakerPreview(allow)
+    }
+
+    fun setEnhancedElevation(enhanced: Boolean) {
+        spatialEngine.setEnhancedElevation(enhanced)
     }
 
     /**
@@ -141,6 +149,7 @@ class SpatialViewModel(
         val sph = currentDisplayedSpherical()
         when (_activeChoreography.value) {
             SpatialChoreography.ORBIT -> startCircularOrbit(sph.azimuthDeg, clamped, lastElevationDeg)
+            SpatialChoreography.DOME_FLYOVER -> startDomeFlyoverPath(clamped)
             SpatialChoreography.FIGURE_8 -> startFigureEightPath(clamped, lastElevationDeg)
             SpatialChoreography.HELIX -> startHelixPath(sph.azimuthDeg, clamped)
             SpatialChoreography.GYRO_LOCK -> {
@@ -189,6 +198,10 @@ class SpatialViewModel(
                 _activeChoreography.value = SpatialChoreography.ORBIT
                 startCircularOrbit(sph.azimuthDeg, radius, lastElevationDeg)
             }
+            SpatialChoreography.DOME_FLYOVER -> {
+                _activeChoreography.value = SpatialChoreography.DOME_FLYOVER
+                startDomeFlyoverPath(radius)
+            }
             SpatialChoreography.FIGURE_8 -> {
                 _activeChoreography.value = SpatialChoreography.FIGURE_8
                 startFigureEightPath(radius, lastElevationDeg)
@@ -225,6 +238,7 @@ class SpatialViewModel(
         val radius = lastDistanceM.coerceIn(0.8f, MAX_DISTANCE_M)
         when (_activeChoreography.value) {
             SpatialChoreography.ORBIT -> startCircularOrbit(sph.azimuthDeg, radius, lastElevationDeg)
+            SpatialChoreography.DOME_FLYOVER -> startDomeFlyoverPath(radius)
             SpatialChoreography.FIGURE_8 -> startFigureEightPath(radius, lastElevationDeg)
             SpatialChoreography.HELIX -> startHelixPath(sph.azimuthDeg, radius)
             SpatialChoreography.RANDOM_3D -> startRandom3dPath()
@@ -324,6 +338,28 @@ class SpatialViewModel(
         launchLoopingPath("Figure-8", keyframes, speed)
     }
 
+    private fun startDomeFlyoverPath(radiusM: Float) {
+        val speed = _orbitSpeed.value.coerceIn(MIN_SPEED, MAX_SPEED)
+        val steps = 48
+        val cycleMs = (7_800f / speed).coerceIn(2_400f, 52_000f)
+        val stepDurationMs = (cycleMs / steps).roundToInt().toLong().coerceAtLeast(36L)
+
+        // Vertical sagittal great-circle flyover: Front (0°) -> Overhead (+90°) -> Behind (180°) -> Below (-90°)
+        val r = radiusM.coerceIn(1.2f, 2.4f)
+        val keyframes = List(steps) { idx ->
+            val theta = (2.0 * PI * (idx + 1) / steps).toFloat()
+            val y = r * sin(theta)
+            val z = -r * cos(theta)
+            val x = r * 0.16f * sin(theta * 2f) // slight gentle lateral shimmer so flyover feels vivid
+            SpatialKeyframe(
+                position = SpatialPosition(x, y, z),
+                durationMs = stepDurationMs,
+                transitionProfile = TransitionProfile.GLIDE
+            )
+        }
+        launchLoopingPath("Dome Flyover", keyframes, speed)
+    }
+
     private fun startHelixPath(startAzimuthDeg: Float, radiusM: Float) {
         val speed = _orbitSpeed.value.coerceIn(MIN_SPEED, MAX_SPEED)
         val steps = 48
@@ -333,7 +369,7 @@ class SpatialViewModel(
         val keyframes = List(steps) { idx ->
             val frac = (idx + 1).toFloat() / steps
             val az = (startAzimuthDeg + frac * 720f) % 360f
-            val el = (15f + 45f * sin(frac * 2f * PI.toFloat())).coerceIn(MIN_ELEVATION, MAX_ELEVATION)
+            val el = (12f + 72f * sin(frac * 2f * PI.toFloat())).coerceIn(MIN_ELEVATION, MAX_ELEVATION)
             val r = (radiusM * (0.82f + 0.25f * cos(frac * 2f * PI.toFloat())))
                 .coerceIn(0.75f, MAX_DISTANCE_M)
             SpatialKeyframe(
@@ -342,7 +378,7 @@ class SpatialViewModel(
                 transitionProfile = TransitionProfile.GLIDE
             )
         }
-        launchLoopingPath("Helix", keyframes, speed)
+        launchLoopingPath("3D Helix", keyframes, speed)
     }
 
     private fun startRandom3dPath() {
@@ -388,7 +424,7 @@ class SpatialViewModel(
     companion object {
         const val MIN_DISTANCE_M = 0.05f
         const val MAX_DISTANCE_M = 3.0f
-        const val MIN_ELEVATION = -45f
+        const val MIN_ELEVATION = -90f
         const val MAX_ELEVATION = 90f
         const val MIN_SPEED = 0.15f
         const val MAX_SPEED = 2.0f
