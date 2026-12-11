@@ -180,6 +180,10 @@ void SpatializerNode::setEnhancedElevationEnabled(bool enhanced) {
     mEnhancedElevation.store(enhanced, std::memory_order_relaxed);
 }
 
+void SpatializerNode::setAudioGlazeEnabled(bool enabled) {
+    mAudioGlaze.store(enabled, std::memory_order_relaxed);
+}
+
 void SpatializerNode::notifyOutputDeviceType(int type) {
     mDeviceType.store(type, std::memory_order_relaxed);
 }
@@ -238,16 +242,45 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
         mBypassCrossfadeFramesLeft = mBypassCrossfadeFramesTotal;
         mLastAzimuth = -1000.0f;
         mLastElevation = -1000.0f;
+        mSmoothPosInitialized = false;
     } else if (!active && mWasActive) {
         mBypassCrossfadeFramesLeft = mBypassCrossfadeFramesTotal;
     }
     mWasActive = active;
 
-    SphericalCoord target = cartesianToSpherical(
-        mPosX.load(std::memory_order_relaxed),
-        mPosY.load(std::memory_order_relaxed),
-        mPosZ.load(std::memory_order_relaxed)
-    );
+    // Slice large Bluetooth/A2DP bursts (e.g. 5130 frames = 116 ms) into 256-frame (~5.8 ms) sub-blocks
+    // so HRIR crossfades & position slewing never stair-step.
+    constexpr int32_t kSubBlockFrames = 256;
+    int32_t offset = 0;
+    while (offset < numFrames) {
+        int32_t chunk = std::min(kSubBlockFrames, numFrames - offset);
+        processSubBlock(buffer + offset * 2, chunk, active);
+        offset += chunk;
+    }
+}
+
+void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool active) {
+    const float sr = static_cast<float>(std::max(8000, mSampleRate));
+    const float rawX = mPosX.load(std::memory_order_relaxed);
+    const float rawY = mPosY.load(std::memory_order_relaxed);
+    const float rawZ = mPosZ.load(std::memory_order_relaxed);
+
+    if (!mSmoothPosInitialized) {
+        mSmoothPosX = rawX;
+        mSmoothPosY = rawY;
+        mSmoothPosZ = rawZ;
+        mSmoothPosInitialized = true;
+    } else {
+        const bool glaze = mAudioGlaze.load(std::memory_order_relaxed);
+        const float tauSec = glaze ? 0.038f : 0.014f;
+        const float dtSec = static_cast<float>(numFrames) / sr;
+        const float alphaPos = 1.0f - std::exp(-dtSec / tauSec);
+        mSmoothPosX += alphaPos * (rawX - mSmoothPosX);
+        mSmoothPosY += alphaPos * (rawY - mSmoothPosY);
+        mSmoothPosZ += alphaPos * (rawZ - mSmoothPosZ);
+    }
+
+    SphericalCoord target = cartesianToSpherical(mSmoothPosX, mSmoothPosY, mSmoothPosZ);
 
     float dAzim = std::abs(target.azimuthDeg - mLastAzimuth);
     if (dAzim > 180.0f) dAzim = 360.0f - dAzim;
@@ -294,7 +327,6 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
         }
     }
 
-    const float sr = static_cast<float>(std::max(8000, mSampleRate));
     const float distGain = getDistanceGain(target.distance);
     const float distAlpha = getDistanceLowpassAlpha(target.distance);
     const float targetElevNorm = std::clamp(target.elevationDeg / 90.0f, -1.0f, 1.0f);
