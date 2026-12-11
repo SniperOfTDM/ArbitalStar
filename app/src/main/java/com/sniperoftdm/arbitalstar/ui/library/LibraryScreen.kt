@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sniperoftdm.arbitalstar.app.ArtistArtLoader
 import com.sniperoftdm.arbitalstar.app.ArtworkLoader
 import com.sniperoftdm.arbitalstar.library.model.Album
 import com.sniperoftdm.arbitalstar.library.model.Artist
@@ -87,6 +88,7 @@ import com.sniperoftdm.arbitalstar.library.model.Playlist
 import com.sniperoftdm.arbitalstar.library.model.Track
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.ArtistPortraitAvatar
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.GlassToastPill
@@ -258,6 +260,7 @@ fun LibraryScreen(
                     2 -> ArtistsTabPane(
                         artists = visibleArtists,
                         isSearching = isSearching,
+                        artistArtLoader = libraryViewModel.artistArtLoader,
                         onOpenArtist = { libraryViewModel.openArtist(it.id) }
                     )
 
@@ -300,6 +303,7 @@ fun LibraryScreen(
                     currentTrackId = currentItem?.track?.id,
                     isPlaying = isPlaying,
                     artworkLoader = playbackViewModel.artworkLoader,
+                    artistArtLoader = libraryViewModel.artistArtLoader,
                     onClose = { libraryViewModel.closeDetail() },
                     onPlayTrack = { list, idx ->
                         playbackViewModel.play(list, idx)
@@ -896,6 +900,7 @@ private fun AlbumsTabPane(
 private fun ArtistsTabPane(
     artists: List<Artist>,
     isSearching: Boolean,
+    artistArtLoader: ArtistArtLoader,
     onOpenArtist: (Artist) -> Unit
 ) {
     if (artists.isEmpty()) {
@@ -915,7 +920,6 @@ private fun ArtistsTabPane(
     ) {
         items(artists, key = { it.id }) { artist ->
             val cardShape = RoundedCornerShape(26.dp)
-            val palette = TrackArtworkPalette.fromTitleHash(artist.name)
 
             Column(
                 modifier = Modifier
@@ -939,26 +943,14 @@ private fun ArtistsTabPane(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(102.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(
-                                listOf(palette.accent.copy(alpha = 0.85f), palette.orb1, palette.orb2)
-                            )
-                        )
-                        .border(1.dp, Color(0x40FFFFFF), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = artistInitials(artist.name),
-                        color = Color.White,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-1).sp
-                    )
-                }
+                ArtistPortraitAvatar(
+                    artistName = artist.name,
+                    initials = artistInitials(artist.name),
+                    artistArtLoader = artistArtLoader,
+                    borderWidth = 1.dp,
+                    initialsFontSize = 30.sp,
+                    modifier = Modifier.size(102.dp)
+                )
 
                 Text(
                     text = artist.name,
