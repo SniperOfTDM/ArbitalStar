@@ -24,10 +24,18 @@ bool HrtfDatabase::parseBuffer(const uint8_t* ptr, size_t len) {
 
     mIrLength = irLength;
     mSampleRate = (sampleRate > 0) ? sampleRate : 48000;
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
     mEntries.resize(entryCount);
     for (uint32_t i = 0; i < entryCount; ++i) {
         std::memcpy(&mEntries[i].elevationDeg, ptr, 4); ptr += 4;
         std::memcpy(&mEntries[i].azimuthDeg, ptr, 4); ptr += 4;
+
+        float elRad = mEntries[i].elevationDeg * kDegToRad;
+        float azRad = mEntries[i].azimuthDeg * kDegToRad;
+        float cosEl = std::cos(elRad);
+        mEntries[i].ux = cosEl * std::sin(azRad);
+        mEntries[i].uy = std::sin(elRad);
+        mEntries[i].uz = -cosEl * std::cos(azRad);
 
         mEntries[i].leftIr.resize(mIrLength);
         std::memcpy(mEntries[i].leftIr.data(), ptr, mIrLength * sizeof(int16_t));
@@ -89,13 +97,21 @@ void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
         {1e9f, nullptr}, {1e9f, nullptr}, {1e9f, nullptr}, {1e9f, nullptr}
     };
 
-    for (const auto& entry : mEntries) {
-        float dAzim = entry.azimuthDeg - azimuthDeg;
-        while (dAzim > 180.0f) dAzim -= 360.0f;
-        while (dAzim < -180.0f) dAzim += 360.0f;
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    float clampedEl = std::clamp(elevationDeg, -90.0f, 90.0f);
+    float elRad = clampedEl * kDegToRad;
+    float azRad = azimuthDeg * kDegToRad;
+    float cosEl = std::cos(elRad);
+    float tx = cosEl * std::sin(azRad);
+    float ty = std::sin(elRad);
+    float tz = -cosEl * std::cos(azRad);
 
-        float dElev = entry.elevationDeg - elevationDeg;
-        float distSq = dAzim * dAzim + dElev * dElev;
+    for (const auto& entry : mEntries) {
+        float dx = entry.ux - tx;
+        float dy = entry.uy - ty;
+        float dz = entry.uz - tz;
+        // Squared 3D chord distance on unit sphere — exact great-circle monotonicity, zero pole jump
+        float distSq = dx * dx + dy * dy + dz * dz;
 
         for (int i = 0; i < 4; ++i) {
             if (distSq < dists[i].distSq) {

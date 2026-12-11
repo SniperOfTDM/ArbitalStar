@@ -11,6 +11,9 @@ namespace arbiter {
 struct HrirEntry {
     float elevationDeg;
     float azimuthDeg;
+    float ux;
+    float uy;
+    float uz;
     std::vector<int16_t> leftIr;
     std::vector<int16_t> rightIr;
 };
