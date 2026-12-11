@@ -38,11 +38,13 @@ fun SoundTuningCard(
     playbackSpeed: Float,
     audioBalance: Float,
     normalizationEnabled: Boolean,
+    audioGlazeEnabled: Boolean,
     isHrtfEnabled: Boolean,
     accent: Color,
     onSpeedChange: (Float) -> Unit,
     onBalanceChange: (Float) -> Unit,
     onNormalizationChange: (Boolean) -> Unit,
+    onAudioGlazeChange: (Boolean) -> Unit,
     onApplySlowedAnd8D: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier
@@ -258,6 +260,38 @@ fun SoundTuningCard(
                     checked = normalizationEnabled,
                     onCheckedChange = onNormalizationChange,
                     contentDescription = "Toggle audio normalization"
+                )
+            }
+
+            // Audio Glaze Smoother Toggle (removes heavy-hitter transient jitter & Bluetooth stair-stepping)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Audio Glaze Smoother",
+                        color = GlassClayTokens.TextPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Soft-knee transient glaze & sub-block spatial slewing to eliminate heavy-bass jitter.",
+                        color = GlassClayTokens.TextSecondary,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+                ClayToggleSwitch(
+                    checked = audioGlazeEnabled,
+                    onCheckedChange = onAudioGlazeChange,
+                    contentDescription = "Toggle Audio Glaze smoother"
                 )
             }
         }

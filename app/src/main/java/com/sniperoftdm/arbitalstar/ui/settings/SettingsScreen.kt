@@ -79,6 +79,7 @@ fun SettingsScreen(
     val audioBalance by playbackViewModel.audioBalance.collectAsStateWithLifecycle()
     val playbackSpeed by playbackViewModel.playbackSpeed.collectAsStateWithLifecycle()
     val normalizationEnabled by playbackViewModel.normalizationEnabled.collectAsStateWithLifecycle()
+    val audioGlazeEnabled by playbackViewModel.audioGlazeEnabled.collectAsStateWithLifecycle()
     val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
     val batchLyrics by playbackViewModel.batchLyrics.collectAsStateWithLifecycle()
     val accent = LocalArtworkPalette.current.accent
@@ -145,11 +146,13 @@ fun SettingsScreen(
                 playbackSpeed = playbackSpeed,
                 audioBalance = audioBalance,
                 normalizationEnabled = normalizationEnabled,
+                audioGlazeEnabled = audioGlazeEnabled,
                 isHrtfEnabled = isHrtfEnabled,
                 accent = accent,
                 onSpeedChange = { playbackViewModel.setPlaybackSpeed(it) },
                 onBalanceChange = { playbackViewModel.setAudioBalance(it) },
                 onNormalizationChange = { playbackViewModel.setNormalizationEnabled(it) },
+                onAudioGlazeChange = { playbackViewModel.setAudioGlazeEnabled(it) },
                 onApplySlowedAnd8D = { playbackViewModel.applySlowedAnd8D() },
                 onReset = { playbackViewModel.resetSoundTuning() }
             )
