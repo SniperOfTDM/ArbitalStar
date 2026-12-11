@@ -75,6 +75,9 @@ class OboeSpatialEngine(
     private val _normalizationEnabled = MutableStateFlow(false)
     override val normalizationEnabled: StateFlow<Boolean> = _normalizationEnabled.asStateFlow()
 
+    private val _audioGlazeEnabled = MutableStateFlow(true)
+    override val audioGlazeEnabled: StateFlow<Boolean> = _audioGlazeEnabled.asStateFlow()
+
     private var currentPfd: ParcelFileDescriptor? = null
     private var algorithmicJob: Job? = null
     private var playbackPollJob: Job? = null
@@ -179,6 +182,7 @@ class OboeSpatialEngine(
             bridge.setBalance(_balance.value)
             bridge.setPlaybackSpeed(_playbackSpeed.value)
             bridge.setNormalizationEnabled(_normalizationEnabled.value)
+            bridge.setAudioGlazeEnabled(_audioGlazeEnabled.value)
         } else {
             closeCurrentPfd()
             abandonAudioFocus()
@@ -246,6 +250,11 @@ class OboeSpatialEngine(
     override fun setNormalizationEnabled(enabled: Boolean) {
         _normalizationEnabled.value = enabled
         bridge.setNormalizationEnabled(enabled)
+    }
+
+    override fun setAudioGlazeEnabled(enabled: Boolean) {
+        _audioGlazeEnabled.value = enabled
+        bridge.setAudioGlazeEnabled(enabled)
     }
 
     override fun setEqEnabled(enabled: Boolean) {
@@ -352,15 +361,14 @@ class OboeSpatialEngine(
                     continue
                 }
 
-                delay(33L)
-                elapsedMs += 33L
+                delay(16L)
+                elapsedMs += 16L
                 val t = (elapsedMs.toFloat() / target.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
                 val interpolated = interpolate(prevPosition, target.position, t, target.transitionProfile)
 
                 _sourcePosition.value = interpolated
-                if (isSpatialEffectivelyActive()) {
-                    bridge.setPosition(interpolated.x, interpolated.y, interpolated.z)
-                }
+                // Always keep C++ spatializer position synced so toggling HRTF/preview never teleports
+                bridge.setPosition(interpolated.x, interpolated.y, interpolated.z)
 
                 if (t >= 1f) {
                     prevPosition = target.position

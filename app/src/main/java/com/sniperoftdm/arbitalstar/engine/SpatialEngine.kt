@@ -32,6 +32,7 @@ interface SpatialEngine {
     val balance: StateFlow<Float>
     val playbackSpeed: StateFlow<Float>
     val normalizationEnabled: StateFlow<Boolean>
+    val audioGlazeEnabled: StateFlow<Boolean>
 
     fun initialize(): Boolean
     fun loadTrack(uri: String, startPositionMs: Long = 0L, autoPlay: Boolean = true): Boolean
@@ -43,6 +44,7 @@ interface SpatialEngine {
     fun setBalance(balance: Float)
     fun setPlaybackSpeed(speed: Float)
     fun setNormalizationEnabled(enabled: Boolean)
+    fun setAudioGlazeEnabled(enabled: Boolean)
 
     fun setEqEnabled(enabled: Boolean)
     fun setEqBandGain(bandIndex: Int, gainDb: Float)
