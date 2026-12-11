@@ -19,6 +19,25 @@ struct SphericalCoord {
 
 SphericalCoord cartesianToSpherical(float x, float y, float z);
 
+// Fixed-pole 2nd-order constant-skirt bandpass used for click-free parallel elevation shelving
+struct FixedBandpass {
+    float b0 = 0.0f;
+    float b2 = 0.0f;
+    float a1 = 0.0f;
+    float a2 = 0.0f;
+    float z1 = 0.0f;
+    float z2 = 0.0f;
+
+    void configure(float centerHz, float q, float sampleRate);
+    void reset() { z1 = 0.0f; z2 = 0.0f; }
+    inline float process(float x) {
+        float y = b0 * x + z1;
+        z1 = z2 - a1 * y;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
 class SpatializerNode : public AudioProcessorNode {
 public:
     SpatializerNode();
@@ -36,6 +55,7 @@ public:
     void setPosition(float x, float y, float z);
     void setSphericalPosition(float azimuthDeg, float elevationDeg, float distance);
     void setSpatializerEnabled(bool enabled);
+    void setEnhancedElevationEnabled(bool enhanced);
     void notifyOutputDeviceType(int type);
 
     void getPosition(float& x, float& y, float& z) const;
@@ -46,12 +66,14 @@ public:
 
 private:
     void prepareBuffers(int maxBlockSize, int sampleRate);
+    void configureElevationFilters(int sampleRate);
     void resetFilterStates();
 
     HrtfDatabase mHrtfDb;
 
     static constexpr int kIrLength = 128;
-    static constexpr int kRoomDelaySize = 2048; // power-of-two ring for early room reflections
+    static constexpr int kRoomDelaySize = 2048;     // power-of-two ring for early room reflections
+    static constexpr int kShoulderDelaySize = 256;  // power-of-two ring for ~0.85 ms shoulder bounce
 
     // Doubled contiguous mono history so 128-tap FIR convolution reads linearly without modulo
     std::array<float, kIrLength * 2> mMonoHistory{};
@@ -65,10 +87,20 @@ private:
     std::array<float, kIrLength> mTempLeftIr{};
     std::array<float, kIrLength> mTempRightIr{};
 
-    // Early acoustic room reflection taps (gives out-of-head 3D spaciousness without mud)
+    // Early acoustic room reflection taps + subtle damped shoulder reflection for overhead depth
     std::array<float, kRoomDelaySize> mRoomDelayL{};
     std::array<float, kRoomDelaySize> mRoomDelayR{};
     int mRoomDelayIdx = 0;
+
+    std::array<float, kShoulderDelaySize> mShoulderDelayL{};
+    std::array<float, kShoulderDelaySize> mShoulderDelayR{};
+    int mShoulderDelayIdx = 0;
+
+    // Fixed-pole stereo elevation bands (8 kHz Blauert overhead presence + 260 Hz chest/floor body)
+    FixedBandpass mOverheadBandL;
+    FixedBandpass mOverheadBandR;
+    FixedBandpass mChestBandL;
+    FixedBandpass mChestBandR;
 
     int mCrossfadeFramesLeft = 0;
     int mCrossfadeFramesTotal = 0;
@@ -77,6 +109,7 @@ private:
     std::atomic<float> mPosY{0.0f};
     std::atomic<float> mPosZ{-1.0f}; // Front center (azimuth 0, elevation 0, distance 1)
     std::atomic<bool> mSpatializerEnabled{false};
+    std::atomic<bool> mEnhancedElevation{false};
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
 
@@ -87,6 +120,16 @@ private:
     float mLowpassStateR = 0.0f;
     float mRoomLpL = 0.0f;
     float mRoomLpR = 0.0f;
+    float mShoulderLpL = 0.0f;
+    float mShoulderLpR = 0.0f;
+
+    // Smooth per-sample state for click-free elevation & reflection tap modulation
+    float mElevSmoothCoeff = 0.0007f;
+    float mSmoothedElevNorm = 0.0f;
+    float mSmoothedEnhMix = 0.0f;
+    float mSmoothedTapL = 552.0f;
+    float mSmoothedTapR = 825.0f;
+    float mSmoothedShoulderTap = 40.0f;
 
     bool mWasActive = false;
     int mBypassCrossfadeFramesLeft = 0;
