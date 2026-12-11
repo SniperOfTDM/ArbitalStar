@@ -76,6 +76,10 @@ fun SettingsScreen(
     val sleepTimer by playbackViewModel.sleepTimer.collectAsStateWithLifecycle()
     val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
     val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
+    val audioBalance by playbackViewModel.audioBalance.collectAsStateWithLifecycle()
+    val playbackSpeed by playbackViewModel.playbackSpeed.collectAsStateWithLifecycle()
+    val normalizationEnabled by playbackViewModel.normalizationEnabled.collectAsStateWithLifecycle()
+    val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
     val accent = LocalArtworkPalette.current.accent
     val haptic = LocalHapticFeedback.current
     val settingsStore = playbackViewModel.settingsStore
@@ -134,6 +138,20 @@ fun SettingsScreen(
                     .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 94.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+
+            // CARD 0: Native Sound Tuning (Speed, Slowed+8D, L/R Balance, Normalization)
+            SoundTuningCard(
+                playbackSpeed = playbackSpeed,
+                audioBalance = audioBalance,
+                normalizationEnabled = normalizationEnabled,
+                isHrtfEnabled = isHrtfEnabled,
+                accent = accent,
+                onSpeedChange = { playbackViewModel.setPlaybackSpeed(it) },
+                onBalanceChange = { playbackViewModel.setAudioBalance(it) },
+                onNormalizationChange = { playbackViewModel.setNormalizationEnabled(it) },
+                onApplySlowedAnd8D = { playbackViewModel.applySlowedAnd8D() },
+                onReset = { playbackViewModel.resetSoundTuning() }
+            )
 
             // CARD 1: Audio Quality Badge (Red Audio / Hi-Res indicator on PlayerScreen)
             GlassCard(
