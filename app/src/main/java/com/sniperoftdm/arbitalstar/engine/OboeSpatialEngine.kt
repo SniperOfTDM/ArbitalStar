@@ -49,6 +49,9 @@ class OboeSpatialEngine(
     private val _allowSpeakerPreview = MutableStateFlow(false)
     override val allowSpeakerPreview: StateFlow<Boolean> = _allowSpeakerPreview.asStateFlow()
 
+    private val _enhancedElevation = MutableStateFlow(false)
+    override val enhancedElevation: StateFlow<Boolean> = _enhancedElevation.asStateFlow()
+
     private val _positionMs = MutableStateFlow(0L)
     override val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
@@ -284,6 +287,11 @@ class OboeSpatialEngine(
     override fun setAllowSpeakerPreview(allow: Boolean) {
         _allowSpeakerPreview.value = allow
         syncNativeSpatialEnabled()
+    }
+
+    override fun setEnhancedElevation(enhanced: Boolean) {
+        _enhancedElevation.value = enhanced
+        bridge.setEnhancedElevationEnabled(enhanced)
     }
 
     override fun startAlgorithmicPath(path: SpatialPath) {
