@@ -121,6 +121,10 @@ fun SpatialStageCanvas(
             var lastTick = -1
             var smoothL = 0f
             var smoothR = 0f
+            var smoothInit = false
+            var smoothFloorX = 0f
+            var smoothFloorY = 0f
+            var smoothOrbY = 0f
         }
     }
 
@@ -238,12 +242,12 @@ fun SpatialStageCanvas(
 
             val elRad = elevationDeg * (PI.toFloat() / 180f)
             val elevNorm = (elevationDeg / 90f).coerceIn(-1f, 1f)
-            val horizProj = 0.22f + 0.78f * cos(elRad)
-            val floorX = cx + nx * maxR * horizProj
-            val floorY = cy + ny * maxR * horizProj
-            val liftPx = -sin(elRad) * (w * 0.145f)
-            val orbX = floorX
-            val orbY = (floorY + liftPx).coerceIn(h * 0.10f, h * 0.90f)
+            // Exact cos(el) horizontal projection: smoothly converges to head center at +/-90° (zero pole teleport)
+            val horizProj = cos(elRad).coerceIn(0f, 1f)
+            val targetFloorX = cx + nx * maxR * horizProj
+            val targetFloorY = cy + ny * maxR * horizProj
+            val liftPx = -sin(elRad) * (w * 0.16f)
+            val targetOrbY = (targetFloorY + liftPx).coerceIn(h * 0.10f, h * 0.90f)
             val closeness = (1f - normDist).coerceIn(0f, 1f)
             val heightNorm = ((elevationDeg - SpatialViewModel.MIN_ELEVATION) /
                 (SpatialViewModel.MAX_ELEVATION - SpatialViewModel.MIN_ELEVATION)).coerceIn(0f, 1f)
@@ -253,16 +257,31 @@ fun SpatialStageCanvas(
                 else -> accent
             }
 
-            // Update particle physics once per animation frame
+            // Update particle physics & continuous non-drag orb smoothing once per animation frame
             if (rippleState.lastTick != frameTick) {
                 rippleState.lastTick = frameTick
                 val dt = dtSec.coerceIn(0.001f, 0.05f)
 
+                if (!rippleState.smoothInit || isDragging) {
+                    rippleState.smoothFloorX = targetFloorX
+                    rippleState.smoothFloorY = targetFloorY
+                    rippleState.smoothOrbY = targetOrbY
+                    rippleState.smoothInit = true
+                } else {
+                    val follow = (1f - kotlin.math.exp(-dt * 24f)).coerceIn(0.12f, 1f)
+                    rippleState.smoothFloorX += (targetFloorX - rippleState.smoothFloorX) * follow
+                    rippleState.smoothFloorY += (targetFloorY - rippleState.smoothFloorY) * follow
+                    rippleState.smoothOrbY += (targetOrbY - rippleState.smoothOrbY) * follow
+                }
+
+                val curOrbX = rippleState.smoothFloorX
+                val curOrbY = rippleState.smoothOrbY
+
                 if (isHrtfEnabled) {
                     val lastPt = trailPoints.lastOrNull()
-                    val moved = if (lastPt != null) hypot(orbX - lastPt.x, orbY - lastPt.y) else 999f
+                    val moved = if (lastPt != null) hypot(curOrbX - lastPt.x, curOrbY - lastPt.y) else 999f
                     if (moved > 2.2f) {
-                        trailPoints.add(TrailPoint(orbX, orbY))
+                        trailPoints.add(TrailPoint(curOrbX, curOrbY))
                         if (trailPoints.size > 48) trailPoints.removeAt(0)
                     }
                 }
@@ -287,12 +306,12 @@ fun SpatialStageCanvas(
                 rippleState.timer += dt
                 if (isHrtfEnabled && rippleState.timer >= spawnInterval) {
                     rippleState.timer = 0f
-                    val distToHead = hypot(cx - orbX, cy - orbY)
-                    val angleToHead = atan2(cy - orbY, cx - orbX)
+                    val distToHead = hypot(cx - curOrbX, cy - curOrbY)
+                    val angleToHead = atan2(cy - curOrbY, cx - curOrbX)
                     ripples.add(
                         AcousticRipple(
-                            x = orbX,
-                            y = orbY,
+                            x = curOrbX,
+                            y = curOrbY,
                             angleToHeadRad = angleToHead,
                             distToHead = distToHead,
                             intensity = (0.45f + rmsBoost * 0.85f).coerceIn(0.4f, 1.3f),
@@ -307,6 +326,11 @@ fun SpatialStageCanvas(
                     }
                 }
             }
+
+            val floorX = if (rippleState.smoothInit) rippleState.smoothFloorX else targetFloorX
+            val floorY = if (rippleState.smoothInit) rippleState.smoothFloorY else targetFloorY
+            val orbX = floorX
+            val orbY = if (rippleState.smoothInit) rippleState.smoothOrbY else targetOrbY
 
             // 1. Concentric Glass Distance Rings
             val ringColor = Color(0x18FFFFFF)
@@ -333,6 +357,7 @@ fun SpatialStageCanvas(
                 for (i in 1 until trailPoints.size) {
                     val p0 = trailPoints[i - 1]
                     val p1 = trailPoints[i]
+                    if (hypot(p1.x - p0.x, p1.y - p0.y) > w * 0.25f) continue
                     val life = (1f - p1.age / p1.maxAge).coerceIn(0f, 1f)
                     if (life <= 0f) continue
                     drawLine(
