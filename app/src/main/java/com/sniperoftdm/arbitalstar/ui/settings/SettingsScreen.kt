@@ -80,6 +80,7 @@ fun SettingsScreen(
     val playbackSpeed by playbackViewModel.playbackSpeed.collectAsStateWithLifecycle()
     val normalizationEnabled by playbackViewModel.normalizationEnabled.collectAsStateWithLifecycle()
     val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
+    val batchLyrics by playbackViewModel.batchLyrics.collectAsStateWithLifecycle()
     val accent = LocalArtworkPalette.current.accent
     val haptic = LocalHapticFeedback.current
     val settingsStore = playbackViewModel.settingsStore
@@ -152,6 +153,98 @@ fun SettingsScreen(
                 onApplySlowedAnd8D = { playbackViewModel.applySlowedAnd8D() },
                 onReset = { playbackViewModel.resetSoundTuning() }
             )
+
+            // CARD 0B: Batch Auto-Fetch Synced Lyrics for All Songs
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Auto-Fetch All Lyrics",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when {
+                                    batchLyrics.isRunning ->
+                                        "Checking ${batchLyrics.processed}/${batchLyrics.total} · ${batchLyrics.found} fetched"
+                                    batchLyrics.finishedSummary != null ->
+                                        batchLyrics.finishedSummary!!
+                                    else ->
+                                        "Download synced [mm:ss.xx] lyrics from LRCLib for every song missing them."
+                                },
+                                color = if (batchLyrics.isRunning || batchLyrics.finishedSummary != null) accent else GlassClayTokens.TextSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (batchLyrics.isRunning) {
+                                    playbackViewModel.cancelBatchAutoFetchLyrics()
+                                } else {
+                                    playbackViewModel.startBatchAutoFetchLyrics()
+                                }
+                            },
+                            isAccent = !batchLyrics.isRunning,
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = if (batchLyrics.isRunning) "Stop" else "Auto Lyrics",
+                                color = if (batchLyrics.isRunning) GlassClayTokens.Danger else GlassClayTokens.TextOnAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (batchLyrics.isRunning && batchLyrics.total > 0) {
+                        val frac = (batchLyrics.processed.toFloat() / batchLyrics.total.toFloat()).coerceIn(0f, 1f)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x22FFFFFF))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(frac)
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(accent)
+                                )
+                            }
+                            if (batchLyrics.currentTitle.isNotBlank()) {
+                                Text(
+                                    text = "Scanning: ${batchLyrics.currentTitle}",
+                                    color = GlassClayTokens.TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             // CARD 1: Audio Quality Badge (Red Audio / Hi-Res indicator on PlayerScreen)
             GlassCard(
