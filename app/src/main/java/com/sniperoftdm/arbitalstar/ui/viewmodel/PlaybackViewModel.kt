@@ -20,12 +20,15 @@ import com.sniperoftdm.arbitalstar.engine.SphericalPosition
 import com.sniperoftdm.arbitalstar.engine.TransitionProfile
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityExtractor
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityInfo
+import com.sniperoftdm.arbitalstar.extractors.LrcLibClient
 import com.sniperoftdm.arbitalstar.extractors.LyricsExtractor
 import com.sniperoftdm.arbitalstar.extractors.TrackLyrics
 import com.sniperoftdm.arbitalstar.extractors.WaveformData
 import com.sniperoftdm.arbitalstar.extractors.WaveformExtractor
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
+import com.sniperoftdm.arbitalstar.library.model.SortDirection
 import com.sniperoftdm.arbitalstar.library.model.Track
+import com.sniperoftdm.arbitalstar.library.model.TrackSort
 import com.sniperoftdm.arbitalstar.playback.MediaSessionController
 import com.sniperoftdm.arbitalstar.queue.QueueItem
 import com.sniperoftdm.arbitalstar.queue.QueueManager
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
@@ -54,6 +58,16 @@ data class SleepTimerState(
 ) {
     val isActive: Boolean get() = remainingMs > 0L || stopAfterCurrentTrack
 }
+
+data class BatchLyricsState(
+    val isRunning: Boolean = false,
+    val processed: Int = 0,
+    val total: Int = 0,
+    val found: Int = 0,
+    val skipped: Int = 0,
+    val currentTitle: String = "",
+    val finishedSummary: String? = null
+)
 
 /**
  * Activity-scoped playback coordinator — the ONLY place that talks to
@@ -126,9 +140,13 @@ class PlaybackViewModel(
     private val _sleepTimer = MutableStateFlow(SleepTimerState())
     val sleepTimer: StateFlow<SleepTimerState> = _sleepTimer.asStateFlow()
 
+    private val _batchLyrics = MutableStateFlow(BatchLyricsState())
+    val batchLyrics: StateFlow<BatchLyricsState> = _batchLyrics.asStateFlow()
+
     private val engineMutex = Mutex()
     private var waveformJob: Job? = null
     private var sleepTimerJob: Job? = null
+    private var batchLyricsJob: Job? = null
     private var preloadedNextTrackId: Long = Long.MIN_VALUE
     @Volatile
     private var isRestoringSession = false
@@ -428,6 +446,92 @@ class PlaybackViewModel(
         sleepTimerJob = null
         spatialEngine.setVolume(1.0f)
         _sleepTimer.value = SleepTimerState(fadeOutEnabled = _sleepTimer.value.fadeOutEnabled)
+    }
+
+    fun startBatchAutoFetchLyrics() {
+        if (_batchLyrics.value.isRunning) return
+        batchLyricsJob?.cancel()
+        batchLyricsJob = viewModelScope.launch {
+            val allTracks = libraryRepository.observeTracks(TrackSort.TITLE, SortDirection.ASCENDING).first()
+            if (allTracks.isEmpty()) {
+                _batchLyrics.value = BatchLyricsState(finishedSummary = "No local songs found in library")
+                return@launch
+            }
+
+            var processed = 0
+            var found = 0
+            var skipped = 0
+            _batchLyrics.value = BatchLyricsState(
+                isRunning = true,
+                processed = 0,
+                total = allTracks.size,
+                found = 0,
+                skipped = 0,
+                currentTitle = allTracks.first().title
+            )
+
+            for (track in allTracks) {
+                if (!isActive) break
+                _batchLyrics.value = _batchLyrics.value.copy(currentTitle = track.title)
+
+                val existing = withContext(Dispatchers.IO) {
+                    LyricsExtractor.loadForTrack(track, overridesStore)
+                }
+                if (existing != null && existing.isSynced) {
+                    skipped++
+                } else {
+                    val fetched = LrcLibClient.fetchLyrics(
+                        title = track.title,
+                        artist = track.artistName,
+                        album = track.albumName,
+                        durationMs = track.durationMs
+                    )
+                    val best = fetched?.bestLyrics
+                    if (!best.isNullOrBlank()) {
+                        withContext(Dispatchers.IO) {
+                            overridesStore.setCustomLyrics(track.id, best)
+                            if (track.filePath.isNotBlank()) {
+                                runCatching {
+                                    val sidecar = java.io.File(track.filePath.substringBeforeLast('.') + ".lrc")
+                                    sidecar.writeText(best, Charsets.UTF_8)
+                                }
+                            }
+                        }
+                        found++
+                        if (queueManager.currentItem.value?.track?.id == track.id) {
+                            _currentLyrics.value = LyricsExtractor.parseLrc(best)
+                        }
+                    }
+                    delay(180L)
+                }
+
+                processed++
+                _batchLyrics.value = _batchLyrics.value.copy(
+                    processed = processed,
+                    found = found,
+                    skipped = skipped
+                )
+            }
+
+            _batchLyrics.value = BatchLyricsState(
+                isRunning = false,
+                processed = processed,
+                total = allTracks.size,
+                found = found,
+                skipped = skipped,
+                finishedSummary = "Done · $found fetched, $skipped already synced (${allTracks.size} total)"
+            )
+        }
+    }
+
+    fun cancelBatchAutoFetchLyrics() {
+        batchLyricsJob?.cancel()
+        batchLyricsJob = null
+        val cur = _batchLyrics.value
+        _batchLyrics.value = cur.copy(
+            isRunning = false,
+            finishedSummary = "Stopped · ${cur.found} fetched so far (${cur.processed}/${cur.total})"
+        )
     }
 
     /**
