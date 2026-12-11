@@ -78,6 +78,11 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setNormalizationEnab
 }
 
 JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setAudioGlazeEnabled(JNIEnv*, jobject, jboolean enabled) {
+    if (gAudioPlayer) gAudioPlayer->setAudioGlazeEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setEqEnabled(JNIEnv*, jobject, jboolean enabled) {
     if (gAudioPlayer) gAudioPlayer->setEqEnabled(enabled == JNI_TRUE);
 }
