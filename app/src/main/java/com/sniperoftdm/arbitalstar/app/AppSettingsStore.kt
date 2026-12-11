@@ -21,7 +21,11 @@ data class WheelColorSwatch(
 data class AppSettings(
     val showAudioQualityBadge: Boolean = true,
     val randomizeWheelColors: Boolean = false,
-    val wheelColorsByRoute: Map<String, Long> = DEFAULT_WHEEL_COLORS
+    val wheelColorsByRoute: Map<String, Long> = DEFAULT_WHEEL_COLORS,
+    val audioBalance: Float = 0f,
+    val playbackSpeed: Float = 1f,
+    val normalizationEnabled: Boolean = false,
+    val minTrackDurationSec: Int = 0
 ) {
     fun colorForRoute(route: String): Color {
         val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
@@ -71,6 +75,29 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(randomizeWheelColors = randomize)
     }
 
+    fun setAudioBalance(balance: Float) {
+        val clamped = balance.coerceIn(-1f, 1f)
+        prefs.edit().putFloat(KEY_AUDIO_BALANCE, clamped).apply()
+        _settings.value = _settings.value.copy(audioBalance = clamped)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        prefs.edit().putFloat(KEY_PLAYBACK_SPEED, clamped).apply()
+        _settings.value = _settings.value.copy(playbackSpeed = clamped)
+    }
+
+    fun setNormalizationEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NORMALIZATION, enabled).apply()
+        _settings.value = _settings.value.copy(normalizationEnabled = enabled)
+    }
+
+    fun setMinTrackDurationSec(seconds: Int) {
+        val clamped = seconds.coerceIn(0, 300)
+        prefs.edit().putInt(KEY_MIN_TRACK_DURATION_SEC, clamped).apply()
+        _settings.value = _settings.value.copy(minTrackDurationSec = clamped)
+    }
+
     fun setWheelColorForRoute(route: String, argb: Long) {
         val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
             put(route, argb)
@@ -109,13 +136,21 @@ class AppSettingsStore(context: Context) {
     private fun load(): AppSettings {
         val showQuality = prefs.getBoolean(KEY_SHOW_QUALITY_BADGE, true)
         val randomize = prefs.getBoolean(KEY_RANDOMIZE_WHEEL, false)
+        val balance = prefs.getFloat(KEY_AUDIO_BALANCE, 0f).coerceIn(-1f, 1f)
+        val speed = prefs.getFloat(KEY_PLAYBACK_SPEED, 1f).coerceIn(0.5f, 2.0f)
+        val normalization = prefs.getBoolean(KEY_NORMALIZATION, false)
+        val minDurationSec = prefs.getInt(KEY_MIN_TRACK_DURATION_SEC, 0).coerceIn(0, 300)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             prefs.getLong(routeColorKey(route), def)
         }
         return AppSettings(
             showAudioQualityBadge = showQuality,
             randomizeWheelColors = randomize,
-            wheelColorsByRoute = colors
+            wheelColorsByRoute = colors,
+            audioBalance = balance,
+            playbackSpeed = speed,
+            normalizationEnabled = normalization,
+            minTrackDurationSec = minDurationSec
         )
     }
 
@@ -125,5 +160,9 @@ class AppSettingsStore(context: Context) {
         private const val PREFS_NAME = "arbiter_app_settings"
         private const val KEY_SHOW_QUALITY_BADGE = "show_audio_quality_badge"
         private const val KEY_RANDOMIZE_WHEEL = "randomize_wheel_colors"
+        private const val KEY_AUDIO_BALANCE = "audio_balance"
+        private const val KEY_PLAYBACK_SPEED = "playback_speed"
+        private const val KEY_NORMALIZATION = "audio_normalization"
+        private const val KEY_MIN_TRACK_DURATION_SEC = "min_track_duration_sec"
     }
 }
