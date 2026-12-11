@@ -114,6 +114,7 @@ fun PlayerScreen(
     val sleepTimer by playbackViewModel.sleepTimer.collectAsStateWithLifecycle()
 
     var showLyrics by remember { mutableStateOf(false) }
+    var lyricsExpanded by remember { mutableStateOf(false) }
     val accent = LocalArtworkPalette.current.accent
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -161,12 +162,20 @@ fun PlayerScreen(
                             lyrics = currentLyrics,
                             positionMs = positionMs,
                             accent = accent,
+                            isExpanded = lyricsExpanded,
+                            onToggleExpand = { lyricsExpanded = !lyricsExpanded },
                             onSeekTo = { targetMs -> playbackViewModel.seekTo(targetMs) },
                             onOpenTrackDetails = onOpenTrackDetails,
-                            onClose = { showLyrics = false },
+                            onClose = {
+                                lyricsExpanded = false
+                                showLyrics = false
+                            },
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 22.dp, vertical = 10.dp)
+                                .padding(
+                                    horizontal = if (lyricsExpanded) 14.dp else 22.dp,
+                                    vertical = if (lyricsExpanded) 6.dp else 10.dp
+                                )
                         )
                     } else {
                         AlbumCoverCarousel(
@@ -186,40 +195,42 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 22.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (showLyrics && lyricsExpanded) 10.dp else 16.dp)
                 ) {
-                    TrackMetadataHeader(
-                        item = activeItem,
-                        isFavorite = isFavorite,
-                        sleepTimer = sleepTimer,
-                        artworkLoader = playbackViewModel.artworkLoader,
-                        onOpenWheel = onOpenWheel,
-                        onToggleFavorite = { playbackViewModel.toggleFavoriteCurrentTrack() },
-                        onOpenArtist = {
-                            if (activeItem.track.artistId > 0L) {
-                                onOpenArtist(activeItem.track.artistId)
-                            } else {
-                                onOpenLibrary()
-                            }
-                        },
-                        onOpenAlbum = {
-                            if (activeItem.track.albumId > 0L) {
-                                onOpenAlbum(activeItem.track.albumId)
-                            } else {
-                                onOpenLibrary()
-                            }
-                        },
-                        onOpenSettings = onOpenSettings
-                    )
+                    if (!(showLyrics && lyricsExpanded)) {
+                        TrackMetadataHeader(
+                            item = activeItem,
+                            isFavorite = isFavorite,
+                            sleepTimer = sleepTimer,
+                            artworkLoader = playbackViewModel.artworkLoader,
+                            onOpenWheel = onOpenWheel,
+                            onToggleFavorite = { playbackViewModel.toggleFavoriteCurrentTrack() },
+                            onOpenArtist = {
+                                if (activeItem.track.artistId > 0L) {
+                                    onOpenArtist(activeItem.track.artistId)
+                                } else {
+                                    onOpenLibrary()
+                                }
+                            },
+                            onOpenAlbum = {
+                                if (activeItem.track.albumId > 0L) {
+                                    onOpenAlbum(activeItem.track.albumId)
+                                } else {
+                                    onOpenLibrary()
+                                }
+                            },
+                            onOpenSettings = onOpenSettings
+                        )
 
-                    // Spotify-style acoustic bass/energy waveform seek bar (preloaded at <= 30s remaining)
-                    WaveformSeekBar(
-                        positionMs = positionMs,
-                        durationMs = effectiveDurationMs,
-                        waveform = currentWaveform,
-                        accent = accent,
-                        onSeekRelease = { targetMs -> playbackViewModel.seekTo(targetMs) }
-                    )
+                        // Spotify-style acoustic bass/energy waveform seek bar (preloaded at <= 30s remaining)
+                        WaveformSeekBar(
+                            positionMs = positionMs,
+                            durationMs = effectiveDurationMs,
+                            waveform = currentWaveform,
+                            accent = accent,
+                            onSeekRelease = { targetMs -> playbackViewModel.seekTo(targetMs) }
+                        )
+                    }
 
                     // Claymorphic Playback Controls
                     PlaybackControlsRow(
