@@ -20,7 +20,7 @@ namespace {
 constexpr float kCrossfadeTimeMs = 24.0f;
 constexpr float kBypassCrossfadeTimeMs = 50.0f;
 constexpr float kAngleThresholdDeg = 0.85f;
-constexpr float kWetGainBoost = 1.38f;
+constexpr float kWetGainBoost = 1.34f;
 constexpr float kStereoSideBlend = 0.22f;
 constexpr float kRoomAmbienceWet = 0.14f;
 
@@ -37,7 +37,34 @@ inline float dot128(const float* __restrict a, const float* __restrict b) {
     }
     return (sum0 + sum1) + (sum2 + sum3);
 }
+
+template <size_t N>
+inline float readDelayFrac(const std::array<float, N>& ring, int writeIdx, float delaySamples) {
+    constexpr int kMask = static_cast<int>(N) - 1;
+    float clamped = std::clamp(delaySamples, 1.0f, static_cast<float>(N - 2));
+    int d0 = static_cast<int>(clamped);
+    float frac = clamped - static_cast<float>(d0);
+    int idx0 = (writeIdx - d0) & kMask;
+    int idx1 = (idx0 - 1) & kMask;
+    return ring[idx0] + (ring[idx1] - ring[idx0]) * frac;
+}
 } // namespace
+
+void FixedBandpass::configure(float centerHz, float q, float sampleRate) {
+    float sr = std::max(8000.0f, sampleRate);
+    float fc = std::clamp(centerHz, 40.0f, sr * 0.44f);
+    float w0 = 2.0f * static_cast<float>(M_PI) * (fc / sr);
+    float sinW = std::sin(w0);
+    float cosW = std::cos(w0);
+    float alpha = sinW / (2.0f * std::max(0.25f, q));
+    float invA0 = 1.0f / (1.0f + alpha);
+
+    // Constant 0 dB peak gain bandpass (Audio EQ Cookbook)
+    b0 = alpha * invA0;
+    b2 = -alpha * invA0;
+    a1 = (-2.0f * cosW) * invA0;
+    a2 = (1.0f - alpha) * invA0;
+}
 
 SphericalCoord cartesianToSpherical(float x, float y, float z) {
     float distance = std::sqrt(x * x + y * y + z * z);
@@ -54,6 +81,19 @@ SpatializerNode::SpatializerNode() {
     mRevIrActiveR[kIrLength - 1] = 1.0f;
     mRevIrTargetL[kIrLength - 1] = 1.0f;
     mRevIrTargetR[kIrLength - 1] = 1.0f;
+    configureElevationFilters(48000);
+}
+
+void SpatializerNode::configureElevationFilters(int sampleRate) {
+    float sr = static_cast<float>(std::max(8000, sampleRate));
+    mOverheadBandL.configure(8000.0f, 1.15f, sr);
+    mOverheadBandR.configure(8000.0f, 1.15f, sr);
+    mChestBandL.configure(260.0f, 0.90f, sr);
+    mChestBandR.configure(260.0f, 0.90f, sr);
+    mElevSmoothCoeff = 1.0f - std::exp(-1.0f / (0.028f * sr));
+    mSmoothedTapL = std::clamp(sr * 0.0115f, 64.0f, static_cast<float>(kRoomDelaySize - 4));
+    mSmoothedTapR = std::clamp(sr * 0.0172f, 64.0f, static_cast<float>(kRoomDelaySize - 4));
+    mSmoothedShoulderTap = std::clamp(sr * 0.00085f, 8.0f, static_cast<float>(kShoulderDelaySize - 4));
 }
 
 void SpatializerNode::resetFilterStates() {
@@ -62,16 +102,26 @@ void SpatializerNode::resetFilterStates() {
     mRoomDelayL.fill(0.0f);
     mRoomDelayR.fill(0.0f);
     mRoomDelayIdx = 0;
+    mShoulderDelayL.fill(0.0f);
+    mShoulderDelayR.fill(0.0f);
+    mShoulderDelayIdx = 0;
+    mOverheadBandL.reset();
+    mOverheadBandR.reset();
+    mChestBandL.reset();
+    mChestBandR.reset();
     mLowpassStateL = 0.0f;
     mLowpassStateR = 0.0f;
     mRoomLpL = 0.0f;
     mRoomLpR = 0.0f;
+    mShoulderLpL = 0.0f;
+    mShoulderLpR = 0.0f;
     mCrossfadeFramesLeft = 0;
 }
 
 void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
     (void)maxBlockSize;
     mSampleRate = (sampleRate > 0) ? sampleRate : 48000;
+    configureElevationFilters(mSampleRate);
     resetFilterStates();
 
     mCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kCrossfadeTimeMs / 1000.0f)));
@@ -126,6 +176,10 @@ void SpatializerNode::setSpatializerEnabled(bool enabled) {
     mSpatializerEnabled.store(enabled, std::memory_order_relaxed);
 }
 
+void SpatializerNode::setEnhancedElevationEnabled(bool enhanced) {
+    mEnhancedElevation.store(enhanced, std::memory_order_relaxed);
+}
+
 void SpatializerNode::notifyOutputDeviceType(int type) {
     mDeviceType.store(type, std::memory_order_relaxed);
 }
@@ -145,6 +199,7 @@ void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
     int validSr = (sampleRate > 0) ? sampleRate : 48000;
     if (mSampleRate != validSr) {
         mSampleRate = validSr;
+        configureElevationFilters(mSampleRate);
         mLastAzimuth = -1000.0f;
         mLastElevation = -1000.0f;
     }
@@ -153,11 +208,9 @@ void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
 }
 
 float SpatializerNode::getDistanceGain(float distance) const {
-    // 1.8 m default orbit radius sits at unity (1.0f); close-in gives gentle +1.5 dB warmth;
-    // far edge (3.0 m) drops naturally without disappearing.
     if (distance <= 1.8f) {
         float closeness = std::clamp((1.8f - distance) / 1.8f, 0.0f, 1.0f);
-        return 1.0f + 0.18f * closeness;
+        return 1.0f + 0.16f * closeness;
     }
     float gain = 1.8f / std::max(1.8f, distance);
     return std::max(gain, 0.42f);
@@ -219,7 +272,6 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
             }
             mCrossfadeFramesLeft = 0;
         } else {
-            // Bake any mid-flight crossfade seamlessly into Active before setting new Target
             if (mCrossfadeFramesLeft > 0) {
                 float t = 1.0f - static_cast<float>(mCrossfadeFramesLeft) /
                           static_cast<float>(std::max(1, mCrossfadeFramesTotal));
@@ -242,29 +294,52 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
         }
     }
 
-    float distGain = getDistanceGain(target.distance);
-    float alpha = getDistanceLowpassAlpha(target.distance);
+    const float sr = static_cast<float>(std::max(8000, mSampleRate));
+    const float distGain = getDistanceGain(target.distance);
+    const float distAlpha = getDistanceLowpassAlpha(target.distance);
+    const float targetElevNorm = std::clamp(target.elevationDeg / 90.0f, -1.0f, 1.0f);
+    const float targetEnhMix = mEnhancedElevation.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
 
-    // Subtle pinna warmth for rear sources without muting high-end clarity
     float rearFactor = 0.0f;
     if (target.azimuthDeg > 90.0f && target.azimuthDeg < 270.0f) {
         rearFactor = 1.0f - std::abs(target.azimuthDeg - 180.0f) / 90.0f;
     }
-    float combinedAlpha = std::clamp(alpha * (1.0f - rearFactor * 0.28f), 0.25f, 1.0f);
+    const float baseAlpha = std::clamp(distAlpha * (1.0f - rearFactor * 0.26f), 0.25f, 1.0f);
 
-    // Room early-reflection tap offsets (~11.5 ms and ~17.2 ms scaled by sample rate)
-    const int delayTapL = std::clamp(static_cast<int>(mSampleRate * 0.0115f), 64, kRoomDelaySize - 1);
-    const int delayTapR = std::clamp(static_cast<int>(mSampleRate * 0.0172f), 64, kRoomDelaySize - 1);
     const float distRoomMix = kRoomAmbienceWet * (0.65f + 0.35f * std::clamp(target.distance / 3.0f, 0.0f, 1.0f));
     const float sideScale = kStereoSideBlend * std::clamp(1.1f - target.distance * 0.12f, 0.5f, 1.0f);
+    const float smoothCoeff = mElevSmoothCoeff;
 
     for (int32_t i = 0; i < numFrames; ++i) {
+        // Per-sample smoothing of elevation, curve strength, and reflection tap times (zero zipper noise)
+        mSmoothedElevNorm += smoothCoeff * (targetElevNorm - mSmoothedElevNorm);
+        mSmoothedEnhMix += smoothCoeff * (targetEnhMix - mSmoothedEnhMix);
+
+        const float upFactor = std::max(0.0f, mSmoothedElevNorm);
+        const float downFactor = std::max(0.0f, -mSmoothedElevNorm);
+
+        // Natural (+2.2 dB @ 8 kHz, +1.5 dB @ 260 Hz, 10.5% shoulder) vs Enhanced 3D (+3.8 dB, +2.5 dB, 14%)
+        const float maxOverheadAdd = 0.288f + mSmoothedEnhMix * (0.548f - 0.288f);
+        const float maxChestAdd = 0.188f + mSmoothedEnhMix * (0.333f - 0.188f);
+        const float maxShoulderWet = 0.105f + mSmoothedEnhMix * (0.140f - 0.105f);
+        const float maxTorsoShadow = 0.26f + mSmoothedEnhMix * (0.40f - 0.26f);
+
+        const float overheadAdd = maxOverheadAdd * upFactor * std::sqrt(std::max(upFactor, 1e-6f));
+        const float chestAdd = maxChestAdd * downFactor;
+        const float shoulderWet = maxShoulderWet * upFactor;
+
+        const float targetTapL = std::clamp(sr * (0.0115f - 0.0028f * upFactor + 0.0030f * downFactor), 64.0f, static_cast<float>(kRoomDelaySize - 4));
+        const float targetTapR = std::clamp(sr * (0.0172f - 0.0032f * upFactor + 0.0034f * downFactor), 64.0f, static_cast<float>(kRoomDelaySize - 4));
+        const float targetShoulderTap = std::clamp(sr * (0.00072f + 0.00023f * upFactor), 8.0f, static_cast<float>(kShoulderDelaySize - 4));
+        mSmoothedTapL += smoothCoeff * (targetTapL - mSmoothedTapL);
+        mSmoothedTapR += smoothCoeff * (targetTapR - mSmoothedTapR);
+        mSmoothedShoulderTap += smoothCoeff * (targetShoulderTap - mSmoothedShoulderTap);
+
         float dryL = buffer[i * 2];
         float dryR = buffer[i * 2 + 1];
         float mid = (dryL + dryR) * 0.5f;
         float side = (dryL - dryR) * 0.5f;
 
-        // Push mono mid sample into doubled linear history
         mHistIdx = (mHistIdx + 1) & (kIrLength - 1);
         mMonoHistory[mHistIdx] = mid;
         mMonoHistory[mHistIdx + kIrLength] = mid;
@@ -295,23 +370,43 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
             outR = dot128(histPtr, mRevIrTargetR.data());
         }
 
-        // Distance + subtle rear pinna filter
-        if (combinedAlpha < 0.995f) {
-            mLowpassStateL = combinedAlpha * outL + (1.0f - combinedAlpha) * mLowpassStateL;
-            mLowpassStateR = combinedAlpha * outR + (1.0f - combinedAlpha) * mLowpassStateR;
-            outL = mLowpassStateL;
-            outR = mLowpassStateR;
-        }
+        // Distance + rear pinna + smooth below-head torso acoustic shadowing
+        float combinedAlpha = std::clamp(baseAlpha * (1.0f - downFactor * maxTorsoShadow), 0.22f, 1.0f);
+        mLowpassStateL = combinedAlpha * outL + (1.0f - combinedAlpha) * mLowpassStateL;
+        mLowpassStateR = combinedAlpha * outR + (1.0f - combinedAlpha) * mLowpassStateR;
+        outL = mLowpassStateL;
+        outR = mLowpassStateR;
 
-        // Clean level matching without tanh saturation crushing ILD contrast
-        float spatialL = outL * distGain * kWetGainBoost;
-        float spatialR = outR * distGain * kWetGainBoost;
+        // Click-free parallel fixed-pole elevation shelving (8 kHz overhead air + 260 Hz chest/floor body)
+        float hiL = mOverheadBandL.process(outL);
+        float hiR = mOverheadBandR.process(outR);
+        float loL = mChestBandL.process(outL);
+        float loR = mChestBandR.process(outR);
+        outL += hiL * overheadAdd + loL * chestAdd;
+        outR += hiR * overheadAdd + loR * chestAdd;
 
-        // Cross-ear early reflection ambience for out-of-head acoustic stage
+        // Soft low-pass-damped shoulder bounce (~0.85 ms, <15% wet) for natural overhead height cue
+        mShoulderDelayL[mShoulderDelayIdx] = outL;
+        mShoulderDelayR[mShoulderDelayIdx] = outR;
+        float shRawL = readDelayFrac(mShoulderDelayL, mShoulderDelayIdx, mSmoothedShoulderTap);
+        float shRawR = readDelayFrac(mShoulderDelayR, mShoulderDelayIdx, mSmoothedShoulderTap);
+        mShoulderDelayIdx = (mShoulderDelayIdx + 1) & (kShoulderDelaySize - 1);
+
+        mShoulderLpL = 0.36f * shRawL + 0.64f * mShoulderLpL;
+        mShoulderLpR = 0.36f * shRawR + 0.64f * mShoulderLpR;
+        outL += mShoulderLpL * shoulderWet;
+        outR += mShoulderLpR * shoulderWet;
+
+        // Protect output headroom so elevation boosts never clip loud mastered tracks
+        float elevHeadroom = 1.0f / (1.0f + 0.28f * overheadAdd + 0.22f * chestAdd + 0.35f * shoulderWet);
+        float spatialL = outL * distGain * kWetGainBoost * elevHeadroom;
+        float spatialR = outR * distGain * kWetGainBoost * elevHeadroom;
+
+        // Elevation-coupled cross-ear early reflections (linearly interpolated fractional taps)
         mRoomDelayL[mRoomDelayIdx] = spatialL;
         mRoomDelayR[mRoomDelayIdx] = spatialR;
-        float reflL = mRoomDelayR[(mRoomDelayIdx - delayTapL) & (kRoomDelaySize - 1)];
-        float reflR = mRoomDelayL[(mRoomDelayIdx - delayTapR) & (kRoomDelaySize - 1)];
+        float reflL = readDelayFrac(mRoomDelayR, mRoomDelayIdx, mSmoothedTapL);
+        float reflR = readDelayFrac(mRoomDelayL, mRoomDelayIdx, mSmoothedTapR);
         mRoomDelayIdx = (mRoomDelayIdx + 1) & (kRoomDelaySize - 1);
 
         mRoomLpL = 0.35f * reflL + 0.65f * mRoomLpL;
