@@ -3,6 +3,7 @@
 #include "../dsp/DspChain.h"
 #include "../dsp/dynamics/GainNode.h"
 #include "../dsp/dynamics/Limiter.h"
+#include "../dsp/dynamics/NormalizerNode.h"
 #include "../dsp/eq/EqualizerNode.h"
 #include "../dsp/spatial/SpatializerNode.h"
 #include "MediaCodecDecoder.h"
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <oboe/Oboe.h>
+#include <vector>
 
 namespace arbiter {
 
@@ -25,6 +27,9 @@ public:
     void stop();
     void seekTo(int64_t positionMs);
     void setVolume(float volume);
+    void setBalance(float balance);
+    void setPlaybackSpeed(float speed);
+    void setNormalizationEnabled(bool enabled);
     void setEqEnabled(bool enabled);
     void setEqBandLevel(int bandIndex, float levelDb);
 
@@ -60,6 +65,14 @@ private:
     std::atomic<float> mRmsLeft{0.0f};
     std::atomic<float> mRmsRight{0.0f};
     std::atomic<int32_t> mUnderrunCount{0};
+    std::atomic<float> mPlaybackSpeed{1.0f};
+    std::atomic<bool> mResetResampler{false};
+
+    // Audio-thread-only pre-allocated stereo frame cache for varispeed resampling
+    static constexpr size_t kResampleCapacityFrames = 8192;
+    std::vector<float> mResampleBuf;
+    size_t mResampleCachedFrames = 0;
+    double mResamplePhase = 0.0;
 
     std::unique_ptr<RingAudioBuffer> mAudioBuffer;
     std::unique_ptr<MediaCodecDecoder> mDecoder;
@@ -68,6 +81,7 @@ private:
     GainNode* mGainNode = nullptr;
     EqualizerNode* mEqualizerNode = nullptr;
     SpatializerNode* mSpatializerNode = nullptr;
+    NormalizerNode* mNormalizerNode = nullptr;
     Limiter* mLimiterNode = nullptr;
 };
 
