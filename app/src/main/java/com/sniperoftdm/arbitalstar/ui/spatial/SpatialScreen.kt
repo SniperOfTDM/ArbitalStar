@@ -95,6 +95,7 @@ fun SpatialScreen(
     val outputDeviceType by spatialViewModel.outputDeviceType.collectAsStateWithLifecycle()
     val allowSpeakerPreview by spatialViewModel.allowSpeakerPreview.collectAsStateWithLifecycle()
     val enhancedElevation by spatialViewModel.enhancedElevation.collectAsStateWithLifecycle()
+    val audioGlazeEnabled by playbackViewModel.audioGlazeEnabled.collectAsStateWithLifecycle()
     val orbitSpeed by spatialViewModel.orbitSpeed.collectAsStateWithLifecycle()
     val activeChoreography by spatialViewModel.activeChoreography.collectAsStateWithLifecycle()
     val activeSnapPreset by spatialViewModel.activeSnapPreset.collectAsStateWithLifecycle()
@@ -354,10 +355,11 @@ fun SpatialScreen(
                     )
                 }
 
-                // Quick Pills: Hold-to-Compare Stereo A/B + Natural / Enhanced 3D Depth Curve
+                // Quick Pills: Hold-to-Compare Stereo A/B + Depth Curve + Audio Glaze Smoother
                 if (hrtfVisualActive) {
                     val pillShape = RoundedCornerShape(999.dp)
                     Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -381,9 +383,9 @@ fun SpatialScreen(
                                         spatialViewModel.setCompareStereoHeld(false)
                                     }
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -392,11 +394,10 @@ fun SpatialScreen(
                                     .background(if (isComparingStereo) GlassClayTokens.Danger else accent)
                             )
                             Text(
-                                text = if (isComparingStereo) "RAW STEREO (A/B)" else "Hold Stereo A/B",
+                                text = if (isComparingStereo) "RAW STEREO" else "Stereo A/B",
                                 color = if (isComparingStereo) GlassClayTokens.TextPrimary else GlassClayTokens.TextSecondary,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                letterSpacing = 0.2.sp
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
 
@@ -415,13 +416,45 @@ fun SpatialScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     spatialViewModel.setEnhancedElevation(!enhancedElevation)
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (enhancedElevation) "Depth: 3D+" else "Depth: Natural",
+                                color = if (enhancedElevation) accent else GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(
+                                    if (audioGlazeEnabled) accent.copy(alpha = 0.20f) else Color(0x14FFFFFF)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (audioGlazeEnabled) accent.copy(alpha = 0.60f) else Color(0x28FFFFFF),
+                                    shape = pillShape
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.setAudioGlazeEnabled(!audioGlazeEnabled)
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (audioGlazeEnabled) accent else GlassClayTokens.TextMuted)
+                            )
                             Text(
-                                text = if (enhancedElevation) "Depth: Enhanced 3D" else "Depth: Natural",
-                                color = if (enhancedElevation) accent else GlassClayTokens.TextSecondary,
+                                text = if (audioGlazeEnabled) "Glaze ON" else "Glaze OFF",
+                                color = if (audioGlazeEnabled) accent else GlassClayTokens.TextSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
