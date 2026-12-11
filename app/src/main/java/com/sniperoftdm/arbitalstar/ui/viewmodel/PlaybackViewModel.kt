@@ -9,7 +9,14 @@ import com.sniperoftdm.arbitalstar.app.ArtworkResult
 import com.sniperoftdm.arbitalstar.app.DemoTrackGenerator
 import com.sniperoftdm.arbitalstar.app.TrackOverridesStore
 import com.sniperoftdm.arbitalstar.app.TrackTagOverride
+import com.sniperoftdm.arbitalstar.engine.GeneratorConfig
+import com.sniperoftdm.arbitalstar.engine.LoopBehavior
+import com.sniperoftdm.arbitalstar.engine.PositionMode
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
+import com.sniperoftdm.arbitalstar.engine.SpatialKeyframe
+import com.sniperoftdm.arbitalstar.engine.SpatialPath
+import com.sniperoftdm.arbitalstar.engine.SphericalPosition
+import com.sniperoftdm.arbitalstar.engine.TransitionProfile
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityExtractor
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityInfo
 import com.sniperoftdm.arbitalstar.extractors.LyricsExtractor
@@ -69,6 +76,9 @@ class PlaybackViewModel(
     val durationMs: StateFlow<Long> = spatialEngine.durationMs
     val isHrtfEnabled: StateFlow<Boolean> = spatialEngine.isEnabled
     val eqEnabled: StateFlow<Boolean> = spatialEngine.eqEnabled
+    val audioBalance: StateFlow<Float> = spatialEngine.balance
+    val playbackSpeed: StateFlow<Float> = spatialEngine.playbackSpeed
+    val normalizationEnabled: StateFlow<Boolean> = spatialEngine.normalizationEnabled
     val appSettings: StateFlow<AppSettings> = settingsStore.settings
 
     val shuffleEnabled: StateFlow<Boolean> = queueManager.state
@@ -124,6 +134,11 @@ class PlaybackViewModel(
     private var permissionBootstrapped = false
 
     init {
+        val initialSettings = settingsStore.settings.value
+        spatialEngine.setBalance(initialSettings.audioBalance)
+        spatialEngine.setPlaybackSpeed(initialSettings.playbackSpeed)
+        spatialEngine.setNormalizationEnabled(initialSettings.normalizationEnabled)
+
         spatialEngine.setOnTrackCompletedListener {
             viewModelScope.launch {
                 if (_sleepTimer.value.stopAfterCurrentTrack) {
@@ -531,6 +546,57 @@ class PlaybackViewModel(
 
     fun cycleRepeat() {
         queueManager.cycleRepeatMode()
+    }
+
+    fun setAudioBalance(balance: Float) {
+        val clamped = balance.coerceIn(-1f, 1f)
+        settingsStore.setAudioBalance(clamped)
+        spatialEngine.setBalance(clamped)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        settingsStore.setPlaybackSpeed(clamped)
+        spatialEngine.setPlaybackSpeed(clamped)
+    }
+
+    fun setNormalizationEnabled(enabled: Boolean) {
+        settingsStore.setNormalizationEnabled(enabled)
+        spatialEngine.setNormalizationEnabled(enabled)
+    }
+
+    fun applySlowedAnd8D() {
+        setPlaybackSpeed(0.85f)
+        spatialEngine.setEnabled(true)
+        val steps = 24
+        val keyframes = (0 until steps).map { idx ->
+            val az = (idx * 360f) / steps
+            SpatialKeyframe(
+                position = SphericalPosition(az, 0f, 1.85f).toCartesian(),
+                durationMs = 460L,
+                transitionProfile = TransitionProfile.GLIDE
+            )
+        }
+        spatialEngine.startAlgorithmicPath(
+            SpatialPath(
+                keyframes = keyframes,
+                loopBehavior = LoopBehavior.LOOP,
+                name = "Slowed + 8D Orbit",
+                config = GeneratorConfig(
+                    seed = 85L,
+                    stepCount = steps,
+                    positionMode = PositionMode.FREE_RANGE,
+                    transitionProfile = TransitionProfile.GLIDE,
+                    speedMultiplier = 0.75f
+                )
+            )
+        )
+    }
+
+    fun resetSoundTuning() {
+        setAudioBalance(0f)
+        setPlaybackSpeed(1f)
+        setNormalizationEnabled(false)
     }
 
     /** Synchronous exact-millisecond flush for Activity.onStop(). */
