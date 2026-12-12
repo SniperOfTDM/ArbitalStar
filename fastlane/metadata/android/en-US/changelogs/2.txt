@@ -1,0 +1,4 @@
+v1.0.1:
+- Disabled Android dependenciesInfo signing block for clean F-Droid & reproducible builds
+- Added full Fastlane store metadata (descriptions, icon, feature graphic, and screenshots)
+- Added structured GitHub issue templates & contributing guidelines
