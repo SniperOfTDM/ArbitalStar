@@ -97,13 +97,26 @@ class TrackOverridesStore(context: Context) {
         return TrackCoverOverride(mode, path)
     }
 
-    fun saveCustomCoverBytes(trackId: Long, bytes: ByteArray): File {
+    fun saveCustomCoverBytes(trackId: Long, bytes: ByteArray): File? {
+        if (coversDir.usableSpace < bytes.size.toLong() + MIN_FREE_STORAGE_BYTES) return null
         val outFile = File(coversDir, "cover_${trackId}_${System.currentTimeMillis()}.jpg")
-        // Remove previous custom cover file for this track if any
-        getCoverOverride(trackId).filePath?.let { old ->
-            runCatching { File(old).delete() }
+        val tmpFile = File(coversDir, "cover_${trackId}.tmp")
+        val ok = runCatching {
+            tmpFile.writeBytes(bytes)
+            if (!tmpFile.renameTo(outFile)) {
+                outFile.writeBytes(bytes)
+            }
+            true
+        }.getOrDefault(false)
+        if (tmpFile.exists()) runCatching { tmpFile.delete() }
+        if (!ok) {
+            runCatching { outFile.delete() }
+            return null
         }
-        outFile.writeBytes(bytes)
+        // Remove previous custom cover file only after the new one is safely on disk
+        getCoverOverride(trackId).filePath?.let { old ->
+            if (old != outFile.absolutePath) runCatching { File(old).delete() }
+        }
         prefs.edit()
             .putString(coverModeKey(trackId), CoverOverrideMode.CUSTOM_FILE.name)
             .putString(coverPathKey(trackId), outFile.absolutePath)
@@ -153,7 +166,17 @@ class TrackOverridesStore(context: Context) {
             return false
         }
 
-        internalFile.writeText(trimmed, Charsets.UTF_8)
+        if (lyricsDir.usableSpace < MIN_FREE_STORAGE_BYTES) return false
+        val tmpInternal = File(lyricsDir, "lyrics_${track.id}.tmp")
+        val wroteInternal = runCatching {
+            tmpInternal.writeText(trimmed, Charsets.UTF_8)
+            if (!tmpInternal.renameTo(internalFile)) {
+                internalFile.writeText(trimmed, Charsets.UTF_8)
+            }
+            true
+        }.getOrDefault(false)
+        if (tmpInternal.exists()) runCatching { tmpInternal.delete() }
+        if (!wroteInternal) return false
 
         // Best-effort sidecar write alongside local file
         var wroteSidecar = false
@@ -183,5 +206,6 @@ class TrackOverridesStore(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "arbiter_track_overrides"
+        private const val MIN_FREE_STORAGE_BYTES = 2L * 1024L * 1024L
     }
 }

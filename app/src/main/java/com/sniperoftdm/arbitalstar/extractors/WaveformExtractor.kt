@@ -193,6 +193,7 @@ class WaveformExtractor(private val context: Context) {
 
     private fun writePersisted(track: Track, data: WaveformData) {
         if (track.id < 0L) return // Don't persist synthetic demo tracks
+        if (storageDir.usableSpace < MIN_FREE_STORAGE_BYTES) return
         runCatching {
             val buf = ByteArray(PERSIST_FILE_BYTES)
             buf[0] = MAGIC_0
@@ -208,10 +209,13 @@ class WaveformExtractor(private val context: Context) {
             }
             val target = persistFileFor(track.id)
             val tmp = File(storageDir, "wf_${track.id}.tmp")
-            tmp.writeBytes(buf)
-            if (!tmp.renameTo(target)) {
-                target.writeBytes(buf)
-                tmp.delete()
+            try {
+                tmp.writeBytes(buf)
+                if (!tmp.renameTo(target)) {
+                    target.writeBytes(buf)
+                }
+            } finally {
+                if (tmp.exists()) tmp.delete()
             }
         }
     }
@@ -372,7 +376,7 @@ class WaveformExtractor(private val context: Context) {
                             outBuf.limit(info.offset + info.size)
                             val shortBuf = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                             val totalShorts = shortBuf.remaining()
-                            val ch = channels.coerceIn(1, 2)
+                            val ch = channels.coerceAtLeast(1)
                             val frames = (totalShorts / ch).coerceAtMost(512)
                             if (frames > 0) {
                                 var sumSq = 0f
@@ -380,7 +384,7 @@ class WaveformExtractor(private val context: Context) {
                                 var lp = 0f
                                 for (f in 0 until frames) {
                                     val l = shortBuf.get(f * ch) / 32768f
-                                    val mono = if (ch == 2) {
+                                    val mono = if (ch >= 2) {
                                         val r = shortBuf.get(f * ch + 1) / 32768f
                                         (l + r) * 0.5f
                                     } else {
@@ -491,6 +495,7 @@ class WaveformExtractor(private val context: Context) {
     companion object {
         const val BAR_COUNT = 72
         private const val FAST_CODEC_WINDOWS = 36
+        private const val MIN_FREE_STORAGE_BYTES = 4L * 1024L * 1024L
         private const val PERSIST_DIR_NAME = "waveform_meta"
         private const val PERSIST_FILE_BYTES = 12 + BAR_COUNT * 2 // 4-byte magic + 8-byte duration + 144 quantized bytes
         private const val MAGIC_0: Byte = 'A'.code.toByte()
