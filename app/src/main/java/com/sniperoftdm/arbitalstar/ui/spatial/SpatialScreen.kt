@@ -341,7 +341,18 @@ fun SpatialScreen(
                         accent = accent,
                         onDragStart = { snapAnimJob?.cancel() },
                         onDragSpherical = { az, distM ->
-                            spatialViewModel.setSourceSpherical(az, displayElevationDeg, distM)
+                            // If user drags horizontally while pinned at zenith/nadir (+/-90°),
+                            // tilt elevation smoothly off the pole so the orb moves freely instead of locking at center.
+                            val absEl = kotlin.math.abs(displayElevationDeg)
+                            val dragEl = if (absEl > 72f && distM > 0.22f) {
+                                val sign = if (displayElevationDeg >= 0f) 1f else -1f
+                                val radialFrac = ((distM - 0.22f) / (SpatialViewModel.MAX_DISTANCE_M - 0.22f))
+                                    .coerceIn(0f, 1f)
+                                sign * (72f - radialFrac * 38f)
+                            } else {
+                                displayElevationDeg
+                            }
+                            spatialViewModel.setSourceSpherical(az, dragEl, distM)
                         },
                         onDragEnd = {},
                         modifier = Modifier

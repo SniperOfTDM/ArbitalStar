@@ -242,8 +242,12 @@ fun SpatialStageCanvas(
 
             val elRad = elevationDeg * (PI.toFloat() / 180f)
             val elevNorm = (elevationDeg / 90f).coerceIn(-1f, 1f)
-            // Exact cos(el) horizontal projection: smoothly converges to head center at +/-90° (zero pole teleport)
-            val horizProj = cos(elRad).coerceIn(0f, 1f)
+            // Exact cos(el) horizontal projection at rest; keep a small floor while dragging off poles
+            val horizProj = if (isDragging) {
+                cos(elRad).coerceIn(0.26f, 1f)
+            } else {
+                cos(elRad).coerceIn(0f, 1f)
+            }
             val targetFloorX = cx + nx * maxR * horizProj
             val targetFloorY = cy + ny * maxR * horizProj
             val liftPx = -sin(elRad) * (w * 0.16f)
