@@ -52,6 +52,14 @@ class ArtworkLoader(
         cache.remove(trackId)
     }
 
+    fun trimCache(aggressive: Boolean) {
+        if (aggressive) {
+            cache.evictAll()
+        } else {
+            cache.trimToSize(12)
+        }
+    }
+
     fun getCached(track: Track?): ArtworkResult {
         if (track == null) return ArtworkResult()
         return cache.get(track.id) ?: ArtworkResult(

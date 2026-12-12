@@ -69,6 +69,14 @@ class WaveformExtractor(private val context: Context) {
 
     fun getCached(trackId: Long): WaveformData? = cache.get(trackId)
 
+    fun trimCache(aggressive: Boolean) {
+        if (aggressive) {
+            cache.evictAll()
+        } else {
+            cache.trimToSize(12)
+        }
+    }
+
     fun hasPersisted(track: Track): Boolean {
         val file = persistFileFor(track.id)
         if (!file.isFile || file.length() != PERSIST_FILE_BYTES.toLong()) return false
