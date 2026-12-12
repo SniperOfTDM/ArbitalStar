@@ -18,6 +18,14 @@ data class WheelColorSwatch(
 }
 
 @Immutable
+enum class ProgressBarStyle(val label: String, val subtitle: String) {
+    CLASSIC("Classic", "Sleek glass pill slider"),
+    LIQUID_WAVE("Liquid Wave", "Animated glowing sine ribbon"),
+    STUDIO_METER("Studio Meter", "Segmented LED hardware blocks"),
+    ADAPTIVE_WAVEFORM("Adaptive", "Persistent track waveform & bass bloom")
+}
+
+@Immutable
 data class AppSettings(
     val showAudioQualityBadge: Boolean = true,
     val randomizeWheelColors: Boolean = false,
@@ -27,7 +35,8 @@ data class AppSettings(
     val normalizationEnabled: Boolean = false,
     val audioGlazeEnabled: Boolean = true,
     val minTrackDurationSec: Int = 0,
-    val hasVerifiedLocalLibrary: Boolean = false
+    val hasVerifiedLocalLibrary: Boolean = false,
+    val progressBarStyle: ProgressBarStyle = ProgressBarStyle.ADAPTIVE_WAVEFORM
 ) {
     fun colorForRoute(route: String): Color {
         val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
@@ -111,6 +120,11 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(hasVerifiedLocalLibrary = true)
     }
 
+    fun setProgressBarStyle(style: ProgressBarStyle) {
+        prefs.edit().putString(KEY_PROGRESS_BAR_STYLE, style.name).apply()
+        _settings.value = _settings.value.copy(progressBarStyle = style)
+    }
+
     fun setWheelColorForRoute(route: String, argb: Long) {
         val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
             put(route, argb)
@@ -155,6 +169,9 @@ class AppSettingsStore(context: Context) {
         val audioGlaze = prefs.getBoolean(KEY_AUDIO_GLAZE, true)
         val minDurationSec = prefs.getInt(KEY_MIN_TRACK_DURATION_SEC, 0).coerceIn(0, 300)
         val hasVerifiedLocalLibrary = prefs.getBoolean(KEY_HAS_VERIFIED_LOCAL_LIBRARY, false)
+        val barStyleName = prefs.getString(KEY_PROGRESS_BAR_STYLE, ProgressBarStyle.ADAPTIVE_WAVEFORM.name)
+        val barStyle = runCatching { ProgressBarStyle.valueOf(barStyleName ?: "") }
+            .getOrDefault(ProgressBarStyle.ADAPTIVE_WAVEFORM)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             prefs.getLong(routeColorKey(route), def)
         }
@@ -167,7 +184,8 @@ class AppSettingsStore(context: Context) {
             normalizationEnabled = normalization,
             audioGlazeEnabled = audioGlaze,
             minTrackDurationSec = minDurationSec,
-            hasVerifiedLocalLibrary = hasVerifiedLocalLibrary
+            hasVerifiedLocalLibrary = hasVerifiedLocalLibrary,
+            progressBarStyle = barStyle
         )
     }
 
@@ -183,5 +201,6 @@ class AppSettingsStore(context: Context) {
         private const val KEY_AUDIO_GLAZE = "audio_glaze_smoother"
         private const val KEY_MIN_TRACK_DURATION_SEC = "min_track_duration_sec"
         private const val KEY_HAS_VERIFIED_LOCAL_LIBRARY = "has_verified_local_library"
+        private const val KEY_PROGRESS_BAR_STYLE = "progress_bar_style"
     }
 }

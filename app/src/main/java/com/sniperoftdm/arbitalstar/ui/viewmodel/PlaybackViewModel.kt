@@ -8,6 +8,7 @@ import com.sniperoftdm.arbitalstar.app.AppSettingsStore
 import com.sniperoftdm.arbitalstar.app.ArtworkLoader
 import com.sniperoftdm.arbitalstar.app.ArtworkResult
 import com.sniperoftdm.arbitalstar.app.DemoTrackGenerator
+import com.sniperoftdm.arbitalstar.app.ProgressBarStyle
 import com.sniperoftdm.arbitalstar.app.TrackOverridesStore
 import com.sniperoftdm.arbitalstar.app.TrackTagOverride
 import com.sniperoftdm.arbitalstar.engine.GeneratorConfig
@@ -64,6 +65,16 @@ data class BatchLyricsState(
     val processed: Int = 0,
     val total: Int = 0,
     val found: Int = 0,
+    val skipped: Int = 0,
+    val currentTitle: String = "",
+    val finishedSummary: String? = null
+)
+
+data class BatchWaveformState(
+    val isRunning: Boolean = false,
+    val processed: Int = 0,
+    val total: Int = 0,
+    val parsed: Int = 0,
     val skipped: Int = 0,
     val currentTitle: String = "",
     val finishedSummary: String? = null
@@ -151,10 +162,14 @@ class PlaybackViewModel(
     private val _batchLyrics = MutableStateFlow(BatchLyricsState())
     val batchLyrics: StateFlow<BatchLyricsState> = _batchLyrics.asStateFlow()
 
+    private val _batchWaveforms = MutableStateFlow(BatchWaveformState())
+    val batchWaveforms: StateFlow<BatchWaveformState> = _batchWaveforms.asStateFlow()
+
     private val engineMutex = Mutex()
     private var waveformJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var batchLyricsJob: Job? = null
+    private var batchWaveformJob: Job? = null
     private var preloadedNextTrackId: Long = Long.MIN_VALUE
     @Volatile
     private var isRestoringSession = false
@@ -313,7 +328,8 @@ class PlaybackViewModel(
                 val activeDur = if (dur > 0L) dur else q.currentItem?.track?.durationMs ?: 0L
                 val remainingMs = activeDur - pos
                 val nextTrack = q.nextItem?.track
-                if (nextTrack != null &&
+                if (appSettings.value.progressBarStyle == ProgressBarStyle.ADAPTIVE_WAVEFORM &&
+                    nextTrack != null &&
                     nextTrack.id != q.currentItem?.track?.id &&
                     activeDur > 0L &&
                     remainingMs in 0L..WAVEFORM_PRELOAD_WINDOW_MS &&
@@ -330,6 +346,9 @@ class PlaybackViewModel(
 
     private fun loadWaveformForTrack(track: Track) {
         waveformJob?.cancel()
+        if (appSettings.value.progressBarStyle != ProgressBarStyle.ADAPTIVE_WAVEFORM) {
+            return
+        }
         val cached = waveformExtractor.getCached(track.id)
         if (cached != null) {
             _currentWaveform.value = cached
@@ -340,6 +359,13 @@ class PlaybackViewModel(
             if (queueManager.currentItem.value?.track?.id == track.id) {
                 _currentWaveform.value = extracted
             }
+        }
+    }
+
+    fun setProgressBarStyle(style: ProgressBarStyle) {
+        settingsStore.setProgressBarStyle(style)
+        if (style == ProgressBarStyle.ADAPTIVE_WAVEFORM) {
+            queueManager.currentItem.value?.track?.let { loadWaveformForTrack(it) }
         }
     }
 
@@ -543,6 +569,76 @@ class PlaybackViewModel(
         _batchLyrics.value = cur.copy(
             isRunning = false,
             finishedSummary = "Stopped · ${cur.found} fetched so far (${cur.processed}/${cur.total})"
+        )
+    }
+
+    fun startBatchParseWaveforms() {
+        if (_batchWaveforms.value.isRunning) return
+        batchWaveformJob?.cancel()
+        batchWaveformJob = viewModelScope.launch {
+            val allTracks = libraryRepository.observeTracks(TrackSort.TITLE, SortDirection.ASCENDING).first()
+            if (allTracks.isEmpty()) {
+                _batchWaveforms.value = BatchWaveformState(finishedSummary = "No local songs found in library")
+                return@launch
+            }
+
+            var processed = 0
+            var parsed = 0
+            var skipped = 0
+            _batchWaveforms.value = BatchWaveformState(
+                isRunning = true,
+                processed = 0,
+                total = allTracks.size,
+                parsed = 0,
+                skipped = 0,
+                currentTitle = allTracks.first().title
+            )
+
+            for (track in allTracks) {
+                if (!isActive) break
+                _batchWaveforms.value = _batchWaveforms.value.copy(currentTitle = track.title)
+
+                val alreadySaved = withContext(Dispatchers.IO) {
+                    waveformExtractor.hasPersisted(track)
+                }
+                if (alreadySaved) {
+                    skipped++
+                } else {
+                    val ok = waveformExtractor.extractAndPersist(track)
+                    if (ok) {
+                        parsed++
+                        if (queueManager.currentItem.value?.track?.id == track.id) {
+                            waveformExtractor.getCached(track.id)?.let { _currentWaveform.value = it }
+                        }
+                    }
+                }
+
+                processed++
+                _batchWaveforms.value = _batchWaveforms.value.copy(
+                    processed = processed,
+                    parsed = parsed,
+                    skipped = skipped
+                )
+            }
+
+            _batchWaveforms.value = BatchWaveformState(
+                isRunning = false,
+                processed = processed,
+                total = allTracks.size,
+                parsed = parsed,
+                skipped = skipped,
+                finishedSummary = "Done · $parsed parsed, $skipped already saved (${allTracks.size} total)"
+            )
+        }
+    }
+
+    fun cancelBatchParseWaveforms() {
+        batchWaveformJob?.cancel()
+        batchWaveformJob = null
+        val cur = _batchWaveforms.value
+        _batchWaveforms.value = cur.copy(
+            isRunning = false,
+            finishedSummary = "Stopped · ${cur.parsed} saved so far (${cur.processed}/${cur.total})"
         )
     }
 

@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
@@ -54,13 +55,30 @@ data class WaveformData(
  */
 class WaveformExtractor(private val context: Context) {
 
-    private val cache = object : LruCache<Long, WaveformData>(24) {}
+    private val cache = object : LruCache<Long, WaveformData>(48) {}
     private val inFlight = ConcurrentHashMap<Long, Boolean>()
+    private val storageDir: File by lazy {
+        File(context.filesDir, PERSIST_DIR_NAME).apply { mkdirs() }
+    }
 
     fun getCached(trackId: Long): WaveformData? = cache.get(trackId)
 
+    fun hasPersisted(track: Track): Boolean {
+        val file = persistFileFor(track.id)
+        if (!file.isFile || file.length() != PERSIST_FILE_BYTES.toLong()) return false
+        return readPersistedHeaderDuration(file) == track.durationMs
+    }
+
+    fun persistedCount(): Int =
+        storageDir.listFiles { f -> f.isFile && f.name.endsWith(".bin") }?.size ?: 0
+
     suspend fun extract(track: Track): WaveformData = withContext(Dispatchers.IO) {
         cache.get(track.id)?.let { return@withContext it }
+
+        readPersisted(track)?.let { persisted ->
+            cache.put(track.id, persisted)
+            return@withContext persisted
+        }
 
         val computed = runCatching {
             val wavFile = resolveWavFile(track)
@@ -69,10 +87,38 @@ class WaveformExtractor(private val context: Context) {
             } else {
                 extractViaMediaCodec(track)
             }
-        }.getOrNull() ?: deterministicFallbackWaveform(track.id)
+        }.getOrNull()
 
+        if (computed != null) {
+            writePersisted(track, computed)
+            cache.put(track.id, computed)
+            return@withContext computed
+        }
+
+        val fallback = deterministicFallbackWaveform(track.id)
+        cache.put(track.id, fallback)
+        fallback
+    }
+
+    /**
+     * Decodes and permanently stores a track's acoustic waveform metadata if not already saved.
+     * Returns true when freshly decoded and persisted, false if decoding failed.
+     */
+    suspend fun extractAndPersist(track: Track): Boolean = withContext(Dispatchers.IO) {
+        if (hasPersisted(track)) return@withContext true
+
+        val computed = runCatching {
+            val wavFile = resolveWavFile(track)
+            if (wavFile != null) {
+                extractFromWavFile(track.id, wavFile)
+            } else {
+                extractViaMediaCodec(track)
+            }
+        }.getOrNull() ?: return@withContext false
+
+        writePersisted(track, computed)
         cache.put(track.id, computed)
-        computed
+        true
     }
 
     suspend fun preload(track: Track) {
@@ -82,6 +128,66 @@ class WaveformExtractor(private val context: Context) {
             extract(track)
         } finally {
             inFlight.remove(track.id)
+        }
+    }
+
+    private fun persistFileFor(trackId: Long): File = File(storageDir, "wf_$trackId.bin")
+
+    private fun readPersistedHeaderDuration(file: File): Long? = runCatching {
+        RandomAccessFile(file, "r").use { raf ->
+            val hdr = ByteArray(12)
+            if (raf.read(hdr) < 12) return@use null
+            if (hdr[0] != MAGIC_0 || hdr[1] != MAGIC_1 || hdr[2] != MAGIC_2 || hdr[3] != MAGIC_3) {
+                return@use null
+            }
+            ByteBuffer.wrap(hdr, 4, 8).order(ByteOrder.LITTLE_ENDIAN).long
+        }
+    }.getOrNull()
+
+    private fun readPersisted(track: Track): WaveformData? {
+        val file = persistFileFor(track.id)
+        if (!file.isFile || file.length() != PERSIST_FILE_BYTES.toLong()) return null
+        return runCatching {
+            val bytes = file.readBytes()
+            if (bytes.size != PERSIST_FILE_BYTES) return null
+            if (bytes[0] != MAGIC_0 || bytes[1] != MAGIC_1 || bytes[2] != MAGIC_2 || bytes[3] != MAGIC_3) {
+                return null
+            }
+            val savedDuration = ByteBuffer.wrap(bytes, 4, 8).order(ByteOrder.LITTLE_ENDIAN).long
+            if (savedDuration != track.durationMs) return null
+
+            val amps = FloatArray(BAR_COUNT) { i ->
+                (bytes[12 + i].toInt() and 0xFF) / 255f
+            }
+            val bass = FloatArray(BAR_COUNT) { i ->
+                (bytes[12 + BAR_COUNT + i].toInt() and 0xFF) / 255f
+            }
+            WaveformData(trackId = track.id, amplitudes = amps, bassIntensity = bass)
+        }.getOrNull()
+    }
+
+    private fun writePersisted(track: Track, data: WaveformData) {
+        if (track.id < 0L) return // Don't persist synthetic demo tracks
+        runCatching {
+            val buf = ByteArray(PERSIST_FILE_BYTES)
+            buf[0] = MAGIC_0
+            buf[1] = MAGIC_1
+            buf[2] = MAGIC_2
+            buf[3] = MAGIC_3
+            ByteBuffer.wrap(buf, 4, 8).order(ByteOrder.LITTLE_ENDIAN).putLong(track.durationMs)
+            for (i in 0 until BAR_COUNT) {
+                val a = (data.amplitudes.getOrElse(i) { 0.2f }.coerceIn(0f, 1f) * 255f).toInt()
+                val b = (data.bassIntensity.getOrElse(i) { 0f }.coerceIn(0f, 1f) * 255f).toInt()
+                buf[12 + i] = a.toByte()
+                buf[12 + BAR_COUNT + i] = b.toByte()
+            }
+            val target = persistFileFor(track.id)
+            val tmp = File(storageDir, "wf_${track.id}.tmp")
+            tmp.writeBytes(buf)
+            if (!tmp.renameTo(target)) {
+                target.writeBytes(buf)
+                tmp.delete()
+            }
         }
     }
 
@@ -343,5 +449,11 @@ class WaveformExtractor(private val context: Context) {
 
     companion object {
         const val BAR_COUNT = 72
+        private const val PERSIST_DIR_NAME = "waveform_meta"
+        private const val PERSIST_FILE_BYTES = 12 + BAR_COUNT * 2 // 4-byte magic + 8-byte duration + 144 quantized bytes
+        private const val MAGIC_0: Byte = 'A'.code.toByte()
+        private const val MAGIC_1: Byte = 'W'.code.toByte()
+        private const val MAGIC_2: Byte = 'F'.code.toByte()
+        private const val MAGIC_3: Byte = '1'.code.toByte()
     }
 }

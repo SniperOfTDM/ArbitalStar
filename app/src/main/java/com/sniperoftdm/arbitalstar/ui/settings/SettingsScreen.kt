@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sniperoftdm.arbitalstar.app.AppSettings
+import com.sniperoftdm.arbitalstar.app.ProgressBarStyle
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
@@ -82,6 +83,7 @@ fun SettingsScreen(
     val audioGlazeEnabled by playbackViewModel.audioGlazeEnabled.collectAsStateWithLifecycle()
     val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
     val batchLyrics by playbackViewModel.batchLyrics.collectAsStateWithLifecycle()
+    val batchWaveforms by playbackViewModel.batchWaveforms.collectAsStateWithLifecycle()
     val accent = LocalArtworkPalette.current.accent
     val haptic = LocalHapticFeedback.current
     val settingsStore = playbackViewModel.settingsStore
@@ -243,6 +245,171 @@ fun SettingsScreen(
                                     fontSize = 11.sp,
                                     maxLines = 1
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // CARD 0C: Batch Auto-Parse Persistent Adaptive Track Bars
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Auto-Parse Track Bars",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when {
+                                    batchWaveforms.isRunning ->
+                                        "Parsing ${batchWaveforms.processed}/${batchWaveforms.total} · ${batchWaveforms.parsed} saved"
+                                    batchWaveforms.finishedSummary != null ->
+                                        batchWaveforms.finishedSummary!!
+                                    else ->
+                                        "Pre-analyze & permanently store adaptive acoustic bars (~156 B/song) for instant loading."
+                                },
+                                color = if (batchWaveforms.isRunning || batchWaveforms.finishedSummary != null) accent else GlassClayTokens.TextSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (batchWaveforms.isRunning) {
+                                    playbackViewModel.cancelBatchParseWaveforms()
+                                } else {
+                                    playbackViewModel.startBatchParseWaveforms()
+                                }
+                            },
+                            isAccent = !batchWaveforms.isRunning,
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = if (batchWaveforms.isRunning) "Stop" else "Auto Parse",
+                                color = if (batchWaveforms.isRunning) GlassClayTokens.Danger else GlassClayTokens.TextOnAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (batchWaveforms.isRunning && batchWaveforms.total > 0) {
+                        val frac = (batchWaveforms.processed.toFloat() / batchWaveforms.total.toFloat()).coerceIn(0f, 1f)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0x22FFFFFF))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(frac)
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(accent)
+                                )
+                            }
+                            if (batchWaveforms.currentTitle.isNotBlank()) {
+                                Text(
+                                    text = "Parsing: ${batchWaveforms.currentTitle}",
+                                    color = GlassClayTokens.TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // CARD 0D: Playing Progress Bar Style (4 Selectable Variants)
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Playing Bar Style",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Pick your Now Playing scrubber — Adaptive uses persistent per-track acoustic bars.",
+                            color = GlassClayTokens.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    val styleRows = ProgressBarStyle.entries.chunked(2)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        styleRows.forEach { rowStyles ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowStyles.forEach { styleOption ->
+                                    val selected = settings.progressBarStyle == styleOption
+                                    val tileShape = RoundedCornerShape(16.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(tileShape)
+                                            .background(
+                                                if (selected) accent.copy(alpha = 0.16f) else Color(0x18FFFFFF)
+                                            )
+                                            .border(
+                                                width = if (selected) 1.3.dp else 1.dp,
+                                                color = if (selected) accent.copy(alpha = 0.72f) else Color(0x22FFFFFF),
+                                                shape = tileShape
+                                            )
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                playbackViewModel.setProgressBarStyle(styleOption)
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = styleOption.label,
+                                            color = if (selected) accent else GlassClayTokens.TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = styleOption.subtitle,
+                                            color = GlassClayTokens.TextSecondary,
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
+                                            maxLines = 2
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

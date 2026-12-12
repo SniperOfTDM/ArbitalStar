@@ -224,13 +224,15 @@ fun PlayerScreen(
                             onOpenSettings = onOpenSettings
                         )
 
-                        // Spotify-style acoustic bass/energy waveform seek bar (preloaded at <= 30s remaining)
+                        // Selectable Glass-Clay seek bar (Classic, Liquid Wave, Studio Meter, or Adaptive Waveform)
                         WaveformSeekBar(
                             positionMs = positionMs,
                             durationMs = effectiveDurationMs,
                             waveform = currentWaveform,
                             accent = accent,
-                            onSeekRelease = { targetMs -> playbackViewModel.seekTo(targetMs) }
+                            onSeekRelease = { targetMs -> playbackViewModel.seekTo(targetMs) },
+                            style = appSettings.progressBarStyle,
+                            isPlaying = isPlaying
                         )
                     }
 

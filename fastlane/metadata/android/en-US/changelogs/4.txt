@@ -1,0 +1,5 @@
+v1.0.3:
+- Persistent per-track acoustic waveform metadata (~156 B/song) stored across app restarts
+- Added Auto-Parse Track Bars in Settings (mirrors Auto-Fetch Lyrics) to pre-analyze your whole library
+- Added 4 selectable Playing Bar Styles: Classic glass pill, Liquid Wave, Studio Meter, and Adaptive Waveform
+- Adaptive waveform decoding is now skipped automatically when using non-adaptive bar styles
