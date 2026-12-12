@@ -53,7 +53,7 @@ Most Android music players rely on stock `MediaPlayer` / `AudioEffect` wrappers 
         <li><strong>Spatial Choreographies &amp; Gyro Lock</strong> — Animate sound sources smoothly along <em>Orbit</em>, <em>Dome Flyover</em>, <em>Figure-8</em>, <em>3D Helix</em>, <em>Random 3D</em>, or anchor the soundstage in physical space with <em>Gyro Lock</em>.</li>
         <li><strong>Glass-Clay UI &amp; Tactile Rotary Wheel</strong> — Adaptive artwork-driven color palettes (<code>AndroidX Palette</code>), haptic-tuned Glass-Clay controls, rotary wheel navigation, interactive waveform scrubbing, synced lyrics, and a quick queue peek sheet.</li>
         <li><strong>Native Sound Tuning, AutoEQ &amp; Audio Glaze</strong> — Real-time C++20 varispeed resampling (plus one-tap <em>Slowed + 8D</em>), L/R balance, 5-band RBJ peaking biquad EQ with a live response curve, 32-bar spectrum visualizer, built-in <strong>AutoEQ headphone profiles</strong> (<em>Harman, AirPods Pro, Sony XM5, HD 600</em>, and more), ReplayGain-style RMS loudness normalization, and toggleable <strong>Audio Glaze</strong> soft-knee mastering.</li>
-        <li><strong>Offline-First Local Library</strong> — Fast Room-backed local audio library with codec/bitrate telemetry, track details, and tag editing. No accounts, no telemetry, no cloud lock-in.</li>
+        <li><strong>Offline-First Local Library &amp; Transparent Network Use</strong> — Fast Room-backed local audio library with codec/bitrate telemetry, track details, and tag editing. Zero accounts, zero analytics, and zero trackers. The <code>INTERNET</code> permission is used <em>only</em> for optional metadata lookups: synced lyrics from <a href="https://lrclib.net">LRCLIB</a>, artist portraits via Deezer's public search API, and album cover search via iTunes.</li>
       </ul>
     </td>
   </tr>
@@ -105,6 +105,9 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
 - **Audio Glaze Mastering Ceiling** — Toggleable `18 Hz` high-pass DC blocker strips subsonic mud before a lowered soft-knee limiter and `tanh` ceiling, keeping bass-heavy tracks warm and crackle-free even when stacking EQ + spatial boost.
 - **Strict Real-Time Thread Discipline** — All UI parameters (position, EQ gains, speed, balance, toggles) cross JNI via `std::atomic` lock-free primitives; no mutexes or heap allocations ever block `onAudioReady`.
 
+> [!NOTE]
+> **Known Acoustic Limit (Why SOFA Import Is on the Roadmap):** ArbitalStar ships with the classic MIT Media Lab **KEMAR** dummy-head HRTF dataset. Because human ear pinnae vary significantly from person to person, a generic KEMAR HRTF sounds remarkably lifelike for many listeners while producing softer front/back or vertical height cues for others. Use headphones (not phone speakers) and try toggling **Enhanced Elevation**; personal SOFA HRTF import is planned so listeners can load ear-matched profiles.
+
 ---
 
 ## Roadmap
@@ -113,10 +116,12 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
 - [x] Interactive 3D spatial stage, vertical altitude rail, choreographies & Gyro Lock
 - [x] 5-band RBJ peaking EQ, AutoEQ headphone profiles, varispeed resampling, RMS normalizer & Audio Glaze limiter
 - [x] Glass-Clay Jetpack Compose UI, rotary wheel, waveform scrubber & synced lyrics
-- [ ] **AirPods Head Gestures & Dynamic Head-Tracking Spatial Audio** *(coming next — live BLE head-orientation & gesture control directly driving the KEMAR 3D soundstage)*
+- [ ] Gapless playback & crossfade engine
+- [ ] **AirPods Head Gestures & Dynamic Head-Tracking Spatial Audio** *(live BLE head-orientation & gesture control driving the KEMAR 3D soundstage)*
+- [ ] Host-side C++ DSP unit test suite & GitHub Actions CI
 - [ ] Custom SOFA / personal HRTF profile import
 - [ ] Parametric EQ with unlimited custom bands
-- [ ] Gapless playback & crossfade engine
+- [ ] F-Droid reproducible build submission
 
 ---
 
@@ -191,6 +196,13 @@ ArbitalStar builds on outstanding open audio research and libraries. Full notice
 </details>
 
 ---
+
+## Contributing & Feedback
+
+Found an audio glitch on specific headphones or Bluetooth codecs, or have an idea for the DSP engine?
+- [Report a Bug](https://github.com/SniperOfTDM/ArbitalStar/issues/new?template=bug_report.yml) *(includes fields for device, Android version & headphones)*
+- [Request a Feature](https://github.com/SniperOfTDM/ArbitalStar/issues/new?template=feature_request.yml)
+- Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request.
 
 ## License
 

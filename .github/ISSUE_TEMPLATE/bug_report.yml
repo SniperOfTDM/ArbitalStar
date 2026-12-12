@@ -1,0 +1,82 @@
+name: Bug Report
+description: Report an audio glitch, crash, or UI issue in ArbitalStar
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve ArbitalStar! Audio and Bluetooth behavior varies heavily across Android devices, so the hardware details below help us reproduce issues fast.
+
+  - type: input
+    id: app_version
+    attributes:
+      label: ArbitalStar Version
+      placeholder: "e.g. v1.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device Model
+      placeholder: "e.g. Pixel 8 Pro, Galaxy S24, Nothing Phone (2)"
+    validations:
+      required: true
+
+  - type: input
+    id: android_version
+    attributes:
+      label: Android Version
+      placeholder: "e.g. Android 15 (API 35)"
+    validations:
+      required: true
+
+  - type: input
+    id: headphones
+    attributes:
+      label: Headphones / Audio Output
+      description: Include connection type and Bluetooth codec if known.
+      placeholder: "e.g. AirPods Pro 2 (AAC), Sony WH-1000XM5 (LDAC), HD 600 via USB-C DAC, Phone Speaker"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: dsp_state
+    attributes:
+      label: Active DSP / Engine Features
+      description: Select everything that was turned ON when the bug happened.
+      options:
+        - label: 8D Audio / KEMAR HRTF
+        - label: Enhanced Elevation
+        - label: 3D Flight Path / Gyro Lock
+        - label: 5-Band Equalizer / AutoEQ
+        - label: Loudness Normalization
+        - label: Audio Glaze
+        - label: Custom Playback Speed (Varispeed)
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly (e.g., crackle on seek, underrun on Bluetooth reconnect, UI freeze).
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Play a local FLAC / MP3 / AAC track
+        2. Open 8D Audio and enable HRTF
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Audio File Format / Logcat (Optional)
+      description: Sample rate, codec (MP3/FLAC/AAC/OPUS), or relevant logcat lines if available.
+      render: text
