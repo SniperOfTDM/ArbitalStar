@@ -1,0 +1,4 @@
+- Added Neumann KU100 Studio full-sphere HRTF dataset (TH Koeln, -90 to +90 deg elevation, dead-flat bass & studio warmth)
+- Upgraded MIT KEMAR 710-direction HRTF with minimum-phase Diffuse-Field Equalization, eliminating the +16 dB ear-canal treble glare on headphones
+- Live lock-free HRTF dataset switcher (Neumann KU100 vs MIT KEMAR DF-EQ) in both 8D Audio and Settings with click-free 24 ms crossfade
+- Expanded personalized HRTF ear profiles to 5 sizes (XS 1.20x, S 1.12x, M 1.00x, L 0.91x, XL 0.84x) in the 30-second blind A-E Ear Test
