@@ -152,7 +152,7 @@ class OboeSpatialEngine(
                 context,
                 becomingNoisyReceiver,
                 IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
-                ContextCompat.RECEIVER_NOT_EXPORTED
+                ContextCompat.RECEIVER_EXPORTED
             )
             noisyReceiverRegistered = true
         }
@@ -459,6 +459,7 @@ class OboeSpatialEngine(
     }
 
     private fun updateOutputDevice() {
+        val previous = _outputDeviceType.value
         val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         var detected = OutputDeviceType.SPEAKER
         for (device in devices) {
@@ -480,6 +481,12 @@ class OboeSpatialEngine(
         _outputDeviceType.value = detected
         bridge.notifyOutputDeviceType(detected.toNativeInt())
         syncNativeSpatialEnabled()
+
+        // Guard against speaker blast if headphones/BT disconnect before ACTION_AUDIO_BECOMING_NOISY arrives
+        if (previous.isHeadphones && !detected.isHeadphones && _isPlaying.value) {
+            resumeOnFocusGain = false
+            pauseInternal(abandonFocus = true)
+        }
     }
 
     private fun isSpatialEffectivelyActive(): Boolean {
