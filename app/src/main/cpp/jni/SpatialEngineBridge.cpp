@@ -37,6 +37,28 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_loadAndStart(
     return gAudioPlayer->load(fd, offset, length, startPositionMs, autoPlay == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_preloadNext(
+        JNIEnv*, jobject, jint fd, jlong offset, jlong length) {
+    if (!gAudioPlayer) return JNI_FALSE;
+    return gAudioPlayer->preloadNext(fd, offset, length) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_clearPreloadedNext(JNIEnv*, jobject) {
+    if (gAudioPlayer) gAudioPlayer->clearPreloadedNext();
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setGaplessEnabled(JNIEnv*, jobject, jboolean enabled) {
+    if (gAudioPlayer) gAudioPlayer->setGaplessEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_consumeGaplessTransition(JNIEnv*, jobject) {
+    return (gAudioPlayer && gAudioPlayer->consumeGaplessTransition()) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_start(JNIEnv*, jobject) {
     if (gAudioPlayer) gAudioPlayer->start();

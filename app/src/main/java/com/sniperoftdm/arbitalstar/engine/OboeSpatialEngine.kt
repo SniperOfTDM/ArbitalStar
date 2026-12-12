@@ -82,9 +82,11 @@ class OboeSpatialEngine(
     override val audioGlazeEnabled: StateFlow<Boolean> = _audioGlazeEnabled.asStateFlow()
 
     private var currentPfd: ParcelFileDescriptor? = null
+    private var preloadedPfd: ParcelFileDescriptor? = null
     private var algorithmicJob: Job? = null
     private var playbackPollJob: Job? = null
     private var onTrackCompleted: (() -> Unit)? = null
+    private var onGaplessAdvanced: (() -> Unit)? = null
     private var completionNotified = false
     private var initialized = false
     private var noisyReceiverRegistered = false
@@ -178,6 +180,7 @@ class OboeSpatialEngine(
     override fun loadTrack(uri: String, startPositionMs: Long, autoPlay: Boolean): Boolean {
         if (!initialized) initialize()
 
+        clearPreloadedNextTrack()
         closeCurrentPfd()
         completionNotified = false
 
@@ -209,6 +212,38 @@ class OboeSpatialEngine(
         return ok
     }
 
+    override fun preloadNextTrack(uri: String): Boolean {
+        if (!initialized) return false
+        clearPreloadedNextTrack()
+        val pfd = openFileDescriptor(uri) ?: return false
+        if (pfd.statSize == 0L) {
+            runCatching { pfd.close() }
+            return false
+        }
+        val length = pfd.statSize.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val ok = bridge.preloadNext(pfd.fd, 0L, length)
+        if (ok) {
+            preloadedPfd = pfd
+        } else {
+            runCatching { pfd.close() }
+        }
+        return ok
+    }
+
+    override fun clearPreloadedNextTrack() {
+        bridge.clearPreloadedNext()
+        runCatching { preloadedPfd?.close() }
+        preloadedPfd = null
+    }
+
+    override fun setGaplessEnabled(enabled: Boolean) {
+        bridge.setGaplessEnabled(enabled)
+        if (!enabled) {
+            runCatching { preloadedPfd?.close() }
+            preloadedPfd = null
+        }
+    }
+
     override fun start() {
         if (!requestAudioFocus()) return
         resumeOnFocusGain = false
@@ -235,6 +270,7 @@ class OboeSpatialEngine(
     override fun stop() {
         resumeOnFocusGain = false
         bridge.stop()
+        clearPreloadedNextTrack()
         closeCurrentPfd()
         abandonAudioFocus()
         _isPlaying.value = false
@@ -437,6 +473,10 @@ class OboeSpatialEngine(
         onTrackCompleted = listener
     }
 
+    override fun setOnGaplessAdvancedListener(listener: (() -> Unit)?) {
+        onGaplessAdvanced = listener
+    }
+
     override fun release() {
         stopAlgorithmicPath()
         playbackPollJob?.cancel()
@@ -476,11 +516,22 @@ class OboeSpatialEngine(
                     _isPlaying.value = playing
                 }
                 if (playing) {
-                    _positionMs.value = bridge.getPositionMs()
-                    if (!completionNotified && bridge.isTrackFinished()) {
-                        completionNotified = true
-                        _isPlaying.value = false
-                        onTrackCompleted?.invoke()
+                    if (bridge.consumeGaplessTransition()) {
+                        // Promote preloaded FD to current FD and sync duration/position with zero audio pause
+                        closeCurrentPfd()
+                        currentPfd = preloadedPfd
+                        preloadedPfd = null
+                        _durationMs.value = bridge.getDurationMs()
+                        _positionMs.value = bridge.getPositionMs()
+                        completionNotified = false
+                        onGaplessAdvanced?.invoke()
+                    } else {
+                        _positionMs.value = bridge.getPositionMs()
+                        if (!completionNotified && bridge.isTrackFinished()) {
+                            completionNotified = true
+                            _isPlaying.value = false
+                            onTrackCompleted?.invoke()
+                        }
                     }
                 }
                 delay(100L)

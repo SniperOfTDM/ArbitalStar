@@ -23,6 +23,10 @@ public:
     ~OboeAudioPlayer() override;
 
     bool load(int fd, int64_t offset, int64_t length, int64_t startPositionMs, bool autoPlay);
+    bool preloadNext(int fd, int64_t offset, int64_t length);
+    void clearPreloadedNext();
+    void setGaplessEnabled(bool enabled);
+    bool consumeGaplessTransition();
     void start();
     void pause();
     void stop();
@@ -71,6 +75,12 @@ private:
     std::atomic<int32_t> mUnderrunCount{0};
     std::atomic<float> mPlaybackSpeed{1.0f};
     std::atomic<bool> mResetResampler{false};
+    std::atomic<bool> mGaplessEnabled{true};
+    std::atomic<int> mActiveSlot{0};
+    std::atomic<bool> mNextReady{false};
+    std::atomic<bool> mGaplessSwitched{false};
+    std::atomic<int64_t> mSlotDurationMs[2] = {0, 0};
+    std::atomic<int> mSlotSampleRate[2] = {48000, 48000};
 
     // Audio-thread-only pre-allocated stereo frame cache for varispeed & DAC rate resampling
     static constexpr size_t kResampleCapacityFrames = 16384;
@@ -78,8 +88,8 @@ private:
     size_t mResampleCachedFrames = 0;
     double mResamplePhase = 0.0;
 
-    std::unique_ptr<RingAudioBuffer> mAudioBuffer;
-    std::unique_ptr<MediaCodecDecoder> mDecoder;
+    std::unique_ptr<RingAudioBuffer> mBuffers[2];
+    std::unique_ptr<MediaCodecDecoder> mDecoders[2];
 
     DspChain mDspChain;
     GainNode* mGainNode = nullptr;

@@ -37,6 +37,9 @@ interface SpatialEngine {
 
     fun initialize(): Boolean
     fun loadTrack(uri: String, startPositionMs: Long = 0L, autoPlay: Boolean = true): Boolean
+    fun preloadNextTrack(uri: String): Boolean
+    fun clearPreloadedNextTrack()
+    fun setGaplessEnabled(enabled: Boolean)
     fun start()
     fun pause()
     fun stop()
@@ -66,5 +69,6 @@ interface SpatialEngine {
     fun getVisualizationState(): SpatialVisualizationState
 
     fun setOnTrackCompletedListener(listener: (() -> Unit)?)
+    fun setOnGaplessAdvancedListener(listener: (() -> Unit)?)
     fun release()
 }

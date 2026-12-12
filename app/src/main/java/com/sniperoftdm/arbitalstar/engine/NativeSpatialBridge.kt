@@ -28,6 +28,11 @@ class NativeSpatialEngine {
         autoPlay: Boolean
     ): Boolean
 
+    external fun preloadNext(fd: Int, offset: Long, length: Long): Boolean
+    external fun clearPreloadedNext()
+    external fun setGaplessEnabled(enabled: Boolean)
+    external fun consumeGaplessTransition(): Boolean
+
     external fun start()
     external fun pause()
     external fun stop()
@@ -63,6 +68,10 @@ interface SpatialBridge {
     fun destroy()
     fun initHrtfAssets(assetManager: AssetManager): Boolean
     fun load(fd: Int, offset: Long, length: Long, startPositionMs: Long, autoPlay: Boolean): Boolean
+    fun preloadNext(fd: Int, offset: Long, length: Long): Boolean
+    fun clearPreloadedNext()
+    fun setGaplessEnabled(enabled: Boolean)
+    fun consumeGaplessTransition(): Boolean
     fun start()
     fun pause()
     fun stop()
@@ -96,6 +105,11 @@ class OboeNativeSpatialBridge(
     override fun initHrtfAssets(assetManager: AssetManager): Boolean = native.initHrtfAssets(assetManager)
     override fun load(fd: Int, offset: Long, length: Long, startPositionMs: Long, autoPlay: Boolean): Boolean =
         native.loadAndStart(fd, offset, length, startPositionMs, autoPlay)
+    override fun preloadNext(fd: Int, offset: Long, length: Long): Boolean =
+        native.preloadNext(fd, offset, length)
+    override fun clearPreloadedNext() = native.clearPreloadedNext()
+    override fun setGaplessEnabled(enabled: Boolean) = native.setGaplessEnabled(enabled)
+    override fun consumeGaplessTransition(): Boolean = native.consumeGaplessTransition()
 
     override fun start() = native.start()
     override fun pause() = native.pause()
@@ -140,6 +154,10 @@ class FakeSpatialBridge : SpatialBridge {
         playing.set(autoPlay)
         return true
     }
+    override fun preloadNext(fd: Int, offset: Long, length: Long): Boolean = false
+    override fun clearPreloadedNext() = Unit
+    override fun setGaplessEnabled(enabled: Boolean) = Unit
+    override fun consumeGaplessTransition(): Boolean = false
 
     override fun start() { playing.set(true) }
     override fun pause() { playing.set(false) }

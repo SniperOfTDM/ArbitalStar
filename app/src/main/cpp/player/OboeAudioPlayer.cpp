@@ -13,7 +13,9 @@
 namespace arbiter {
 
 OboeAudioPlayer::OboeAudioPlayer() {
-    mAudioBuffer = std::make_unique<RingAudioBuffer>(48000 * 2);
+    // Pre-allocate dual 3-second @ 48 kHz stereo ring buffers for zero-alloc gapless handoff
+    mBuffers[0] = std::make_unique<RingAudioBuffer>(48000 * 3);
+    mBuffers[1] = std::make_unique<RingAudioBuffer>(48000 * 3);
     mResampleBuf.resize(kResampleCapacityFrames * 2, 0.0f);
 
     auto gainNode = std::make_unique<GainNode>();
@@ -118,7 +120,8 @@ void OboeAudioPlayer::onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Re
                 std::this_thread::sleep_for(std::chrono::milliseconds(120));
             }
             std::lock_guard<std::mutex> lock(mStreamMutex);
-            int sampleRate = mDecoder ? mDecoder->getSampleRate() : mSampleRate.load(std::memory_order_acquire);
+            int slot = mActiveSlot.load(std::memory_order_acquire);
+            int sampleRate = mDecoders[slot] ? mDecoders[slot]->getSampleRate() : mSampleRate.load(std::memory_order_acquire);
             if (openStream(sampleRate)) {
                 if (mIsPlaying.load(std::memory_order_acquire) && mStream) {
                     mStream->requestStart();
@@ -133,7 +136,11 @@ void OboeAudioPlayer::onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Re
 bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t startPositionMs, bool autoPlay) {
     stop();
 
-    auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mAudioBuffer.get());
+    mActiveSlot.store(0, std::memory_order_release);
+    mNextReady.store(false, std::memory_order_release);
+    mGaplessSwitched.store(false, std::memory_order_release);
+
+    auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mBuffers[0].get());
     if (!decoder->setupExtractorAndCodec(startPositionMs)) {
         return false;
     }
@@ -143,6 +150,7 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     int64_t clampedStart = (durationMs > 0) ? std::clamp(startPositionMs, int64_t{0}, durationMs) : std::max(int64_t{0}, startPositionMs);
 
     mDurationMs.store(durationMs, std::memory_order_release);
+    mSlotDurationMs[0].store(durationMs, std::memory_order_release);
     mBasePositionMs.store(clampedStart, std::memory_order_release);
     mPlayedFrames.store(0, std::memory_order_release);
     mUnderrunCount.store(0, std::memory_order_relaxed);
@@ -151,25 +159,26 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
         mNormalizerNode->reset();
     }
 
-    // 3 seconds of stereo float ring buffer headroom to absorb decode/GC jitter
-    mAudioBuffer->reconfigure(static_cast<size_t>(std::max(sampleRate, 44100)) * 3);
+    mBuffers[0]->clear();
+    mBuffers[1]->clear();
 
     closeStream();
 
-    mDecoder = std::move(decoder);
-    mDecoder->start();
+    mDecoders[0] = std::move(decoder);
+    mDecoders[0]->start();
 
     // Brief pre-roll wait (up to 120 ms) so initial PCM is buffered and OUTPUT_FORMAT_CHANGED settles
     const size_t minPreroll = static_cast<size_t>(std::max(sampleRate, 44100)) / 12;
     for (int waitIter = 0; waitIter < 24; ++waitIter) {
-        if (mAudioBuffer->getAvailableFrames() >= minPreroll || mDecoder->isFinished()) {
+        if (mBuffers[0]->getAvailableFrames() >= minPreroll || mDecoders[0]->isFinished()) {
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 
-    int finalSampleRate = mDecoder->getSampleRate();
+    int finalSampleRate = mDecoders[0]->getSampleRate();
     mDecoderSampleRate.store(finalSampleRate > 0 ? finalSampleRate : 48000, std::memory_order_release);
+    mSlotSampleRate[0].store(finalSampleRate > 0 ? finalSampleRate : 48000, std::memory_order_release);
     bool opened = false;
     {
         std::lock_guard<std::mutex> lock(mStreamMutex);
@@ -186,15 +195,88 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     return true;
 }
 
+bool OboeAudioPlayer::preloadNext(int fd, int64_t offset, int64_t length) {
+    if (!mGaplessEnabled.load(std::memory_order_relaxed)) return false;
+    std::lock_guard<std::mutex> lock(mStreamMutex);
+    const int active = mActiveSlot.load(std::memory_order_acquire);
+    const int standby = 1 - active;
+
+    mNextReady.store(false, std::memory_order_release);
+    if (mDecoders[standby]) {
+        mDecoders[standby]->stop();
+        mDecoders[standby].reset();
+    }
+    mBuffers[standby]->clear();
+
+    auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mBuffers[standby].get());
+    if (!decoder->setupExtractorAndCodec(0)) {
+        return false;
+    }
+
+    int sr = decoder->getSampleRate();
+    mSlotDurationMs[standby].store(decoder->getDurationMs(), std::memory_order_release);
+    mDecoders[standby] = std::move(decoder);
+    mDecoders[standby]->start();
+
+    const size_t minPreroll = static_cast<size_t>(std::max(sr, 44100)) / 12;
+    for (int waitIter = 0; waitIter < 20; ++waitIter) {
+        if (mBuffers[standby]->getAvailableFrames() >= minPreroll || mDecoders[standby]->isFinished()) {
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    int finalSr = mDecoders[standby]->getSampleRate();
+    mSlotSampleRate[standby].store(finalSr > 0 ? finalSr : 48000, std::memory_order_release);
+    mNextReady.store(true, std::memory_order_release);
+    LOGI("Preloaded gapless next track in slot %d (%d Hz, %lld ms)",
+         standby, finalSr, static_cast<long long>(mSlotDurationMs[standby].load(std::memory_order_relaxed)));
+    return true;
+}
+
+void OboeAudioPlayer::clearPreloadedNext() {
+    std::lock_guard<std::mutex> lock(mStreamMutex);
+    mNextReady.store(false, std::memory_order_release);
+    const int standby = 1 - mActiveSlot.load(std::memory_order_acquire);
+    if (mDecoders[standby]) {
+        mDecoders[standby]->stop();
+        mDecoders[standby].reset();
+    }
+    mBuffers[standby]->clear();
+}
+
+void OboeAudioPlayer::setGaplessEnabled(bool enabled) {
+    mGaplessEnabled.store(enabled, std::memory_order_relaxed);
+    if (!enabled) {
+        clearPreloadedNext();
+    }
+}
+
+bool OboeAudioPlayer::consumeGaplessTransition() {
+    if (!mGaplessSwitched.exchange(false, std::memory_order_acq_rel)) {
+        return false;
+    }
+    // Safely tear down the old finished decoder in the now-inactive slot on non-audio thread
+    std::lock_guard<std::mutex> lock(mStreamMutex);
+    const int oldSlot = 1 - mActiveSlot.load(std::memory_order_acquire);
+    if (!mNextReady.load(std::memory_order_acquire) && mDecoders[oldSlot]) {
+        mDecoders[oldSlot]->stop();
+        mDecoders[oldSlot].reset();
+        mBuffers[oldSlot]->clear();
+    }
+    return true;
+}
+
 void OboeAudioPlayer::start() {
     std::lock_guard<std::mutex> lock(mStreamMutex);
-    if (!mStream && mDecoder) {
-        openStream(mDecoder->getSampleRate());
+    int slot = mActiveSlot.load(std::memory_order_acquire);
+    if (!mStream && mDecoders[slot]) {
+        openStream(mDecoders[slot]->getSampleRate());
     }
     if (mStream && mStream->getState() != oboe::StreamState::Started) {
         mStream->requestStart();
     }
-    if (mDecoder && mStream) {
+    if (mDecoders[slot] && mStream) {
         mIsPlaying.store(true, std::memory_order_release);
     }
 }
@@ -213,17 +295,21 @@ void OboeAudioPlayer::pause() {
 
 void OboeAudioPlayer::stop() {
     mIsPlaying.store(false, std::memory_order_release);
+    mNextReady.store(false, std::memory_order_release);
+    mGaplessSwitched.store(false, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(mStreamMutex);
         if (mStream && mStream->getState() == oboe::StreamState::Started) {
             mStream->requestStop();
         }
+        for (int s = 0; s < 2; ++s) {
+            if (mDecoders[s]) {
+                mDecoders[s]->stop();
+                mDecoders[s].reset();
+            }
+            mBuffers[s]->clear();
+        }
     }
-    if (mDecoder) {
-        mDecoder->stop();
-        mDecoder.reset();
-    }
-    mAudioBuffer->clear();
     mResetResampler.store(true, std::memory_order_release);
     mBasePositionMs.store(0, std::memory_order_release);
     mPlayedFrames.store(0, std::memory_order_release);
@@ -237,8 +323,9 @@ void OboeAudioPlayer::seekTo(int64_t positionMs) {
     mBasePositionMs.store(target, std::memory_order_release);
     mPlayedFrames.store(0, std::memory_order_release);
     mResetResampler.store(true, std::memory_order_release);
-    if (mDecoder) {
-        mDecoder->seekTo(target);
+    int slot = mActiveSlot.load(std::memory_order_acquire);
+    if (mDecoders[slot]) {
+        mDecoders[slot]->seekTo(target);
     }
 }
 
@@ -301,7 +388,8 @@ int64_t OboeAudioPlayer::getDurationMs() const {
 }
 
 bool OboeAudioPlayer::isTrackFinished() const {
-    return mDecoder && mDecoder->isFinished() && mAudioBuffer->getAvailableFrames() == 0;
+    int slot = mActiveSlot.load(std::memory_order_acquire);
+    return mDecoders[slot] && mDecoders[slot]->isFinished() && mBuffers[slot]->getAvailableFrames() == 0;
 }
 
 int OboeAudioPlayer::getAudioSessionId() const {
@@ -325,12 +413,41 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         mResamplePhase = 0.0;
     }
 
-    if (!mIsPlaying.load(std::memory_order_acquire) || !mDecoder) {
+    int activeSlot = mActiveSlot.load(std::memory_order_acquire);
+    auto* activeDecoder = mDecoders[activeSlot].get();
+    auto* activeBuf = mBuffers[activeSlot].get();
+
+    if (!mIsPlaying.load(std::memory_order_acquire) || !activeDecoder) {
         std::fill(floatData, floatData + totalSamples, 0.0f);
         mRmsLeft.store(0.0f, std::memory_order_relaxed);
         mRmsRight.store(0.0f, std::memory_order_relaxed);
         return oboe::DataCallbackResult::Continue;
     }
+
+    // Helper: read stereo frames from active ring buffer, seamlessly flipping to preloaded next track on exact EOS sample
+    auto readGaplessAware = [&](float* dst, size_t count, int32_t ch) -> size_t {
+        size_t got = activeBuf->read(dst, count, ch);
+        if (got < count && activeDecoder->isFinished() && activeBuf->getAvailableFrames() == 0) {
+            if (mGaplessEnabled.load(std::memory_order_relaxed) &&
+                mNextReady.exchange(false, std::memory_order_acq_rel)) {
+                int nextSlot = 1 - activeSlot;
+                mActiveSlot.store(nextSlot, std::memory_order_release);
+                activeSlot = nextSlot;
+                activeDecoder = mDecoders[activeSlot].get();
+                activeBuf = mBuffers[activeSlot].get();
+                mDurationMs.store(mSlotDurationMs[activeSlot].load(std::memory_order_acquire), std::memory_order_release);
+                mDecoderSampleRate.store(mSlotSampleRate[activeSlot].load(std::memory_order_acquire), std::memory_order_release);
+                mBasePositionMs.store(0, std::memory_order_release);
+                mPlayedFrames.store(0, std::memory_order_release);
+                mGaplessSwitched.store(true, std::memory_order_release);
+                if (activeBuf) {
+                    size_t more = activeBuf->read(dst + got * static_cast<size_t>(ch), count - got, ch);
+                    got += more;
+                }
+            }
+        }
+        return got;
+    };
 
     const float speed = std::clamp(mPlaybackSpeed.load(std::memory_order_relaxed), 0.5f, 2.0f);
     const int decSr = mDecoderSampleRate.load(std::memory_order_relaxed);
@@ -358,13 +475,13 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
 
         size_t need = static_cast<size_t>(numFrames) - written;
         size_t framesRead = (need > 0)
-            ? mAudioBuffer->read(floatData + written * static_cast<size_t>(numChannels), need, numChannels)
+            ? readGaplessAware(floatData + written * static_cast<size_t>(numChannels), need, numChannels)
             : 0;
         mPlayedFrames.fetch_add(static_cast<int64_t>(framesRead), std::memory_order_relaxed);
 
         size_t totalWritten = written + framesRead;
         if (static_cast<int32_t>(totalWritten) < numFrames) {
-            if (!mDecoder->isFinished()) {
+            if (activeDecoder && !activeDecoder->isFinished()) {
                 mUnderrunCount.fetch_add(1, std::memory_order_relaxed);
             }
             std::fill(floatData + (totalWritten * static_cast<size_t>(numChannels)),
@@ -380,9 +497,9 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         }
         if (mResampleCachedFrames < neededFrames) {
             size_t toRead = neededFrames - mResampleCachedFrames;
-            size_t got = mAudioBuffer->read(mResampleBuf.data() + mResampleCachedFrames * 2, toRead, 2);
+            size_t got = readGaplessAware(mResampleBuf.data() + mResampleCachedFrames * 2, toRead, 2);
             mResampleCachedFrames += got;
-            if (got < toRead && !mDecoder->isFinished()) {
+            if (got < toRead && activeDecoder && !activeDecoder->isFinished()) {
                 mUnderrunCount.fetch_add(1, std::memory_order_relaxed);
             }
         }
