@@ -10,5 +10,8 @@ build/
 .kotlin/
 *.apk
 *.aab
+*.jks
+*.keystore
+/keystore.properties
 big.md
 *hackathon*upgrade*

@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 356" width="1080" height="356" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1080" y2="356" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D1117"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="accentCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E1B4B"/>
+      <stop offset="100%" stop-color="#172554"/>
+    </linearGradient>
+    <linearGradient id="accentBorder" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="outBorder" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#2DD4BF"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrowAccent" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#60A5FA"/>
+    </marker>
+  </defs>
+
+  <!-- Container -->
+  <rect x="1" y="1" width="1078" height="354" rx="16" fill="url(#bg)" stroke="#30363D" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="32" y="38" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" letter-spacing="0.2">ARBITALSTAR NATIVE C++20 DSP PIPELINE</text>
+  <text x="1048" y="38" text-anchor="end" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">48 kHz · Float32 Stereo · Lock-Free Audio Thread</text>
+  <line x1="32" y1="54" x2="1048" y2="54" stroke="#1E293B" stroke-width="1"/>
+
+  <!-- Row 1 Cards -->
+  <!-- 1. MediaCodec -->
+  <rect x="32" y="76" width="224" height="84" rx="12" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+  <text x="48" y="99" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">01 · DECODE</text>
+  <text x="48" y="121" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700">MediaCodecDecoder</text>
+  <text x="48" y="142" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">NDK native file decode → PCM</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="256" y1="118" x2="290" y2="118" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- 2. RingAudioBuffer -->
+  <rect x="296" y="76" width="224" height="84" rx="12" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+  <text x="312" y="99" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">02 · BUFFER &amp; SPEED</text>
+  <text x="312" y="121" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700">RingBuffer + Resampler</text>
+  <text x="312" y="142" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Pre-allocated varispeed cache</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="520" y1="118" x2="554" y2="118" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- 3. GainNode -->
+  <rect x="560" y="76" width="224" height="84" rx="12" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+  <text x="576" y="99" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">03 · STAGE 1</text>
+  <text x="576" y="121" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700">GainNode</text>
+  <text x="576" y="142" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">15 ms smoothed gain &amp; L/R balance</text>
+
+  <!-- Arrow 3->4 -->
+  <line x1="784" y1="118" x2="818" y2="118" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- 4. EqualizerNode -->
+  <rect x="824" y="76" width="224" height="84" rx="12" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+  <text x="840" y="99" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">04 · STAGE 2</text>
+  <text x="840" y="121" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700">EqualizerNode</text>
+  <text x="840" y="142" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">5-band peaking biquads (60Hz–14kHz)</text>
+
+  <!-- Connector Row 1 -> Row 2 -->
+  <path d="M 936 160 L 936 180 L 180 180 L 180 198" stroke="#60A5FA" stroke-width="1.8" fill="none" stroke-dasharray="4 3" marker-end="url(#arrowAccent)"/>
+
+  <!-- Row 2 Cards -->
+  <!-- 5. SpatializerNode (Hero Highlighted Card) -->
+  <rect x="32" y="204" width="320" height="94" rx="12" fill="url(#accentCard)" stroke="url(#accentBorder)" stroke-width="1.8"/>
+  <text x="48" y="226" fill="#93C5FD" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">05 · STAGE 3 · BINAURAL 3D ENGINE</text>
+  <text x="48" y="249" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700">SpatializerNode (KEMAR HRTF)</text>
+  <text x="48" y="269" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2">710-dir 4-neighbor IDW · 128-tap FIR · C0 crossfade</text>
+  <text x="48" y="286" fill="#93C5FD" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Blauert elevation · early room &amp; 0.85 ms shoulder cues</text>
+
+  <!-- Arrow 5->6 -->
+  <line x1="352" y1="251" x2="380" y2="251" stroke="#60A5FA" stroke-width="1.8" marker-end="url(#arrowAccent)"/>
+
+  <!-- 6. NormalizerNode -->
+  <rect x="386" y="204" width="202" height="94" rx="12" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+  <text x="402" y="226" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">06 · STAGE 4</text>
+  <text x="402" y="249" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700">NormalizerNode</text>
+  <text x="402" y="269" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2">RMS loudness tracker</text>
+  <text x="402" y="286" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">-13.5 dBFS · noise-gated</text>
+
+  <!-- Arrow 6->7 -->
+  <line x1="588" y1="251" x2="616" y2="251" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- 7. Limiter + Audio Glaze -->
+  <rect x="622" y="204" width="202" height="94" rx="12" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+  <text x="638" y="226" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="600">07 · STAGE 5</text>
+  <text x="638" y="249" fill="#F1F5F9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Limiter + Glaze</text>
+  <text x="638" y="269" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2">0.18 ms attack · 18 Hz HPF</text>
+  <text x="638" y="286" fill="#94A3B8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Soft-knee tanh ceiling</text>
+
+  <!-- Arrow 7->8 -->
+  <line x1="824" y1="251" x2="852" y2="251" stroke="#64748B" stroke-width="1.8" marker-end="url(#arrow)"/>
+
+  <!-- 8. Google Oboe -->
+  <rect x="858" y="204" width="190" height="94" rx="12" fill="#0F241E" stroke="url(#outBorder)" stroke-width="1.5"/>
+  <text x="874" y="226" fill="#6EE7B7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">08 · HARDWARE OUT</text>
+  <text x="874" y="249" fill="#ECFDF5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Google Oboe</text>
+  <text x="874" y="269" fill="#A7F3D0" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.2">Exclusive Low-Latency</text>
+  <text x="874" y="286" fill="#6EE7B7" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Auto-reopen on route change</text>
+
+  <!-- Footer Strip -->
+  <rect x="32" y="314" width="1016" height="28" rx="8" fill="#161B22" stroke="#21262D" stroke-width="1"/>
+  <text x="540" y="332" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Zero Audio-Thread Heap Allocations  ·  Atomic Lock-Free JNI Controls  ·  Bluetooth Burst Smoothing  ·  Headphones / Speaker Routing</text>
+</svg>
