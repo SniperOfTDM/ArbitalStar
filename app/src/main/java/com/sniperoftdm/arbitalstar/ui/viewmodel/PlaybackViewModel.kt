@@ -361,7 +361,7 @@ class PlaybackViewModel(
                     nextItem.uid != q.currentItem?.uid &&
                     activeDur > 0L
 
-                if (canGapless && remainingMs in 500L..GAPLESS_PRELOAD_WINDOW_MS && preloadedGaplessUid != nextItem!!.uid) {
+                if (canGapless && remainingMs in 500L..GAPLESS_PRELOAD_WINDOW_MS && preloadedGaplessUid != nextItem.uid) {
                     preloadedGaplessUid = nextItem.uid
                     launch(Dispatchers.IO) {
                         val ok = spatialEngine.preloadNextTrack(nextItem.track.contentUri)

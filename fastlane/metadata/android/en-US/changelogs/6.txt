@@ -1,0 +1,5 @@
+- Personalized HRTF ear profiles (Compact / Balanced / Wide) with a 30-second blind A/B/C listening test
+- Sample-accurate dual-slot gapless playback engine with standby ring-buffer pre-decoding
+- 3-step first-run spatial guide (plus Replay option in Settings)
+- Real-world robustness overhaul: instant unplug pause, USB-C DAC sample-rate pitch matching, thread-safe Oboe stream reopen with retry, delayed call/alarm focus handling, corrupt/zero-byte auto-skip, bounded 3-worker waveform parser with low-storage guard, atomic tag/waveform writes, and onTrimMemory cache eviction
+- Hardened C++20 DSP tests with zero-allocation audio-thread trap, ASan/UBSan/TSan CI, and measured KEMAR ITD/ILD benchmark plot
