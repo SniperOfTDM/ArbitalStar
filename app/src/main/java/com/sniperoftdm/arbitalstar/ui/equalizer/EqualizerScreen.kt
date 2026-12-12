@@ -484,6 +484,7 @@ fun EqualizerScreen(
             onTogglePlay = { playbackViewModel.togglePlay() },
             onNext = { playbackViewModel.next() },
             onPlayDemo = { playbackViewModel.playDemoShowcase() },
+            showDemoPrompt = playbackViewModel.showDemoPrompt.collectAsStateWithLifecycle().value,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()

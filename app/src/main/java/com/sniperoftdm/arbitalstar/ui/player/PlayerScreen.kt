@@ -110,6 +110,7 @@ fun PlayerScreen(
     val isFavorite by playbackViewModel.isCurrentTrackFavorite.collectAsStateWithLifecycle()
     val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
     val isLoadingTrack by playbackViewModel.isLoadingTrack.collectAsStateWithLifecycle()
+    val showDemoPrompt by playbackViewModel.showDemoPrompt.collectAsStateWithLifecycle()
     val playbackError by playbackViewModel.playbackError.collectAsStateWithLifecycle()
     val sleepTimer by playbackViewModel.sleepTimer.collectAsStateWithLifecycle()
 
@@ -124,6 +125,7 @@ fun PlayerScreen(
         if (queueState.items.isEmpty() || currentItem == null) {
             EmptyQueuePlayerState(
                 isLoading = isLoadingTrack,
+                showDemoPrompt = showDemoPrompt,
                 onPlayDemo = { playbackViewModel.playDemoShowcase() },
                 onOpenLibrary = onOpenLibrary,
                 onOpenWheel = onOpenWheel,
@@ -884,6 +886,7 @@ private fun PlaybackControlsRow(
 @Composable
 private fun EmptyQueuePlayerState(
     isLoading: Boolean,
+    showDemoPrompt: Boolean,
     onPlayDemo: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenWheel: () -> Unit,
@@ -955,33 +958,36 @@ private fun EmptyQueuePlayerState(
 
                     Spacer(Modifier.height(4.dp))
 
-                    ClayButton(
-                        onClick = onPlayDemo,
-                        enabled = !isLoading,
-                        isAccent = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(vertical = 14.dp)
-                    ) {
-                        AppIcons.SpatialOrbits(color = GlassClayTokens.TextOnAccent, size = 18.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (isLoading) "Preparing 8D Demo..." else "Play 8D Demo Track",
-                            color = GlassClayTokens.TextOnAccent,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                    if (showDemoPrompt) {
+                        ClayButton(
+                            onClick = onPlayDemo,
+                            enabled = !isLoading,
+                            isAccent = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(vertical = 14.dp)
+                        ) {
+                            AppIcons.SpatialOrbits(color = GlassClayTokens.TextOnAccent, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isLoading) "Preparing 8D Demo..." else "Play 8D Demo Track",
+                                color = GlassClayTokens.TextOnAccent,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
 
                     ClayButton(
                         onClick = onOpenLibrary,
+                        isAccent = !showDemoPrompt,
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(vertical = 12.dp)
+                        contentPadding = PaddingValues(vertical = if (showDemoPrompt) 12.dp else 14.dp)
                     ) {
                         Text(
                             text = "Browse Library",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
+                            color = if (showDemoPrompt) GlassClayTokens.TextPrimary else GlassClayTokens.TextOnAccent,
+                            fontSize = if (showDemoPrompt) 14.sp else 15.sp,
+                            fontWeight = if (showDemoPrompt) FontWeight.SemiBold else FontWeight.Bold
                         )
                     }
 

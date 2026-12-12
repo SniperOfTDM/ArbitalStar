@@ -803,6 +803,7 @@ fun MiniPlayerBar(
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPlayDemo: () -> Unit,
+    showDemoPrompt: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalArtworkPalette.current.accent
@@ -839,7 +840,7 @@ fun MiniPlayerBar(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = if (track != null) onOpenPlayer else onPlayDemo
+                        onClick = if (track != null || !showDemoPrompt) onOpenPlayer else onPlayDemo
                     ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -868,7 +869,7 @@ fun MiniPlayerBar(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = track?.title ?: "Tap for 8D Demo Track",
+                        text = track?.title ?: if (showDemoPrompt) "Tap for 8D Demo Track" else "Nothing Playing",
                         color = GlassClayTokens.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -876,8 +877,12 @@ fun MiniPlayerBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = track?.artistName ?: "No track loaded · 1-tap showcase",
-                        color = if (track != null) GlassClayTokens.TextSecondary else accent,
+                        text = track?.artistName ?: if (showDemoPrompt) {
+                            "No track loaded · 1-tap showcase"
+                        } else {
+                            "Pick a track from your library"
+                        },
+                        color = if (track != null || !showDemoPrompt) GlassClayTokens.TextSecondary else accent,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -906,7 +911,7 @@ fun MiniPlayerBar(
                 ) {
                     AppIcons.Next(color = GlassClayTokens.TextPrimary, size = 16.dp)
                 }
-            } else {
+            } else if (showDemoPrompt) {
                 ClayButton(
                     onClick = onPlayDemo,
                     isAccent = true,

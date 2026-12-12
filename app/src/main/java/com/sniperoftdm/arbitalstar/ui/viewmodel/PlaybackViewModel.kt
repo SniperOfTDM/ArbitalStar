@@ -132,6 +132,13 @@ class PlaybackViewModel(
     private val _sessionInitialized = MutableStateFlow(false)
     val sessionInitialized: StateFlow<Boolean> = _sessionInitialized.asStateFlow()
 
+    val showDemoPrompt: StateFlow<Boolean> = combine(
+        _sessionInitialized,
+        appSettings
+    ) { initialized, settings ->
+        initialized && !settings.hasVerifiedLocalLibrary
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     private val _isLoadingTrack = MutableStateFlow(false)
     val isLoadingTrack: StateFlow<Boolean> = _isLoadingTrack.asStateFlow()
 
@@ -161,6 +168,15 @@ class PlaybackViewModel(
         spatialEngine.setPlaybackSpeed(initialSettings.playbackSpeed)
         spatialEngine.setNormalizationEnabled(initialSettings.normalizationEnabled)
         spatialEngine.setAudioGlazeEnabled(initialSettings.audioGlazeEnabled)
+
+        // Permanently mark this device as having local music once any real track is detected
+        viewModelScope.launch {
+            libraryRepository.observeTracks().collect { tracks ->
+                if (tracks.isNotEmpty()) {
+                    settingsStore.markDeviceHasLocalLibrary()
+                }
+            }
+        }
 
         mediaSessionController.bindCallbacks(object : MediaSessionController.Callbacks {
             override fun onPlay() {
@@ -555,6 +571,9 @@ class PlaybackViewModel(
                     }
                     val restoredItem = restored?.queueState?.currentItem
                     if (restored != null && restoredItem != null) {
+                        if (restoredItem.track.id >= 0L) {
+                            settingsStore.markDeviceHasLocalLibrary()
+                        }
                         lastLoadedUid = restoredItem.uid
                         _currentArtwork.value = artworkLoader.load(restoredItem.track)
                         loadTrackIntoEngine(
@@ -579,6 +598,9 @@ class PlaybackViewModel(
 
     fun play(tracks: List<Track>, startIndex: Int = 0) {
         if (tracks.isEmpty()) return
+        if (tracks.any { it.id >= 0L }) {
+            settingsStore.markDeviceHasLocalLibrary()
+        }
         _playbackError.value = null
         queueManager.setQueue(tracks, startIndex)
     }

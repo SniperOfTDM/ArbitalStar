@@ -26,7 +26,8 @@ data class AppSettings(
     val playbackSpeed: Float = 1f,
     val normalizationEnabled: Boolean = false,
     val audioGlazeEnabled: Boolean = true,
-    val minTrackDurationSec: Int = 0
+    val minTrackDurationSec: Int = 0,
+    val hasVerifiedLocalLibrary: Boolean = false
 ) {
     fun colorForRoute(route: String): Color {
         val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
@@ -104,6 +105,12 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(minTrackDurationSec = clamped)
     }
 
+    fun markDeviceHasLocalLibrary() {
+        if (_settings.value.hasVerifiedLocalLibrary) return
+        prefs.edit().putBoolean(KEY_HAS_VERIFIED_LOCAL_LIBRARY, true).apply()
+        _settings.value = _settings.value.copy(hasVerifiedLocalLibrary = true)
+    }
+
     fun setWheelColorForRoute(route: String, argb: Long) {
         val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
             put(route, argb)
@@ -147,6 +154,7 @@ class AppSettingsStore(context: Context) {
         val normalization = prefs.getBoolean(KEY_NORMALIZATION, false)
         val audioGlaze = prefs.getBoolean(KEY_AUDIO_GLAZE, true)
         val minDurationSec = prefs.getInt(KEY_MIN_TRACK_DURATION_SEC, 0).coerceIn(0, 300)
+        val hasVerifiedLocalLibrary = prefs.getBoolean(KEY_HAS_VERIFIED_LOCAL_LIBRARY, false)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             prefs.getLong(routeColorKey(route), def)
         }
@@ -158,7 +166,8 @@ class AppSettingsStore(context: Context) {
             playbackSpeed = speed,
             normalizationEnabled = normalization,
             audioGlazeEnabled = audioGlaze,
-            minTrackDurationSec = minDurationSec
+            minTrackDurationSec = minDurationSec,
+            hasVerifiedLocalLibrary = hasVerifiedLocalLibrary
         )
     }
 
@@ -173,5 +182,6 @@ class AppSettingsStore(context: Context) {
         private const val KEY_NORMALIZATION = "audio_normalization"
         private const val KEY_AUDIO_GLAZE = "audio_glaze_smoother"
         private const val KEY_MIN_TRACK_DURATION_SEC = "min_track_duration_sec"
+        private const val KEY_HAS_VERIFIED_LOCAL_LIBRARY = "has_verified_local_library"
     }
 }
