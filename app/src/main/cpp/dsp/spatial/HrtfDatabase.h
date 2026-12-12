@@ -32,7 +32,8 @@ public:
 
     void getInterpolatedHrir(float azimuthDeg, float elevationDeg,
                              float* outLeftIr, float* outRightIr, int irLength,
-                             int targetSampleRate = 48000) const;
+                             int targetSampleRate = 48000,
+                             float pinnaScale = 1.0f) const;
 
     uint32_t getSampleRate() const { return mSampleRate; }
 

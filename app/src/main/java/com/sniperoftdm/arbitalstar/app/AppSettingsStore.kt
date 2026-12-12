@@ -26,6 +26,17 @@ enum class ProgressBarStyle(val label: String, val subtitle: String) {
 }
 
 @Immutable
+enum class HrtfEarProfile(
+    val label: String,
+    val subtitle: String,
+    val pinnaScale: Float
+) {
+    COMPACT("Compact", "Smaller pinna · brighter height cues (+12%)", 1.12f),
+    BALANCED("Balanced", "Nominal MIT KEMAR dummy head (1.00x)", 1.00f),
+    WIDE("Wide", "Larger pinna · wider stage & ITD (-11%)", 0.89f)
+}
+
+@Immutable
 data class AppSettings(
     val showAudioQualityBadge: Boolean = true,
     val randomizeWheelColors: Boolean = false,
@@ -36,7 +47,8 @@ data class AppSettings(
     val audioGlazeEnabled: Boolean = true,
     val minTrackDurationSec: Int = 0,
     val hasVerifiedLocalLibrary: Boolean = false,
-    val progressBarStyle: ProgressBarStyle = ProgressBarStyle.ADAPTIVE_WAVEFORM
+    val progressBarStyle: ProgressBarStyle = ProgressBarStyle.ADAPTIVE_WAVEFORM,
+    val hrtfEarProfile: HrtfEarProfile = HrtfEarProfile.BALANCED
 ) {
     fun colorForRoute(route: String): Color {
         val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
@@ -125,6 +137,11 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(progressBarStyle = style)
     }
 
+    fun setHrtfEarProfile(profile: HrtfEarProfile) {
+        prefs.edit().putString(KEY_HRTF_EAR_PROFILE, profile.name).apply()
+        _settings.value = _settings.value.copy(hrtfEarProfile = profile)
+    }
+
     fun setWheelColorForRoute(route: String, argb: Long) {
         val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
             put(route, argb)
@@ -172,6 +189,9 @@ class AppSettingsStore(context: Context) {
         val barStyleName = prefs.getString(KEY_PROGRESS_BAR_STYLE, ProgressBarStyle.ADAPTIVE_WAVEFORM.name)
         val barStyle = runCatching { ProgressBarStyle.valueOf(barStyleName ?: "") }
             .getOrDefault(ProgressBarStyle.ADAPTIVE_WAVEFORM)
+        val earProfileName = prefs.getString(KEY_HRTF_EAR_PROFILE, HrtfEarProfile.BALANCED.name)
+        val earProfile = runCatching { HrtfEarProfile.valueOf(earProfileName ?: "") }
+            .getOrDefault(HrtfEarProfile.BALANCED)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             prefs.getLong(routeColorKey(route), def)
         }
@@ -185,7 +205,8 @@ class AppSettingsStore(context: Context) {
             audioGlazeEnabled = audioGlaze,
             minTrackDurationSec = minDurationSec,
             hasVerifiedLocalLibrary = hasVerifiedLocalLibrary,
-            progressBarStyle = barStyle
+            progressBarStyle = barStyle,
+            hrtfEarProfile = earProfile
         )
     }
 
@@ -202,5 +223,6 @@ class AppSettingsStore(context: Context) {
         private const val KEY_MIN_TRACK_DURATION_SEC = "min_track_duration_sec"
         private const val KEY_HAS_VERIFIED_LOCAL_LIBRARY = "has_verified_local_library"
         private const val KEY_PROGRESS_BAR_STYLE = "progress_bar_style"
+        private const val KEY_HRTF_EAR_PROFILE = "hrtf_ear_profile"
     }
 }

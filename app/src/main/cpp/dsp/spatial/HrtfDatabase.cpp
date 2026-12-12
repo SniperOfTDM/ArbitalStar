@@ -148,7 +148,7 @@ void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
 
 void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
                                        float* outLeftIr, float* outRightIr, int irLength,
-                                       int targetSampleRate) const {
+                                       int targetSampleRate, float pinnaScale) const {
     if (mEntries.empty() || irLength <= 0 || irLength > static_cast<int>(mIrLength)) {
         if (irLength > 0) {
             std::memset(outLeftIr, 0, static_cast<size_t>(irLength) * sizeof(float));
@@ -164,7 +164,9 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
     constexpr float kScale = 1.0f / 32768.0f;
     const float srcSr = static_cast<float>(mSampleRate > 0 ? mSampleRate : 48000);
     const float dstSr = static_cast<float>(targetSampleRate > 0 ? targetSampleRate : 48000);
-    const float rateRatio = srcSr / dstSr;
+    // Frequency/time scaling per Middlebrooks (1999) for individual pinna/head sizing
+    const float clampedPinna = std::clamp(pinnaScale, 0.80f, 1.25f);
+    const float rateRatio = (srcSr / dstSr) * clampedPinna;
     const int srcMaxIdx = static_cast<int>(mIrLength) - 1;
 
     if (std::abs(rateRatio - 1.0f) < 0.005f) {

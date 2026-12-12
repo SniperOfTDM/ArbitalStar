@@ -176,6 +176,7 @@ class PlaybackViewModel(
         spatialEngine.setPlaybackSpeed(initialSettings.playbackSpeed)
         spatialEngine.setNormalizationEnabled(initialSettings.normalizationEnabled)
         spatialEngine.setAudioGlazeEnabled(initialSettings.audioGlazeEnabled)
+        spatialEngine.setHrtfPinnaScale(initialSettings.hrtfEarProfile.pinnaScale)
 
         // Permanently mark this device as having local music once any real track is detected
         viewModelScope.launch {
@@ -816,6 +817,11 @@ class PlaybackViewModel(
     fun setAudioGlazeEnabled(enabled: Boolean) {
         settingsStore.setAudioGlazeEnabled(enabled)
         spatialEngine.setAudioGlazeEnabled(enabled)
+    }
+
+    fun setHrtfEarProfile(profile: com.sniperoftdm.arbitalstar.app.HrtfEarProfile) {
+        settingsStore.setHrtfEarProfile(profile)
+        spatialEngine.setHrtfPinnaScale(profile.pinnaScale)
     }
 
     fun applySlowedAnd8D() {

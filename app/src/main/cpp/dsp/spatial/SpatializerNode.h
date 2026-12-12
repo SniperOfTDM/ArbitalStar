@@ -57,6 +57,7 @@ public:
     void setSpatializerEnabled(bool enabled);
     void setEnhancedElevationEnabled(bool enhanced);
     void setAudioGlazeEnabled(bool enabled);
+    void setPinnaScale(float scale);
     void notifyOutputDeviceType(int type);
 
     void getPosition(float& x, float& y, float& z) const;
@@ -113,6 +114,7 @@ private:
     std::atomic<bool> mSpatializerEnabled{false};
     std::atomic<bool> mEnhancedElevation{false};
     std::atomic<bool> mAudioGlaze{true};
+    std::atomic<float> mPinnaScale{1.0f};
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
 
@@ -124,6 +126,7 @@ private:
 
     float mLastAzimuth = -1000.0f;
     float mLastElevation = -1000.0f;
+    float mLastPinnaScale = 1.0f;
 
     float mLowpassStateL = 0.0f;
     float mLowpassStateR = 0.0f;

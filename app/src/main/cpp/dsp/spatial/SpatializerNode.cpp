@@ -184,6 +184,10 @@ void SpatializerNode::setAudioGlazeEnabled(bool enabled) {
     mAudioGlaze.store(enabled, std::memory_order_relaxed);
 }
 
+void SpatializerNode::setPinnaScale(float scale) {
+    mPinnaScale.store(std::clamp(scale, 0.80f, 1.25f), std::memory_order_relaxed);
+}
+
 void SpatializerNode::notifyOutputDeviceType(int type) {
     mDeviceType.store(type, std::memory_order_relaxed);
 }
@@ -285,15 +289,18 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     float dAzim = std::abs(target.azimuthDeg - mLastAzimuth);
     if (dAzim > 180.0f) dAzim = 360.0f - dAzim;
     float dElev = std::abs(target.elevationDeg - mLastElevation);
+    const float pinnaScale = mPinnaScale.load(std::memory_order_relaxed);
+    const bool pinnaChanged = std::abs(pinnaScale - mLastPinnaScale) > 0.005f;
 
-    if (active && (dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg)) {
+    if (active && (dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg || pinnaChanged)) {
         bool firstInit = (mLastAzimuth < -500.0f);
         mLastAzimuth = target.azimuthDeg;
         mLastElevation = target.elevationDeg;
+        mLastPinnaScale = pinnaScale;
 
         mHrtfDb.getInterpolatedHrir(target.azimuthDeg, target.elevationDeg,
                                     mTempLeftIr.data(), mTempRightIr.data(),
-                                    kIrLength, mSampleRate);
+                                    kIrLength, mSampleRate, pinnaScale);
 
         if (firstInit) {
             for (int k = 0; k < kIrLength; ++k) {

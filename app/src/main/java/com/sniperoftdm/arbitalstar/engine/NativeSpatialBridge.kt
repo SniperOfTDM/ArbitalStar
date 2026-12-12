@@ -50,6 +50,7 @@ class NativeSpatialEngine {
     external fun getSpatialPosition(): FloatArray
     external fun setSpatialEnabled(enabled: Boolean)
     external fun setEnhancedElevationEnabled(enhanced: Boolean)
+    external fun setHrtfPinnaScale(scale: Float)
     external fun notifyOutputDeviceType(type: Int)
     external fun getVisualizationMetrics(): FloatArray
 }
@@ -82,6 +83,7 @@ interface SpatialBridge {
     fun getPosition(): FloatArray
     fun setSpatialEnabled(enabled: Boolean)
     fun setEnhancedElevationEnabled(enhanced: Boolean)
+    fun setHrtfPinnaScale(scale: Float)
     fun notifyOutputDeviceType(type: Int)
     fun getVisualizationMetrics(): FloatArray
 }
@@ -117,6 +119,7 @@ class OboeNativeSpatialBridge(
     override fun getPosition(): FloatArray = native.getSpatialPosition()
     override fun setSpatialEnabled(enabled: Boolean) = native.setSpatialEnabled(enabled)
     override fun setEnhancedElevationEnabled(enhanced: Boolean) = native.setEnhancedElevationEnabled(enhanced)
+    override fun setHrtfPinnaScale(scale: Float) = native.setHrtfPinnaScale(scale)
     override fun notifyOutputDeviceType(type: Int) = native.notifyOutputDeviceType(type)
     override fun getVisualizationMetrics(): FloatArray = native.getVisualizationMetrics()
 }
@@ -170,6 +173,7 @@ class FakeSpatialBridge : SpatialBridge {
     override fun getPosition(): FloatArray = position.get().clone()
     override fun setSpatialEnabled(enabled: Boolean) { this.enabled.set(enabled) }
     override fun setEnhancedElevationEnabled(enhanced: Boolean) = Unit
+    override fun setHrtfPinnaScale(scale: Float) = Unit
     override fun notifyOutputDeviceType(type: Int) { deviceType.set(type) }
     override fun getVisualizationMetrics(): FloatArray {
         val p = position.get()

@@ -52,6 +52,9 @@ class OboeSpatialEngine(
     private val _enhancedElevation = MutableStateFlow(false)
     override val enhancedElevation: StateFlow<Boolean> = _enhancedElevation.asStateFlow()
 
+    private val _hrtfPinnaScale = MutableStateFlow(1.0f)
+    override val hrtfPinnaScale: StateFlow<Float> = _hrtfPinnaScale.asStateFlow()
+
     private val _positionMs = MutableStateFlow(0L)
     override val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
@@ -197,6 +200,7 @@ class OboeSpatialEngine(
             bridge.setPlaybackSpeed(_playbackSpeed.value)
             bridge.setNormalizationEnabled(_normalizationEnabled.value)
             bridge.setAudioGlazeEnabled(_audioGlazeEnabled.value)
+            bridge.setHrtfPinnaScale(_hrtfPinnaScale.value)
         } else {
             closeCurrentPfd()
             abandonAudioFocus()
@@ -317,6 +321,12 @@ class OboeSpatialEngine(
     override fun setEnhancedElevation(enhanced: Boolean) {
         _enhancedElevation.value = enhanced
         bridge.setEnhancedElevationEnabled(enhanced)
+    }
+
+    override fun setHrtfPinnaScale(scale: Float) {
+        val clamped = scale.coerceIn(0.80f, 1.25f)
+        _hrtfPinnaScale.value = clamped
+        bridge.setHrtfPinnaScale(clamped)
     }
 
     override fun startAlgorithmicPath(path: SpatialPath) {

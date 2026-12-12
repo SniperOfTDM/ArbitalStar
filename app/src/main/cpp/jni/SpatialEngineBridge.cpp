@@ -155,6 +155,13 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setEnhancedElevation
 }
 
 JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setHrtfPinnaScale(JNIEnv*, jobject, jfloat scale) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->setPinnaScale(scale);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_notifyOutputDeviceType(JNIEnv*, jobject, jint type) {
     if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
         gAudioPlayer->getSpatializerNode()->notifyOutputDeviceType(type);
