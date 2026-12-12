@@ -164,7 +164,7 @@ fun SettingsScreen(
                 audioBalance = audioBalance,
                 normalizationEnabled = normalizationEnabled,
                 audioGlazeEnabled = audioGlazeEnabled,
-                gaplessPlaybackEnabled = appSettings.gaplessPlaybackEnabled,
+                gaplessPlaybackEnabled = settings.gaplessPlaybackEnabled,
                 isHrtfEnabled = isHrtfEnabled,
                 accent = accent,
                 onSpeedChange = { playbackViewModel.setPlaybackSpeed(it) },

@@ -130,8 +130,8 @@ fun FirstRunGuideOverlay(
                         ) {
                             when (current) {
                                 0 -> AppIcons.Headphones(color = accent, size = 34.dp)
-                                1 -> AppIcons.SpatialOrbit(color = accent, size = 34.dp)
-                                else -> AppIcons.Equalizer(color = accent, size = 34.dp)
+                                1 -> AppIcons.SpatialOrbits(color = accent, size = 34.dp)
+                                else -> AppIcons.EqualizerSliders(color = accent, size = 34.dp)
                             }
                         }
 
@@ -166,6 +166,7 @@ fun FirstRunGuideOverlay(
                                 OutputDeviceType.WIRED_HEADPHONES -> "Detected: Wired / USB Headphones Ready"
                                 OutputDeviceType.BLUETOOTH_A2DP -> "Detected: Bluetooth Headphones Ready"
                                 OutputDeviceType.SPEAKER -> "Detected: Phone Speaker (plug in headphones for 3D)"
+                                else -> "Detected: External Audio Output"
                             }
                             val badgeColor = if (outputDeviceType.isHeadphones) Color(0xFF10F5A0) else Color(0xFFFFB020)
                             Box(
