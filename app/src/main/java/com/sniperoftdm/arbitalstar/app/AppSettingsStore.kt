@@ -48,7 +48,8 @@ data class AppSettings(
     val minTrackDurationSec: Int = 0,
     val hasVerifiedLocalLibrary: Boolean = false,
     val progressBarStyle: ProgressBarStyle = ProgressBarStyle.ADAPTIVE_WAVEFORM,
-    val hrtfEarProfile: HrtfEarProfile = HrtfEarProfile.BALANCED
+    val hrtfEarProfile: HrtfEarProfile = HrtfEarProfile.BALANCED,
+    val gaplessPlaybackEnabled: Boolean = true
 ) {
     fun colorForRoute(route: String): Color {
         val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
@@ -142,6 +143,11 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(hrtfEarProfile = profile)
     }
 
+    fun setGaplessPlaybackEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GAPLESS_PLAYBACK, enabled).apply()
+        _settings.value = _settings.value.copy(gaplessPlaybackEnabled = enabled)
+    }
+
     fun setWheelColorForRoute(route: String, argb: Long) {
         val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
             put(route, argb)
@@ -192,6 +198,7 @@ class AppSettingsStore(context: Context) {
         val earProfileName = prefs.getString(KEY_HRTF_EAR_PROFILE, HrtfEarProfile.BALANCED.name)
         val earProfile = runCatching { HrtfEarProfile.valueOf(earProfileName ?: "") }
             .getOrDefault(HrtfEarProfile.BALANCED)
+        val gaplessEnabled = prefs.getBoolean(KEY_GAPLESS_PLAYBACK, true)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             prefs.getLong(routeColorKey(route), def)
         }
@@ -206,7 +213,8 @@ class AppSettingsStore(context: Context) {
             minTrackDurationSec = minDurationSec,
             hasVerifiedLocalLibrary = hasVerifiedLocalLibrary,
             progressBarStyle = barStyle,
-            hrtfEarProfile = earProfile
+            hrtfEarProfile = earProfile,
+            gaplessPlaybackEnabled = gaplessEnabled
         )
     }
 
@@ -224,5 +232,6 @@ class AppSettingsStore(context: Context) {
         private const val KEY_HAS_VERIFIED_LOCAL_LIBRARY = "has_verified_local_library"
         private const val KEY_PROGRESS_BAR_STYLE = "progress_bar_style"
         private const val KEY_HRTF_EAR_PROFILE = "hrtf_ear_profile"
+        private const val KEY_GAPLESS_PLAYBACK = "gapless_playback_enabled"
     }
 }

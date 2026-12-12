@@ -163,6 +163,8 @@ class PlaybackViewModel(
     private var sleepTimerJob: Job? = null
     private var batchLyricsJob: Job? = null
     private var preloadedNextTrackId: Long = Long.MIN_VALUE
+    @Volatile
+    private var preloadedGaplessUid: String? = null
     private var consecutiveLoadFailures = 0
     @Volatile
     private var isRestoringSession = false
@@ -177,6 +179,7 @@ class PlaybackViewModel(
         spatialEngine.setNormalizationEnabled(initialSettings.normalizationEnabled)
         spatialEngine.setAudioGlazeEnabled(initialSettings.audioGlazeEnabled)
         spatialEngine.setHrtfPinnaScale(initialSettings.hrtfEarProfile.pinnaScale)
+        spatialEngine.setGaplessEnabled(initialSettings.gaplessPlaybackEnabled)
 
         // Permanently mark this device as having local music once any real track is detected
         viewModelScope.launch {
@@ -240,6 +243,17 @@ class PlaybackViewModel(
                     positionMs = spatialEngine.getPositionMs(),
                     speed = speed
                 )
+            }
+        }
+
+        spatialEngine.setOnGaplessAdvancedListener {
+            viewModelScope.launch {
+                val expectedNext = queueManager.state.value.nextItem
+                if (expectedNext != null) {
+                    lastLoadedUid = expectedNext.uid
+                    preloadedGaplessUid = null
+                    queueManager.next(userInitiated = false)
+                }
             }
         }
 
@@ -335,6 +349,30 @@ class PlaybackViewModel(
                     preloadedNextTrackId = nextTrack.id
                     launch {
                         waveformExtractor.preload(nextTrack)
+                    }
+                }
+
+                // Sample-accurate gapless pre-decoder: pre-stage next track when <= 8s remain
+                val nextItem = q.nextItem
+                val canGapless = appSettings.value.gaplessPlaybackEnabled &&
+                    q.repeatMode != RepeatMode.ONE &&
+                    !_sleepTimer.value.stopAfterCurrentTrack &&
+                    nextItem != null &&
+                    nextItem.uid != q.currentItem?.uid &&
+                    activeDur > 0L
+
+                if (canGapless && remainingMs in 500L..GAPLESS_PRELOAD_WINDOW_MS && preloadedGaplessUid != nextItem!!.uid) {
+                    preloadedGaplessUid = nextItem.uid
+                    launch(Dispatchers.IO) {
+                        val ok = spatialEngine.preloadNextTrack(nextItem.track.contentUri)
+                        if (!ok && preloadedGaplessUid == nextItem.uid) {
+                            preloadedGaplessUid = null
+                        }
+                    }
+                } else if (preloadedGaplessUid != null && (nextItem == null || nextItem.uid != preloadedGaplessUid || !canGapless)) {
+                    preloadedGaplessUid = null
+                    launch(Dispatchers.IO) {
+                        spatialEngine.clearPreloadedNextTrack()
                     }
                 }
             }
@@ -824,6 +862,12 @@ class PlaybackViewModel(
         spatialEngine.setHrtfPinnaScale(profile.pinnaScale)
     }
 
+    fun setGaplessPlaybackEnabled(enabled: Boolean) {
+        settingsStore.setGaplessPlaybackEnabled(enabled)
+        spatialEngine.setGaplessEnabled(enabled)
+        if (!enabled) preloadedGaplessUid = null
+    }
+
     fun applySlowedAnd8D() {
         setPlaybackSpeed(0.85f)
         spatialEngine.setEnabled(true)
@@ -874,6 +918,7 @@ class PlaybackViewModel(
         private const val CHECKPOINT_SAVE_INTERVAL_MS = 5_000L
         private const val PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
         private const val WAVEFORM_PRELOAD_WINDOW_MS = 30_000L
+        private const val GAPLESS_PRELOAD_WINDOW_MS = 8_000L
         private const val SLEEP_FADE_DURATION_MS = 10_000L
     }
 }

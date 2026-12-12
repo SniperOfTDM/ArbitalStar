@@ -164,12 +164,14 @@ fun SettingsScreen(
                 audioBalance = audioBalance,
                 normalizationEnabled = normalizationEnabled,
                 audioGlazeEnabled = audioGlazeEnabled,
+                gaplessPlaybackEnabled = appSettings.gaplessPlaybackEnabled,
                 isHrtfEnabled = isHrtfEnabled,
                 accent = accent,
                 onSpeedChange = { playbackViewModel.setPlaybackSpeed(it) },
                 onBalanceChange = { playbackViewModel.setAudioBalance(it) },
                 onNormalizationChange = { playbackViewModel.setNormalizationEnabled(it) },
                 onAudioGlazeChange = { playbackViewModel.setAudioGlazeEnabled(it) },
+                onGaplessPlaybackChange = { playbackViewModel.setGaplessPlaybackEnabled(it) },
                 onApplySlowedAnd8D = { playbackViewModel.applySlowedAnd8D() },
                 onReset = { playbackViewModel.resetSoundTuning() }
             )

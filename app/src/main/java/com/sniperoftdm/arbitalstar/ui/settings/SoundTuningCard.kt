@@ -39,12 +39,14 @@ fun SoundTuningCard(
     audioBalance: Float,
     normalizationEnabled: Boolean,
     audioGlazeEnabled: Boolean,
+    gaplessPlaybackEnabled: Boolean,
     isHrtfEnabled: Boolean,
     accent: Color,
     onSpeedChange: (Float) -> Unit,
     onBalanceChange: (Float) -> Unit,
     onNormalizationChange: (Boolean) -> Unit,
     onAudioGlazeChange: (Boolean) -> Unit,
+    onGaplessPlaybackChange: (Boolean) -> Unit,
     onApplySlowedAnd8D: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier
@@ -292,6 +294,38 @@ fun SoundTuningCard(
                     checked = audioGlazeEnabled,
                     onCheckedChange = onAudioGlazeChange,
                     contentDescription = "Toggle Audio Glaze smoother"
+                )
+            }
+
+            // Gapless Playback Toggle (sample-accurate dual-slot native pre-decode handoff)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Gapless Playback",
+                        color = GlassClayTokens.TextPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Pre-decodes the next track into a standby ring buffer for zero-gap transitions.",
+                        color = GlassClayTokens.TextSecondary,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+                ClayToggleSwitch(
+                    checked = gaplessPlaybackEnabled,
+                    onCheckedChange = onGaplessPlaybackChange,
+                    contentDescription = "Toggle gapless playback"
                 )
             }
         }
