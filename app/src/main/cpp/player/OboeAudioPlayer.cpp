@@ -99,6 +99,7 @@ bool OboeAudioPlayer::openStream(int sampleRate) {
 }
 
 void OboeAudioPlayer::closeStream() {
+    std::lock_guard<std::mutex> lock(mStreamMutex);
     if (mStream) {
         if (mStream->getState() != oboe::StreamState::Closed) {
             mStream->stop();
@@ -112,11 +113,20 @@ void OboeAudioPlayer::onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Re
     (void)audioStream;
     LOGW("Oboe stream error %s; attempting reopen", oboe::convertToText(error));
     if (error == oboe::Result::ErrorDisconnected) {
-        int sampleRate = mDecoder ? mDecoder->getSampleRate() : mSampleRate.load(std::memory_order_acquire);
-        openStream(sampleRate);
-        if (mIsPlaying.load(std::memory_order_acquire) && mStream) {
-            mStream->requestStart();
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            if (attempt > 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(120));
+            }
+            std::lock_guard<std::mutex> lock(mStreamMutex);
+            int sampleRate = mDecoder ? mDecoder->getSampleRate() : mSampleRate.load(std::memory_order_acquire);
+            if (openStream(sampleRate)) {
+                if (mIsPlaying.load(std::memory_order_acquire) && mStream) {
+                    mStream->requestStart();
+                }
+                return;
+            }
         }
+        LOGE("Oboe stream reopen failed after 3 retries");
     }
 }
 
@@ -156,29 +166,38 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     }
 
     int finalSampleRate = mDecoder->getSampleRate();
-    if (!openStream(finalSampleRate)) {
+    bool opened = false;
+    {
+        std::lock_guard<std::mutex> lock(mStreamMutex);
+        opened = openStream(finalSampleRate);
+        if (opened && autoPlay && mStream) {
+            mStream->requestStart();
+            mIsPlaying.store(true, std::memory_order_release);
+        }
+    }
+    if (!opened) {
         stop();
         return false;
-    }
-
-    if (autoPlay && mStream) {
-        mStream->requestStart();
-        mIsPlaying.store(true, std::memory_order_release);
     }
     return true;
 }
 
 void OboeAudioPlayer::start() {
+    std::lock_guard<std::mutex> lock(mStreamMutex);
+    if (!mStream && mDecoder) {
+        openStream(mDecoder->getSampleRate());
+    }
     if (mStream && mStream->getState() != oboe::StreamState::Started) {
         mStream->requestStart();
     }
-    if (mDecoder) {
+    if (mDecoder && mStream) {
         mIsPlaying.store(true, std::memory_order_release);
     }
 }
 
 void OboeAudioPlayer::pause() {
     mIsPlaying.store(false, std::memory_order_release);
+    std::lock_guard<std::mutex> lock(mStreamMutex);
     if (mStream && mStream->getState() == oboe::StreamState::Started) {
         auto xruns = mStream->getXRunCount();
         LOGI("Pause stats: oboeXRuns=%d ringUnderruns=%d",
@@ -190,8 +209,11 @@ void OboeAudioPlayer::pause() {
 
 void OboeAudioPlayer::stop() {
     mIsPlaying.store(false, std::memory_order_release);
-    if (mStream && mStream->getState() == oboe::StreamState::Started) {
-        mStream->requestStop();
+    {
+        std::lock_guard<std::mutex> lock(mStreamMutex);
+        if (mStream && mStream->getState() == oboe::StreamState::Started) {
+            mStream->requestStop();
+        }
     }
     if (mDecoder) {
         mDecoder->stop();

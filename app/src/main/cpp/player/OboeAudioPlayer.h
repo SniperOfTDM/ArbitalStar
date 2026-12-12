@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <oboe/Oboe.h>
 #include <vector>
 
@@ -57,6 +58,7 @@ private:
     bool openStream(int sampleRate = 48000);
     void closeStream();
 
+    std::mutex mStreamMutex;
     std::shared_ptr<oboe::AudioStream> mStream;
     std::atomic<bool> mIsPlaying{false};
     std::atomic<int> mSampleRate{48000};
