@@ -86,22 +86,31 @@ class OboeSpatialEngine(
     private var initialized = false
     private var noisyReceiverRegistered = false
     private var resumeOnFocusGain = false
+    private var isDucked = false
     private var userVolume = 1.0f
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 resumeOnFocusGain = false
+                isDucked = false
+                bridge.setVolume(userVolume)
                 pauseInternal(abandonFocus = false)
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                resumeOnFocusGain = _isPlaying.value
+                if (_isPlaying.value) {
+                    resumeOnFocusGain = true
+                }
+                isDucked = false
+                bridge.setVolume(userVolume)
                 pauseInternal(abandonFocus = false)
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                isDucked = true
                 bridge.setVolume((userVolume * 0.30f).coerceIn(0f, 1f))
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
+                isDucked = false
                 bridge.setVolume(userVolume)
                 if (resumeOnFocusGain) {
                     resumeOnFocusGain = false
@@ -119,7 +128,8 @@ class OboeSpatialEngine(
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
         )
-        .setAcceptsDelayedFocusGain(false)
+        .setAcceptsDelayedFocusGain(true)
+        .setWillPauseWhenDucked(false)
         .setOnAudioFocusChangeListener(audioFocusListener)
         .build()
 
@@ -194,6 +204,7 @@ class OboeSpatialEngine(
     override fun start() {
         if (!requestAudioFocus()) return
         resumeOnFocusGain = false
+        isDucked = false
         bridge.setVolume(userVolume)
         bridge.start()
         _isPlaying.value = bridge.isPlaying()
@@ -232,7 +243,8 @@ class OboeSpatialEngine(
 
     override fun setVolume(volume: Float) {
         userVolume = volume.coerceIn(0f, 1f)
-        bridge.setVolume(userVolume)
+        val effective = if (isDucked) (userVolume * 0.30f).coerceIn(0f, 1f) else userVolume
+        bridge.setVolume(effective)
     }
 
     override fun setBalance(balance: Float) {
@@ -430,6 +442,10 @@ class OboeSpatialEngine(
     private fun requestAudioFocus(): Boolean {
         val result = runCatching { audioManager.requestAudioFocus(audioFocusRequest) }
             .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) {
+            resumeOnFocusGain = true
+            return false
+        }
         return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
