@@ -19,6 +19,7 @@
 </p>
 
 <p>
+  <a href="https://gitlab.com/botayewalyhan95/arbitalstar/-/pipelines"><img src="https://gitlab.com/botayewalyhan95/arbitalstar/badges/main/pipeline.svg?style=flat-square&key_text=DSP%20Tests" alt="DSP Tests" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin & Jetpack Compose" />
   <img src="https://img.shields.io/badge/DSP-C%2B%2B20%20%C2%B7%20Oboe-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++20 & Google Oboe" />
