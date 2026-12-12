@@ -184,6 +184,13 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setHrtfPinnaScale(JN
 }
 
 JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setHrtfDataset(JNIEnv*, jobject, jint datasetIndex) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->setHrtfDataset(datasetIndex);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_notifyOutputDeviceType(JNIEnv*, jobject, jint type) {
     if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
         gAudioPlayer->getSpatializerNode()->notifyOutputDeviceType(type);

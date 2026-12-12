@@ -20,9 +20,9 @@ namespace {
 constexpr float kCrossfadeTimeMs = 24.0f;
 constexpr float kBypassCrossfadeTimeMs = 50.0f;
 constexpr float kAngleThresholdDeg = 0.85f;
-constexpr float kWetGainBoost = 1.34f;
-constexpr float kStereoSideBlend = 0.22f;
-constexpr float kRoomAmbienceWet = 0.14f;
+constexpr float kWetGainBoost = 1.24f;
+constexpr float kStereoSideBlend = 0.24f;
+constexpr float kRoomAmbienceWet = 0.13f;
 
 inline float dot128(const float* __restrict a, const float* __restrict b) {
     float sum0 = 0.0f;
@@ -134,23 +134,41 @@ void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
 
 #ifdef __ANDROID__
 bool SpatializerNode::init(AAssetManager* assetManager, int maxBlockSize, int sampleRate,
-                           const char* assetPath) {
-    if (!mHrtfDb.loadFromAsset(assetManager, assetPath)) {
-        LOGE("Failed to load HRTF database from assets: %s", assetPath);
+                           const char* assetPath, const char* secondaryAssetPath) {
+    mDatasetLoaded[0] = mHrtfDbs[0].loadFromAsset(assetManager, assetPath);
+    if (mDatasetLoaded[0]) {
+        LOGI("Loaded primary HRTF database from assets: %s", assetPath);
+    } else {
+        LOGE("Failed to load primary HRTF database from assets: %s", assetPath);
+    }
+    if (secondaryAssetPath) {
+        mDatasetLoaded[1] = mHrtfDbs[1].loadFromAsset(assetManager, secondaryAssetPath);
+        if (mDatasetLoaded[1]) {
+            LOGI("Loaded secondary HRTF database from assets: %s", secondaryAssetPath);
+        } else {
+            LOGE("Failed to load secondary HRTF database from assets: %s", secondaryAssetPath);
+        }
+    }
+    if (!mDatasetLoaded[0] && !mDatasetLoaded[1]) {
         return false;
     }
-    LOGI("Loaded HRTF database from assets: %s", assetPath);
     prepareBuffers(maxBlockSize, sampleRate);
     return true;
 }
 #endif
 
 bool SpatializerNode::initFromFile(const char* path, int maxBlockSize, int sampleRate) {
-    if (!mHrtfDb.loadFromFile(path)) {
+    mDatasetLoaded[0] = mHrtfDbs[0].loadFromFile(path);
+    if (!mDatasetLoaded[0]) {
         return false;
     }
     prepareBuffers(maxBlockSize, sampleRate);
     return true;
+}
+
+bool SpatializerNode::loadSecondaryFromFile(const char* path) {
+    mDatasetLoaded[1] = mHrtfDbs[1].loadFromFile(path);
+    return mDatasetLoaded[1];
 }
 
 void SpatializerNode::setPosition(float x, float y, float z) {
@@ -186,6 +204,10 @@ void SpatializerNode::setAudioGlazeEnabled(bool enabled) {
 
 void SpatializerNode::setPinnaScale(float scale) {
     mPinnaScale.store(std::clamp(scale, 0.80f, 1.25f), std::memory_order_relaxed);
+}
+
+void SpatializerNode::setHrtfDataset(int datasetIndex) {
+    mActiveDataset.store(std::clamp(datasetIndex, 0, kNumDatasets - 1), std::memory_order_relaxed);
 }
 
 void SpatializerNode::notifyOutputDeviceType(int type) {
@@ -291,16 +313,22 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     float dElev = std::abs(target.elevationDeg - mLastElevation);
     const float pinnaScale = mPinnaScale.load(std::memory_order_relaxed);
     const bool pinnaChanged = std::abs(pinnaScale - mLastPinnaScale) > 0.005f;
+    int ds = mActiveDataset.load(std::memory_order_relaxed);
+    if (ds < 0 || ds >= kNumDatasets || !mDatasetLoaded[ds]) {
+        ds = mDatasetLoaded[0] ? 0 : 1;
+    }
+    const bool datasetChanged = (ds != mLastDataset);
 
-    if (active && (dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg || pinnaChanged)) {
+    if (active && (dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg || pinnaChanged || datasetChanged)) {
         bool firstInit = (mLastAzimuth < -500.0f);
         mLastAzimuth = target.azimuthDeg;
         mLastElevation = target.elevationDeg;
         mLastPinnaScale = pinnaScale;
+        mLastDataset = ds;
 
-        mHrtfDb.getInterpolatedHrir(target.azimuthDeg, target.elevationDeg,
-                                    mTempLeftIr.data(), mTempRightIr.data(),
-                                    kIrLength, mSampleRate, pinnaScale);
+        mHrtfDbs[ds].getInterpolatedHrir(target.azimuthDeg, target.elevationDeg,
+                                         mTempLeftIr.data(), mTempRightIr.data(),
+                                         kIrLength, mSampleRate, pinnaScale);
 
         if (firstInit) {
             for (int k = 0; k < kIrLength; ++k) {
@@ -357,10 +385,11 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         const float upFactor = std::max(0.0f, mSmoothedElevNorm);
         const float downFactor = std::max(0.0f, -mSmoothedElevNorm);
 
-        // Natural (+2.2 dB @ 8 kHz, +1.5 dB @ 260 Hz, 10.5% shoulder) vs Enhanced 3D (+3.8 dB, +2.5 dB, 14%)
-        const float maxOverheadAdd = 0.288f + mSmoothedEnhMix * (0.548f - 0.288f);
+        // Natural (+1.5 dB @ 8 kHz, +1.5 dB @ 260 Hz, 10% shoulder) vs Enhanced 3D (+2.8 dB, +2.5 dB, 14%)
+        // Refined for Diffuse-Field Equalized HRTFs so overhead cues stay vivid without sibilant treble glare
+        const float maxOverheadAdd = 0.190f + mSmoothedEnhMix * (0.380f - 0.190f);
         const float maxChestAdd = 0.188f + mSmoothedEnhMix * (0.333f - 0.188f);
-        const float maxShoulderWet = 0.105f + mSmoothedEnhMix * (0.140f - 0.105f);
+        const float maxShoulderWet = 0.100f + mSmoothedEnhMix * (0.140f - 0.100f);
         const float maxTorsoShadow = 0.26f + mSmoothedEnhMix * (0.40f - 0.26f);
 
         const float overheadAdd = maxOverheadAdd * upFactor * std::sqrt(std::max(upFactor, 1e-6f));

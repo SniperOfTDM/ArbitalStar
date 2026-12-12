@@ -25,6 +25,7 @@ interface SpatialEngine {
     val allowSpeakerPreview: StateFlow<Boolean>
     val enhancedElevation: StateFlow<Boolean>
     val hrtfPinnaScale: StateFlow<Float>
+    val hrtfDatasetIndex: StateFlow<Int>
     val positionMs: StateFlow<Long>
     val durationMs: StateFlow<Long>
     val eqEnabled: StateFlow<Boolean>
@@ -60,6 +61,7 @@ interface SpatialEngine {
     fun setAllowSpeakerPreview(allow: Boolean)
     fun setEnhancedElevation(enhanced: Boolean)
     fun setHrtfPinnaScale(scale: Float)
+    fun setHrtfDataset(datasetIndex: Int)
 
     fun startAlgorithmicPath(path: SpatialPath)
     fun stopAlgorithmicPath()

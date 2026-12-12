@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/cpp")
 set(KEMAR_BIN "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/hrtf/kemar_full.bin")
+set(KU100_BIN "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/hrtf/ku100_df.bin")
 
 find_package(Threads REQUIRED)
 
@@ -30,6 +31,7 @@ target_include_directories(dsp_unit_tests PRIVATE
 
 target_compile_definitions(dsp_unit_tests PRIVATE
     KEMAR_BIN_PATH="${KEMAR_BIN}"
+    KU100_BIN_PATH="${KU100_BIN}"
 )
 
 if (MSVC)

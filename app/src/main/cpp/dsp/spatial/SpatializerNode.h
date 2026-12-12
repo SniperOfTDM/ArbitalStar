@@ -45,9 +45,11 @@ public:
 
 #ifdef __ANDROID__
     bool init(AAssetManager* assetManager, int maxBlockSize, int sampleRate,
-              const char* assetPath = "hrtf/kemar_full.bin");
+              const char* assetPath = "hrtf/kemar_full.bin",
+              const char* secondaryAssetPath = "hrtf/ku100_df.bin");
 #endif
     bool initFromFile(const char* path, int maxBlockSize, int sampleRate);
+    bool loadSecondaryFromFile(const char* path);
 
     void process(float* buffer, int32_t numFrames, int32_t numChannels) override;
     void configure(int32_t sampleRate, int32_t channels) override;
@@ -58,6 +60,8 @@ public:
     void setEnhancedElevationEnabled(bool enhanced);
     void setAudioGlazeEnabled(bool enabled);
     void setPinnaScale(float scale);
+    // 0 = MIT KEMAR (DF-EQ), 1 = Neumann KU100 (DF-EQ Studio)
+    void setHrtfDataset(int datasetIndex);
     void notifyOutputDeviceType(int type);
 
     void getPosition(float& x, float& y, float& z) const;
@@ -72,7 +76,9 @@ private:
     void configureElevationFilters(int sampleRate);
     void resetFilterStates();
 
-    HrtfDatabase mHrtfDb;
+    static constexpr int kNumDatasets = 2;
+    HrtfDatabase mHrtfDbs[kNumDatasets];
+    bool mDatasetLoaded[kNumDatasets] = {false, false};
 
     static constexpr int kIrLength = 128;
     static constexpr int kRoomDelaySize = 2048;     // power-of-two ring for early room reflections
@@ -115,6 +121,7 @@ private:
     std::atomic<bool> mEnhancedElevation{false};
     std::atomic<bool> mAudioGlaze{true};
     std::atomic<float> mPinnaScale{1.0f};
+    std::atomic<int> mActiveDataset{0};
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
 
@@ -127,6 +134,7 @@ private:
     float mLastAzimuth = -1000.0f;
     float mLastElevation = -1000.0f;
     float mLastPinnaScale = 1.0f;
+    int mLastDataset = 0;
 
     float mLowpassStateL = 0.0f;
     float mLowpassStateR = 0.0f;

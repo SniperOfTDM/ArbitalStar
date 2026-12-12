@@ -25,6 +25,9 @@
 #ifndef KEMAR_BIN_PATH
 #define KEMAR_BIN_PATH "app/src/main/assets/hrtf/kemar_full.bin"
 #endif
+#ifndef KU100_BIN_PATH
+#define KU100_BIN_PATH "app/src/main/assets/hrtf/ku100_df.bin"
+#endif
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 namespace {
@@ -276,6 +279,20 @@ void testHrtfDatabase() {
         expect(std::isfinite(interpL[k]) && std::isfinite(interpR[k]), "Off-grid resampled HRIR contained NaN/Inf");
     }
     expect(energy(interpL) > 1e-4 && energy(interpR) > 1e-4, "Off-grid resampled HRIR had unexpectedly low energy");
+
+    // Verify secondary Neumann KU100 DF-EQ full-sphere dataset loads & lateralizes accurately
+    arbiter::HrtfDatabase kuDb;
+    bool kuLoaded = kuDb.loadFromFile(KU100_BIN_PATH);
+    expect(kuLoaded, std::string("Failed to load Neumann KU100 dataset from ") + KU100_BIN_PATH);
+    if (kuLoaded) {
+        kuDb.getInterpolatedHrir(90.0f, 0.0f, interpL.data(), interpR.data(), 128, 48000);
+        expect(energy(interpR) > energy(interpL), "KU100: expected right ear louder than left at +90 deg");
+        kuDb.getInterpolatedHrir(270.0f, 0.0f, interpL.data(), interpR.data(), 128, 48000);
+        expect(energy(interpL) > energy(interpR), "KU100: expected left ear louder than right at 270 deg");
+        // Verify full-sphere overhead (+90) and nadir (-90) are finite and non-zero
+        kuDb.getInterpolatedHrir(0.0f, -90.0f, interpL.data(), interpR.data(), 128, 48000);
+        expect(energy(interpL) > 1e-4 && energy(interpR) > 1e-4, "KU100: nadir -90 deg HRIR had unexpectedly low energy");
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -293,6 +310,7 @@ void testSpatializerCrossfades() {
     bool ok = node.initFromFile(KEMAR_BIN_PATH, kBlock, kSr);
     expect(ok, "SpatializerNode::initFromFile failed");
     if (!ok) return;
+    expect(node.loadSecondaryFromFile(KU100_BIN_PATH), "SpatializerNode::loadSecondaryFromFile(KU100) failed");
 
     node.configure(kSr, 2);
     node.setAudioGlazeEnabled(true);
@@ -311,8 +329,10 @@ void testSpatializerCrossfades() {
         // Trigger abrupt real-world transitions mid-stream
         if (b == 15) node.setSphericalPosition(90.0f, 0.0f, 1.5f);
         if (b == 30) node.setSphericalPosition(180.0f, 60.0f, 1.8f);
+        if (b == 36) node.setHrtfDataset(1); // live click-free swap to Neumann KU100
         if (b == 42) node.setEnhancedElevationEnabled(true);
         if (b == 52) node.setSpatializerEnabled(false); // bypass fade-out
+        if (b == 60) node.setHrtfDataset(0); // swap back to DF-EQ MIT KEMAR
         if (b == 64) node.setSpatializerEnabled(true);  // bypass fade-in
 
         for (int i = 0; i < kBlock; ++i) {
