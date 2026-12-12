@@ -106,9 +106,13 @@ fun SpatialScreen(
     val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
     val activeEarProfile = appSettings.hrtfEarProfile
     val activeDataset = appSettings.hrtfDataset
+    val wideStereoSpatial = appSettings.wideStereoSpatial
+    val spatialRoomMode = appSettings.spatialRoomMode
 
     var earTestSecondsLeft by remember { mutableIntStateOf(0) }
     var earTestJob by remember { mutableStateOf<Job?>(null) }
+    var datasetPreviewLabel by remember { mutableStateOf<String?>(null) }
+    var datasetPreviewJob by remember { mutableStateOf<Job?>(null) }
 
     val accent = LocalArtworkPalette.current.accent
     val scope = rememberCoroutineScope()
@@ -191,6 +195,8 @@ fun SpatialScreen(
     fun animateElevationToZero() {
         if (!isHrtfEnabled) return
         snapAnimJob?.cancel()
+        datasetPreviewJob?.cancel()
+        datasetPreviewLabel = null
         val startEl = displayElevationDeg
         snapAnimJob = scope.launch {
             val anim = Animatable(startEl)
@@ -199,6 +205,72 @@ fun SpatialScreen(
                 animationSpec = spring(stiffness = 220f, dampingRatio = 0.78f)
             ) {
                 spatialViewModel.setElevation(value)
+            }
+        }
+    }
+
+    fun selectDatasetWithPreview(dataset: HrtfDataset) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (!isHrtfEnabled) {
+            spatialViewModel.setHrtfEnabled(true)
+        }
+        playbackViewModel.setHrtfDataset(dataset)
+
+        datasetPreviewJob?.cancel()
+        datasetPreviewLabel = when (dataset) {
+            HrtfDataset.NEUMANN_KU100 -> "Previewing Neumann KU100 · Studio Dome Arc..."
+            HrtfDataset.MIT_KEMAR_DF -> "Previewing MIT KEMAR · Crisp Pinna Sweep..."
+        }
+
+        val shouldAnimateSweep = activeChoreography == SpatialChoreography.MANUAL && earTestSecondsLeft == 0
+        val returnAz = displayAzimuth
+        val returnEl = displayElevationDeg
+        val returnDist = displayDistanceM.coerceIn(0.9f, 2.4f)
+
+        datasetPreviewJob = scope.launch {
+            try {
+                if (shouldAnimateSweep) {
+                    snapAnimJob?.cancel()
+                    val waypoints: List<Triple<Float, Float, Float>> = when (dataset) {
+                        HrtfDataset.NEUMANN_KU100 -> listOf(
+                            Triple(305f, 12f, 1.55f),  // Front-Left wide
+                            Triple(0f, 74f, 1.45f),    // Full-sphere Overhead arc
+                            Triple(55f, 12f, 1.55f),   // Front-Right wide
+                            Triple(returnAz, returnEl, returnDist)
+                        )
+                        HrtfDataset.MIT_KEMAR_DF -> listOf(
+                            Triple(85f, 18f, 1.35f),   // Crisp Right pinna
+                            Triple(180f, 0f, 1.50f),   // Rear pinna contrast
+                            Triple(275f, 18f, 1.35f),  // Crisp Left pinna
+                            Triple(returnAz, returnEl, returnDist)
+                        )
+                    }
+                    var prevAz = displayAzimuth
+                    var prevEl = displayElevationDeg
+                    var prevDist = displayDistanceM
+                    for ((targetAz, targetEl, targetDist) in waypoints) {
+                        var deltaAz = targetAz - prevAz
+                        if (deltaAz > 180f) deltaAz -= 360f
+                        if (deltaAz < -180f) deltaAz += 360f
+                        val steps = 18
+                        for (s in 1..steps) {
+                            val raw = s.toFloat() / steps.toFloat()
+                            val t = raw * raw * (3f - 2f * raw)
+                            val az = ((prevAz + deltaAz * t) % 360f + 360f) % 360f
+                            val el = prevEl + (targetEl - prevEl) * t
+                            val dist = prevDist + (targetDist - prevDist) * t
+                            spatialViewModel.setSourceSpherical(az, el, dist)
+                            delay(24L)
+                        }
+                        prevAz = targetAz
+                        prevEl = targetEl
+                        prevDist = targetDist
+                    }
+                } else {
+                    delay(1750L)
+                }
+            } finally {
+                datasetPreviewLabel = null
             }
         }
     }
@@ -262,6 +334,8 @@ fun SpatialScreen(
                     accent = accent,
                     onSelectHrtf = { enabled ->
                         snapAnimJob?.cancel()
+                        datasetPreviewJob?.cancel()
+                        datasetPreviewLabel = null
                         spatialViewModel.setHrtfEnabled(enabled)
                     }
                 )
@@ -339,7 +413,11 @@ fun SpatialScreen(
                         dtSec = lastDtSec,
                         frameTick = frameTick,
                         accent = accent,
-                        onDragStart = { snapAnimJob?.cancel() },
+                        onDragStart = {
+                            snapAnimJob?.cancel()
+                            datasetPreviewJob?.cancel()
+                            datasetPreviewLabel = null
+                        },
                         onDragSpherical = { az, distM ->
                             // If user drags horizontally while pinned at zenith/nadir (+/-90°),
                             // tilt elevation smoothly off the pole so the orb moves freely instead of locking at center.
@@ -418,6 +496,58 @@ fun SpatialScreen(
                                 color = if (isComparingStereo) GlassClayTokens.TextPrimary else GlassClayTokens.TextSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(
+                                    if (wideStereoSpatial) accent.copy(alpha = 0.20f) else Color(0x14FFFFFF)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (wideStereoSpatial) accent.copy(alpha = 0.60f) else Color(0x28FFFFFF),
+                                    shape = pillShape
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.setWideStereoSpatial(!wideStereoSpatial)
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (wideStereoSpatial) "Wide 3D" else "Point 8D",
+                                color = if (wideStereoSpatial) accent else GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(
+                                    if (spatialRoomMode.nativeIndex > 0) accent.copy(alpha = 0.20f) else Color(0x14FFFFFF)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (spatialRoomMode.nativeIndex > 0) accent.copy(alpha = 0.60f) else Color(0x28FFFFFF),
+                                    shape = pillShape
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.setSpatialRoomMode(spatialRoomMode.next())
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Room: ${spatialRoomMode.label}",
+                                color = if (spatialRoomMode.nativeIndex > 0) accent else GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
 
@@ -588,6 +718,8 @@ fun SpatialScreen(
                             ClayButton(
                                 onClick = {
                                     snapAnimJob?.cancel()
+                                    datasetPreviewJob?.cancel()
+                                    datasetPreviewLabel = null
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     spatialViewModel.selectChoreography(mode)
                                 },
@@ -807,9 +939,10 @@ fun SpatialScreen(
                                 letterSpacing = 1.0.sp
                             )
                             Text(
-                                text = activeDataset.subtitle,
-                                color = GlassClayTokens.TextSecondary,
-                                fontSize = 11.sp
+                                text = datasetPreviewLabel ?: activeDataset.subtitle,
+                                color = if (datasetPreviewLabel != null) accent else GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = if (datasetPreviewLabel != null) FontWeight.SemiBold else FontWeight.Normal
                             )
                         }
                     }
@@ -821,10 +954,7 @@ fun SpatialScreen(
                         HrtfDataset.entries.forEach { dataset ->
                             val selected = activeDataset == dataset
                             ClayButton(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    playbackViewModel.setHrtfDataset(dataset)
-                                },
+                                onClick = { selectDatasetWithPreview(dataset) },
                                 isHighlighted = selected,
                                 cornerRadius = 14.dp,
                                 contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
