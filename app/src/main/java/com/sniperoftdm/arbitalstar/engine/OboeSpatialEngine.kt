@@ -179,6 +179,10 @@ class OboeSpatialEngine(
         completionNotified = false
 
         val pfd = openFileDescriptor(uri) ?: return false
+        if (pfd.statSize == 0L) {
+            runCatching { pfd.close() }
+            return false
+        }
         currentPfd = pfd
 
         val shouldAutoPlay = if (autoPlay) requestAudioFocus() else false

@@ -136,6 +136,8 @@ void MediaCodecDecoder::decodeLoop() {
     setpriority(PRIO_PROCESS, 0, -16);
 
     std::vector<float> stereoBuf;
+    int consecutiveErrors = 0;
+    constexpr int kMaxConsecutiveErrors = 12;
 
     while (!mShouldStop.load(std::memory_order_acquire)) {
         if (mSeekRequested.exchange(false, std::memory_order_acq_rel)) {
@@ -145,6 +147,7 @@ void MediaCodecDecoder::decodeLoop() {
             mOutputBuffer->clear();
             mSawInputEOS = false;
             mSawOutputEOS = false;
+            consecutiveErrors = 0;
             mFinished.store(false, std::memory_order_release);
         }
 
@@ -175,6 +178,12 @@ void MediaCodecDecoder::decodeLoop() {
                     mSawInputEOS ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0
                 );
                 AMediaExtractor_advance(mExtractor);
+            } else if (bufIdx < 0 && bufIdx != AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
+                if (++consecutiveErrors >= kMaxConsecutiveErrors) {
+                    LOGE("Aborting corrupt input stream after %d codec errors (code=%zd)", consecutiveErrors, bufIdx);
+                    mSawInputEOS = true;
+                    mSawOutputEOS = true;
+                }
             }
         }
 
@@ -182,12 +191,15 @@ void MediaCodecDecoder::decodeLoop() {
             AMediaCodecBufferInfo info;
             ssize_t status = AMediaCodec_dequeueOutputBuffer(mCodec, &info, 2000);
             if (status >= 0) {
+                consecutiveErrors = 0;
                 if (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) {
                     mSawOutputEOS = true;
                 }
                 if (info.size > 0) {
                     size_t bufSize = 0;
                     uint8_t* buf = AMediaCodec_getOutputBuffer(mCodec, static_cast<size_t>(status), &bufSize);
+                    if (buf && info.offset >= 0 &&
+                        static_cast<size_t>(info.offset) + static_cast<size_t>(info.size) <= bufSize) {
                     const uint8_t* raw = buf + info.offset;
                     int channels = mChannelCount > 0 ? mChannelCount : 2;
                     int numFrames = 0;
@@ -252,6 +264,7 @@ void MediaCodecDecoder::decodeLoop() {
                             std::this_thread::sleep_for(std::chrono::milliseconds(2));
                         }
                     }
+                    }
                 }
                 AMediaCodec_releaseOutputBuffer(mCodec, static_cast<size_t>(status), false);
             } else if (status == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
@@ -266,6 +279,14 @@ void MediaCodecDecoder::decodeLoop() {
                 AMediaFormat_delete(format);
                 LOGI("Decoder output format changed: %d Hz, %d ch, pcm=%d",
                      mSampleRate.load(std::memory_order_acquire), mChannelCount, mPcmEncoding);
+            } else if (status < 0 &&
+                       status != AMEDIACODEC_INFO_TRY_AGAIN_LATER &&
+                       status != AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
+                if (++consecutiveErrors >= kMaxConsecutiveErrors) {
+                    LOGE("Aborting corrupt output stream after %d codec errors (code=%zd)", consecutiveErrors, status);
+                    mSawInputEOS = true;
+                    mSawOutputEOS = true;
+                }
             }
         }
     }
