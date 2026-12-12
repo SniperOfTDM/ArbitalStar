@@ -1,10 +1,17 @@
 package com.sniperoftdm.arbitalstar.ui.player
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -15,7 +22,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +36,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,12 +50,17 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.sniperoftdm.arbitalstar.app.ProgressBarStyle
 import com.sniperoftdm.arbitalstar.extractors.WaveformData
 import com.sniperoftdm.arbitalstar.extractors.WaveformExtractor
@@ -86,6 +102,8 @@ fun WaveformSeekBar(
 
     val latestOnSeekRelease by rememberUpdatedState(onSeekRelease)
     val latestDuration by rememberUpdatedState(safeDuration)
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
 
     // Smoothed bar arrays so switching tracks morphs seamlessly in ADAPTIVE_WAVEFORM mode
     val displayAmps = remember { FloatArray(barCount) { 0.22f } }
@@ -164,6 +182,7 @@ fun WaveformSeekBar(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
                         isScrubbing = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
 
                         fun updateFromX(xPx: Float) {
                             val pad = 10.dp.toPx()
@@ -178,6 +197,7 @@ fun WaveformSeekBar(
                         }
                         val targetMs = (scrubFraction * latestDuration).toLong().coerceIn(0L, latestDuration)
                         isScrubbing = false
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         latestOnSeekRelease(targetMs)
                     }
                 }
@@ -237,6 +257,40 @@ fun WaveformSeekBar(
                     thumbScale = thumbScale,
                     accent = accent
                 )
+            }
+
+            // Floating Glass-Clay scrub timestamp bubble directly above thumb while dragging
+            val padPx = with(density) { 10.dp.toPx() }
+            val bubbleHalfW = with(density) { 30.dp.toPx() }
+            val rawThumbX = padPx + (widthPx - padPx * 2f).coerceAtLeast(1f) * displayFraction
+            val clampedBubbleX = (rawThumbX - bubbleHalfW).coerceIn(0f, (widthPx - bubbleHalfW * 2f).coerceAtLeast(0f))
+            val bubbleOffsetY = with(density) { (-26).dp.roundToPx() }
+
+            AnimatedVisibility(
+                visible = isScrubbing,
+                enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.85f, animationSpec = tween(110)),
+                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.88f, animationSpec = tween(120)),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset { IntOffset(clampedBubbleX.roundToInt(), bubbleOffsetY) }
+            ) {
+                val pillShape = RoundedCornerShape(999.dp)
+                Box(
+                    modifier = Modifier
+                        .clip(pillShape)
+                        .background(Color(0xE80A1020))
+                        .border(1.dp, accent.copy(alpha = 0.65f), pillShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = formatDurationMs(displayPositionMs),
+                        color = GlassClayTokens.TextPrimary,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
