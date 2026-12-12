@@ -92,7 +92,7 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
 | **Buffer & Speed** | [`RingAudioBuffer`](app/src/main/cpp/player/RingAudioBuffer.cpp) | Lock-free ring buffer + pre-allocated 8,192-frame varispeed resampler cache |
 | **1 · Gain** | [`GainNode`](app/src/main/cpp/dsp/dynamics/GainNode.h) | 15 ms exponentially smoothed master volume & L/R stereo balance |
 | **2 · EQ** | [`EqualizerNode`](app/src/main/cpp/dsp/eq/EqualizerNode.cpp) | 5-band stereo peaking biquads (`60`, `230`, `910`, `3,600`, `14,000 Hz`) with atomic dirty-mask updates |
-| **3 · 3D Spatial** | [`SpatializerNode`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | Dual DF-EQ HRTFs (**Neumann KU100** 557 full-sphere dirs + **MIT KEMAR** 710 dirs), 128-tap FIR, 5 ear profiles (`XS–XL`) &amp; elevation cues |
+| **3 · 3D Spatial** | [`SpatializerNode`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | **True Dual-Source Stereo Binaural** (`±30°` *Wide 3D* or *Point 8D*), dual DF-EQ HRTFs (**Neumann KU100** + **MIT KEMAR**), **4-Tap Room Externalizer** (*Dry / Studio / Hall*), 5 ear profiles (`XS–XL`) &amp; elevation cues |
 | **4 · Loudness** | [`NormalizerNode`](app/src/main/cpp/dsp/dynamics/NormalizerNode.h) | Real-time RMS envelope tracker (`-13.5 dBFS` target, noise-gated, `-7` to `+6.6 dB` bounded gain) |
 | **5 · Limiter** | [`Limiter`](app/src/main/cpp/dsp/dynamics/Limiter.h) | Zero-overshoot `0.18 ms` attack limiter + **Audio Glaze** (`18 Hz` subsonic HPF, `175 ms` release, `tanh` soft-knee) |
 | **Output** | [`OboeAudioPlayer`](app/src/main/cpp/player/OboeAudioPlayer.cpp) | Google Oboe `Float32` stream: `Exclusive LowLatency` → `Shared LowLatency` → `Shared` fallback + auto-reopen |

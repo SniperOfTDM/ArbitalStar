@@ -1,0 +1,5 @@
+- True Dual-Source Stereo Binaural ("Wide 3D" vs "Point 8D"): convolves Left and Right stereo channels through +/-30 deg virtual monitors rotating smoothly with the 3D orb instead of collapsing stereo music to mono
+- 4-Tap Room Externalizer (Dry / Studio / Hall): decorrelated early reflections with damped wall absorption push sound genuinely outside your headphones
+- Distinct live dataset preview sweep when switching between Neumann KU100 (Studio Dome Arc) and MIT KEMAR DF-EQ (Crisp Pinna Sweep), plus instant voicing contrast
+- Fixed overhead pole (+90/-90 deg) orb drag lock so dragging on the 2D stage smoothly tilts off zenith/nadir
+- Fixed startup sync bug where saved HRTF dataset and DSP settings were dropped before native engine initialization
