@@ -793,7 +793,7 @@ fun SpatialScreen(
                                 letterSpacing = 1.0.sp
                             )
                             Text(
-                                text = activeEarProfile.subtitle,
+                                text = "${activeEarProfile.label} · ${activeEarProfile.subtitle}",
                                 color = GlassClayTokens.TextSecondary,
                                 fontSize = 11.sp
                             )
@@ -838,7 +838,7 @@ fun SpatialScreen(
 
                     if (earTestSecondsLeft > 0) {
                         Text(
-                            text = "Tap A / B / C as the sound flies overhead — pick the profile that feels tallest & most outside your head.",
+                            text = "Tap A – E as the sound flies overhead — pick the profile that feels tallest & most outside your head.",
                             color = accent.copy(alpha = 0.92f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -847,9 +847,9 @@ fun SpatialScreen(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val tags = listOf("A", "B", "C")
+                        val tags = listOf("A", "B", "C", "D", "E")
                         HrtfEarProfile.entries.forEachIndexed { idx, profile ->
                             val selected = activeEarProfile == profile
                             ClayButton(
@@ -858,26 +858,24 @@ fun SpatialScreen(
                                     playbackViewModel.setHrtfEarProfile(profile)
                                 },
                                 isHighlighted = selected,
-                                cornerRadius = 14.dp,
-                                contentPadding = PaddingValues(vertical = 10.dp),
+                                cornerRadius = 13.dp,
+                                contentPadding = PaddingValues(vertical = 9.dp, horizontal = 2.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        text = if (earTestSecondsLeft > 0) "Ear ${tags[idx]}" else profile.label,
+                                        text = if (earTestSecondsLeft > 0) tags[idx] else profile.shortLabel,
                                         color = if (selected) accent else GlassClayTokens.TextPrimary,
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
                                     )
                                     Text(
-                                        text = when (profile) {
-                                            HrtfEarProfile.COMPACT -> "1.12x"
-                                            HrtfEarProfile.BALANCED -> "1.00x"
-                                            HrtfEarProfile.WIDE -> "0.89x"
-                                        },
+                                        text = "%.2fx".format(profile.pinnaScale),
                                         color = GlassClayTokens.TextMuted,
-                                        fontSize = 10.sp,
-                                        fontFamily = FontFamily.Monospace
+                                        fontSize = 9.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1
                                     )
                                 }
                             }

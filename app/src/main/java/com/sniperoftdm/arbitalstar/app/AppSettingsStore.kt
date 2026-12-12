@@ -28,12 +28,15 @@ enum class ProgressBarStyle(val label: String, val subtitle: String) {
 @Immutable
 enum class HrtfEarProfile(
     val label: String,
+    val shortLabel: String,
     val subtitle: String,
     val pinnaScale: Float
 ) {
-    COMPACT("Compact", "Smaller pinna · brighter height cues (+12%)", 1.12f),
-    BALANCED("Balanced", "Nominal MIT KEMAR dummy head (1.00x)", 1.00f),
-    WIDE("Wide", "Larger pinna · wider stage & ITD (-11%)", 0.89f)
+    EXTRA_COMPACT("X-Compact", "XS", "Smallest pinna · sharpest overhead notch (+20%)", 1.20f),
+    COMPACT("Compact", "S", "Compact pinna · brighter height cues (+12%)", 1.12f),
+    BALANCED("Balanced", "M", "Nominal MIT KEMAR dummy head (1.00x)", 1.00f),
+    WIDE("Wide", "L", "Wider pinna · broader horizontal stage (-9%)", 0.91f),
+    EXTRA_WIDE("X-Wide", "XL", "Widest head & pinna · deepest ITD (-16%)", 0.84f)
 }
 
 @Immutable
