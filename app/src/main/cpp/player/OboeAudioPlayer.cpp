@@ -166,6 +166,7 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     }
 
     int finalSampleRate = mDecoder->getSampleRate();
+    mDecoderSampleRate.store(finalSampleRate > 0 ? finalSampleRate : 48000, std::memory_order_release);
     bool opened = false;
     {
         std::lock_guard<std::mutex> lock(mStreamMutex);
@@ -282,7 +283,8 @@ void OboeAudioPlayer::setEqBandLevel(int bandIndex, float levelDb) {
 }
 
 int64_t OboeAudioPlayer::getCurrentPositionMs() const {
-    int sr = mSampleRate.load(std::memory_order_acquire);
+    int sr = mDecoderSampleRate.load(std::memory_order_acquire);
+    if (sr <= 0) sr = mSampleRate.load(std::memory_order_acquire);
     if (sr <= 0) return mBasePositionMs.load(std::memory_order_acquire);
 
     int64_t playedMs = (mPlayedFrames.load(std::memory_order_acquire) * 1000LL) / sr;
@@ -328,7 +330,14 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
     }
 
     const float speed = std::clamp(mPlaybackSpeed.load(std::memory_order_relaxed), 0.5f, 2.0f);
-    if (std::fabs(speed - 1.0f) < 1e-4f || numChannels != 2) {
+    const int decSr = mDecoderSampleRate.load(std::memory_order_relaxed);
+    const int outSr = mSampleRate.load(std::memory_order_relaxed);
+    const double srRatio = (decSr > 0 && outSr > 0)
+        ? (static_cast<double>(decSr) / static_cast<double>(outSr))
+        : 1.0;
+    const double effectiveStep = static_cast<double>(speed) * srRatio;
+
+    if (std::fabs(effectiveStep - 1.0) < 1e-4 || numChannels != 2) {
         // Fast 1.0x path: flush any leftover cached resample frames first, then read directly
         size_t written = 0;
         if (mResampleCachedFrames > 0 && numChannels == 2) {
@@ -360,8 +369,8 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
                       0.0f);
         }
     } else {
-        // Zero-allocation linear varispeed resampler (0.5x - 2.0x)
-        const double step = static_cast<double>(speed);
+        // Zero-allocation linear resampler for both varispeed (0.5x-2.0x) and DAC/track sample-rate mismatch
+        const double step = effectiveStep;
         size_t neededFrames = static_cast<size_t>(std::ceil(mResamplePhase + static_cast<double>(numFrames) * step)) + 2;
         if (neededFrames > kResampleCapacityFrames) {
             neededFrames = kResampleCapacityFrames;

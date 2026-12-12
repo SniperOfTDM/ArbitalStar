@@ -62,6 +62,7 @@ private:
     std::shared_ptr<oboe::AudioStream> mStream;
     std::atomic<bool> mIsPlaying{false};
     std::atomic<int> mSampleRate{48000};
+    std::atomic<int> mDecoderSampleRate{48000};
     std::atomic<int64_t> mDurationMs{0};
     std::atomic<int64_t> mBasePositionMs{0};
     std::atomic<int64_t> mPlayedFrames{0};
@@ -71,8 +72,8 @@ private:
     std::atomic<float> mPlaybackSpeed{1.0f};
     std::atomic<bool> mResetResampler{false};
 
-    // Audio-thread-only pre-allocated stereo frame cache for varispeed resampling
-    static constexpr size_t kResampleCapacityFrames = 8192;
+    // Audio-thread-only pre-allocated stereo frame cache for varispeed & DAC rate resampling
+    static constexpr size_t kResampleCapacityFrames = 16384;
     std::vector<float> mResampleBuf;
     size_t mResampleCachedFrames = 0;
     double mResamplePhase = 0.0;
