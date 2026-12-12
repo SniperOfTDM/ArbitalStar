@@ -17,6 +17,7 @@ add_executable(dsp_unit_tests
 )
 
 target_include_directories(dsp_unit_tests PRIVATE
+    "${CPP_ROOT}"
     "${CPP_ROOT}/dsp"
     "${CPP_ROOT}/dsp/eq"
     "${CPP_ROOT}/dsp/dynamics"

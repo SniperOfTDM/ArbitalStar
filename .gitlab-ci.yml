@@ -1,0 +1,12 @@
+stages:
+  - test
+
+dsp-tests:
+  stage: test
+  image: gcc:14
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq cmake > /dev/null
+  script:
+    - cmake -S dsp_tests -B dsp_tests/build -DCMAKE_BUILD_TYPE=Release
+    - cmake --build dsp_tests/build --parallel
+    - ctest --test-dir dsp_tests/build --output-on-failure --verbose
