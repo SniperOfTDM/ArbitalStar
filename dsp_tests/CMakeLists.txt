@@ -40,3 +40,29 @@ endif()
 
 enable_testing()
 add_test(NAME dsp_unit_tests COMMAND dsp_unit_tests)
+
+add_executable(dsp_bench
+    bench_dsp.cpp
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+
+target_include_directories(dsp_bench PRIVATE
+    "${CPP_ROOT}"
+    "${CPP_ROOT}/dsp"
+    "${CPP_ROOT}/dsp/eq"
+    "${CPP_ROOT}/dsp/dynamics"
+    "${CPP_ROOT}/dsp/spatial"
+)
+
+target_compile_definitions(dsp_bench PRIVATE
+    KEMAR_BIN_PATH="${KEMAR_BIN}"
+)
+
+if (MSVC)
+    target_compile_options(dsp_bench PRIVATE /W4)
+else()
+    target_compile_options(dsp_bench PRIVATE -Wall -Wextra -Wpedantic)
+endif()

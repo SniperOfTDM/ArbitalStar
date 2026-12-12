@@ -11,6 +11,7 @@ dsp-tests:
     - cmake -S dsp_tests -B dsp_tests/build -DCMAKE_BUILD_TYPE=Release
     - cmake --build dsp_tests/build --parallel
     - ctest --test-dir dsp_tests/build --output-on-failure --verbose
+    - ./dsp_tests/build/dsp_bench
 
 dsp-tests-asan-ubsan:
   stage: test
