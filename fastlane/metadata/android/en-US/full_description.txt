@@ -1,0 +1,10 @@
+ArbitalStar is an offline-first, open-source Android music player built around a custom native C++20 and Google Oboe audio engine.
+
+Features:
+- True 3D Binaural Soundstage: Real-time MIT Media Lab KEMAR 710-direction HRTF spatializer with azimuth, distance, and vertical elevation controls, 3D flight paths (Orbit, Dome Flyover, 3D Helix, Figure-8, Random 3D, Gyro Lock), and instant Stereo A/B comparison.
+- 5-Band RBJ Peaking Equalizer & AutoEQ: Live response curve, 32-bar spectrum visualizer, and built-in headphone profiles (Harman, AirPods Pro, Sony XM5, HD 600, and more).
+- Native Sound Tuning & Audio Glaze: C++20 varispeed resampling (including Slowed + 8D), L/R balance, real-time RMS loudness normalization, and toggleable Audio Glaze (18 Hz subsonic filter + soft-knee tanh limiter).
+- Glass-Clay UI & Rotary Wheel: Adaptive album-art color palettes, rotary wheel navigation, interactive waveform seek bar, synced lyrics, and Room-backed local library with tag editing.
+
+Privacy:
+Zero ads, zero accounts, zero analytics or trackers. Optional network requests are used strictly for synced lyrics (LRCLIB), artist portraits (Deezer public API), and album cover search (iTunes Search API).

@@ -1,0 +1,6 @@
+First public release (v1.0.0):
+- Native C++20 + Google Oboe engine with MIT KEMAR 710-direction HRTF spatializer
+- 3D spatial stage, vertical elevation rail, flight paths, Gyro Lock & Stereo A/B
+- 5-band RBJ peaking EQ, live response curve, 32-bar visualizer & AutoEQ presets
+- C++20 varispeed, RMS loudness normalizer & Audio Glaze soft-knee limiter
+- Glass-Clay Compose UI, rotary wheel, waveform & synced lyrics
