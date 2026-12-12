@@ -12,6 +12,31 @@ dsp-tests:
     - cmake --build dsp_tests/build --parallel
     - ctest --test-dir dsp_tests/build --output-on-failure --verbose
 
+dsp-tests-asan-ubsan:
+  stage: test
+  image: gcc:14
+  variables:
+    ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1"
+    UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq cmake > /dev/null
+  script:
+    - cmake -S dsp_tests -B dsp_tests/build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+    - cmake --build dsp_tests/build-asan --parallel
+    - ctest --test-dir dsp_tests/build-asan --output-on-failure --verbose
+
+dsp-tests-tsan:
+  stage: test
+  image: gcc:14
+  variables:
+    TSAN_OPTIONS: "halt_on_error=1"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq cmake > /dev/null
+  script:
+    - cmake -S dsp_tests -B dsp_tests/build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+    - cmake --build dsp_tests/build-tsan --parallel
+    - ctest --test-dir dsp_tests/build-tsan --output-on-failure --verbose
+
 android-build:
   stage: build
   image: eclipse-temurin:21-jdk
