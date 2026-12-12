@@ -57,6 +57,8 @@ class NativeSpatialEngine {
     external fun setEnhancedElevationEnabled(enhanced: Boolean)
     external fun setHrtfPinnaScale(scale: Float)
     external fun setHrtfDataset(datasetIndex: Int)
+    external fun setWideStereoEnabled(enabled: Boolean)
+    external fun setRoomMode(roomMode: Int)
     external fun notifyOutputDeviceType(type: Int)
     external fun getVisualizationMetrics(): FloatArray
 }
@@ -95,6 +97,8 @@ interface SpatialBridge {
     fun setEnhancedElevationEnabled(enhanced: Boolean)
     fun setHrtfPinnaScale(scale: Float)
     fun setHrtfDataset(datasetIndex: Int)
+    fun setWideStereoEnabled(enabled: Boolean)
+    fun setRoomMode(roomMode: Int)
     fun notifyOutputDeviceType(type: Int)
     fun getVisualizationMetrics(): FloatArray
 }
@@ -137,6 +141,8 @@ class OboeNativeSpatialBridge(
     override fun setEnhancedElevationEnabled(enhanced: Boolean) = native.setEnhancedElevationEnabled(enhanced)
     override fun setHrtfPinnaScale(scale: Float) = native.setHrtfPinnaScale(scale)
     override fun setHrtfDataset(datasetIndex: Int) = native.setHrtfDataset(datasetIndex)
+    override fun setWideStereoEnabled(enabled: Boolean) = native.setWideStereoEnabled(enabled)
+    override fun setRoomMode(roomMode: Int) = native.setRoomMode(roomMode)
     override fun notifyOutputDeviceType(type: Int) = native.notifyOutputDeviceType(type)
     override fun getVisualizationMetrics(): FloatArray = native.getVisualizationMetrics()
 }
@@ -196,6 +202,8 @@ class FakeSpatialBridge : SpatialBridge {
     override fun setEnhancedElevationEnabled(enhanced: Boolean) = Unit
     override fun setHrtfPinnaScale(scale: Float) = Unit
     override fun setHrtfDataset(datasetIndex: Int) = Unit
+    override fun setWideStereoEnabled(enabled: Boolean) = Unit
+    override fun setRoomMode(roomMode: Int) = Unit
     override fun notifyOutputDeviceType(type: Int) { deviceType.set(type) }
     override fun getVisualizationMetrics(): FloatArray {
         val p = position.get()

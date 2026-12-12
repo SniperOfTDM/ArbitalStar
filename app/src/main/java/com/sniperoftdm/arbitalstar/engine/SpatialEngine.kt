@@ -26,6 +26,8 @@ interface SpatialEngine {
     val enhancedElevation: StateFlow<Boolean>
     val hrtfPinnaScale: StateFlow<Float>
     val hrtfDatasetIndex: StateFlow<Int>
+    val wideStereoEnabled: StateFlow<Boolean>
+    val roomMode: StateFlow<Int>
     val positionMs: StateFlow<Long>
     val durationMs: StateFlow<Long>
     val eqEnabled: StateFlow<Boolean>
@@ -62,6 +64,8 @@ interface SpatialEngine {
     fun setEnhancedElevation(enhanced: Boolean)
     fun setHrtfPinnaScale(scale: Float)
     fun setHrtfDataset(datasetIndex: Int)
+    fun setWideStereoEnabled(enabled: Boolean)
+    fun setRoomMode(roomMode: Int)
 
     fun startAlgorithmicPath(path: SpatialPath)
     fun stopAlgorithmicPath()

@@ -191,6 +191,20 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setHrtfDataset(JNIEn
 }
 
 JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setWideStereoEnabled(JNIEnv*, jobject, jboolean enabled) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->setWideStereoEnabled(enabled == JNI_TRUE);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomMode(JNIEnv*, jobject, jint roomMode) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->setRoomMode(roomMode);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_notifyOutputDeviceType(JNIEnv*, jobject, jint type) {
     if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
         gAudioPlayer->getSpatializerNode()->notifyOutputDeviceType(type);

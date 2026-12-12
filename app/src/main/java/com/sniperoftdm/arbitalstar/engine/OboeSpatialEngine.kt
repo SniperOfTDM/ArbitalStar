@@ -58,6 +58,12 @@ class OboeSpatialEngine(
     private val _hrtfDatasetIndex = MutableStateFlow(1)
     override val hrtfDatasetIndex: StateFlow<Int> = _hrtfDatasetIndex.asStateFlow()
 
+    private val _wideStereoEnabled = MutableStateFlow(true)
+    override val wideStereoEnabled: StateFlow<Boolean> = _wideStereoEnabled.asStateFlow()
+
+    private val _roomMode = MutableStateFlow(1)
+    override val roomMode: StateFlow<Int> = _roomMode.asStateFlow()
+
     private val _positionMs = MutableStateFlow(0L)
     override val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
 
@@ -173,6 +179,8 @@ class OboeSpatialEngine(
         bridge.setEnhancedElevationEnabled(_enhancedElevation.value)
         bridge.setHrtfPinnaScale(_hrtfPinnaScale.value)
         bridge.setHrtfDataset(_hrtfDatasetIndex.value)
+        bridge.setWideStereoEnabled(_wideStereoEnabled.value)
+        bridge.setRoomMode(_roomMode.value)
         bridge.setEqEnabled(_eqEnabled.value)
         _eqBandGainsDb.value.forEachIndexed { idx, gain ->
             bridge.setEqBandLevel(idx, gain)
@@ -221,6 +229,8 @@ class OboeSpatialEngine(
             bridge.setAudioGlazeEnabled(_audioGlazeEnabled.value)
             bridge.setHrtfPinnaScale(_hrtfPinnaScale.value)
             bridge.setHrtfDataset(_hrtfDatasetIndex.value)
+            bridge.setWideStereoEnabled(_wideStereoEnabled.value)
+            bridge.setRoomMode(_roomMode.value)
         } else {
             closeCurrentPfd()
             abandonAudioFocus()
@@ -386,6 +396,17 @@ class OboeSpatialEngine(
         val clamped = datasetIndex.coerceIn(0, 1)
         _hrtfDatasetIndex.value = clamped
         bridge.setHrtfDataset(clamped)
+    }
+
+    override fun setWideStereoEnabled(enabled: Boolean) {
+        _wideStereoEnabled.value = enabled
+        bridge.setWideStereoEnabled(enabled)
+    }
+
+    override fun setRoomMode(roomMode: Int) {
+        val clamped = roomMode.coerceIn(0, 2)
+        _roomMode.value = clamped
+        bridge.setRoomMode(clamped)
     }
 
     override fun startAlgorithmicPath(path: SpatialPath) {

@@ -56,8 +56,21 @@ enum class HrtfDataset(
         nativeIndex = 0,
         label = "MIT KEMAR (DF-EQ)",
         stageTitle = "KEMAR DF-EQ STAGE",
-        subtitle = "710-dir MIT Media Lab · diffuse-field equalized for headphones"
+        subtitle = "710-dir MIT Media Lab · crisp pinna articulation & close focus"
     )
+}
+
+@Immutable
+enum class SpatialRoomMode(
+    val nativeIndex: Int,
+    val label: String,
+    val subtitle: String
+) {
+    DRY(0, "Dry", "Anechoic near-head reference"),
+    STUDIO(1, "Studio", "4-tap damped room · steps outside headphones"),
+    HALL(2, "Hall", "Spacious diffused concert-hall externalizer");
+
+    fun next(): SpatialRoomMode = entries[(ordinal + 1) % entries.size]
 }
 
 @Immutable
@@ -74,6 +87,8 @@ data class AppSettings(
     val progressBarStyle: ProgressBarStyle = ProgressBarStyle.ADAPTIVE_WAVEFORM,
     val hrtfEarProfile: HrtfEarProfile = HrtfEarProfile.BALANCED,
     val hrtfDataset: HrtfDataset = HrtfDataset.NEUMANN_KU100,
+    val wideStereoSpatial: Boolean = true,
+    val spatialRoomMode: SpatialRoomMode = SpatialRoomMode.STUDIO,
     val gaplessPlaybackEnabled: Boolean = true,
     val hasSeenOnboarding: Boolean = false
 ) {
@@ -174,6 +189,16 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(hrtfDataset = dataset)
     }
 
+    fun setWideStereoSpatial(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WIDE_STEREO_SPATIAL, enabled).apply()
+        _settings.value = _settings.value.copy(wideStereoSpatial = enabled)
+    }
+
+    fun setSpatialRoomMode(mode: SpatialRoomMode) {
+        prefs.edit().putString(KEY_SPATIAL_ROOM_MODE, mode.name).apply()
+        _settings.value = _settings.value.copy(spatialRoomMode = mode)
+    }
+
     fun setGaplessPlaybackEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_GAPLESS_PLAYBACK, enabled).apply()
         _settings.value = _settings.value.copy(gaplessPlaybackEnabled = enabled)
@@ -237,6 +262,10 @@ class AppSettingsStore(context: Context) {
         val datasetName = prefs.getString(KEY_HRTF_DATASET, HrtfDataset.NEUMANN_KU100.name)
         val hrtfDataset = runCatching { HrtfDataset.valueOf(datasetName ?: "") }
             .getOrDefault(HrtfDataset.NEUMANN_KU100)
+        val wideStereoSpatial = prefs.getBoolean(KEY_WIDE_STEREO_SPATIAL, true)
+        val roomModeName = prefs.getString(KEY_SPATIAL_ROOM_MODE, SpatialRoomMode.STUDIO.name)
+        val spatialRoomMode = runCatching { SpatialRoomMode.valueOf(roomModeName ?: "") }
+            .getOrDefault(SpatialRoomMode.STUDIO)
         val gaplessEnabled = prefs.getBoolean(KEY_GAPLESS_PLAYBACK, true)
         val hasSeenOnboarding = prefs.getBoolean(KEY_HAS_SEEN_ONBOARDING, false)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
@@ -255,6 +284,8 @@ class AppSettingsStore(context: Context) {
             progressBarStyle = barStyle,
             hrtfEarProfile = earProfile,
             hrtfDataset = hrtfDataset,
+            wideStereoSpatial = wideStereoSpatial,
+            spatialRoomMode = spatialRoomMode,
             gaplessPlaybackEnabled = gaplessEnabled,
             hasSeenOnboarding = hasSeenOnboarding
         )
@@ -275,6 +306,8 @@ class AppSettingsStore(context: Context) {
         private const val KEY_PROGRESS_BAR_STYLE = "progress_bar_style"
         private const val KEY_HRTF_EAR_PROFILE = "hrtf_ear_profile"
         private const val KEY_HRTF_DATASET = "hrtf_dataset"
+        private const val KEY_WIDE_STEREO_SPATIAL = "wide_stereo_spatial"
+        private const val KEY_SPATIAL_ROOM_MODE = "spatial_room_mode"
         private const val KEY_GAPLESS_PLAYBACK = "gapless_playback_enabled"
         private const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
     }
