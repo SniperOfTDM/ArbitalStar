@@ -147,6 +147,9 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     mPlayedFrames.store(0, std::memory_order_release);
     mUnderrunCount.store(0, std::memory_order_relaxed);
     mResetResampler.store(true, std::memory_order_release);
+    if (mNormalizerNode) {
+        mNormalizerNode->reset();
+    }
 
     // 3 seconds of stereo float ring buffer headroom to absorb decode/GC jitter
     mAudioBuffer->reconfigure(static_cast<size_t>(std::max(sampleRate, 44100)) * 3);

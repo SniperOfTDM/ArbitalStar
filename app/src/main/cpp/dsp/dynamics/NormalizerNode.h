@@ -55,8 +55,15 @@ public:
 
             float targetGain = 1.0f;
             if (enabled) {
-                if (rms > kNoiseGateRms) {
-                    targetGain = std::clamp(kTargetRms / rms, kMinGain, kMaxGain);
+                if (rms > kNoiseGateLowRms) {
+                    float rawTarget = std::clamp(kTargetRms / rms, kMinGain, kMaxGain);
+                    // Soft-knee blend near the silence threshold so quiet intros never pump abruptly
+                    float gateBlend = std::clamp(
+                        (rms - kNoiseGateLowRms) / (kNoiseGateFullRms - kNoiseGateLowRms),
+                        0.0f,
+                        1.0f
+                    );
+                    targetGain = 1.0f + (rawTarget - 1.0f) * gateBlend;
                 } else {
                     targetGain = 1.0f;
                 }
@@ -72,10 +79,11 @@ public:
     }
 
 private:
-    static constexpr float kTargetRms = 0.21f;      // ~ -13.5 dBFS RMS target
-    static constexpr float kNoiseGateRms = 0.008f;  // Ignore near-silence so noise floor is never boosted
-    static constexpr float kMinGain = 0.45f;        // ~ -7 dB
-    static constexpr float kMaxGain = 2.15f;        // ~ +6.6 dB
+    static constexpr float kTargetRms = 0.21f;         // ~ -13.5 dBFS RMS target
+    static constexpr float kNoiseGateLowRms = 0.008f;  // Below ~-42 dBFS: hold unity, never boost noise floor
+    static constexpr float kNoiseGateFullRms = 0.032f; // Above ~-30 dBFS: full ReplayGain tracking
+    static constexpr float kMinGain = 0.45f;           // ~ -7 dB
+    static constexpr float kMaxGain = 2.15f;           // ~ +6.6 dB
 
     std::atomic<bool> mEnabled{false};
     float mRmsCoeff = 0.9999f;
