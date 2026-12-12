@@ -117,7 +117,7 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
 - [x] Interactive 3D spatial stage, vertical altitude rail, choreographies & Gyro Lock
 - [x] 5-band RBJ peaking EQ, AutoEQ headphone profiles, varispeed resampling, RMS normalizer & Audio Glaze limiter
 - [x] Glass-Clay Jetpack Compose UI, rotary wheel, waveform scrubber & synced lyrics
-- [x] Host-side C++20 DSP unit test suite & GitHub Actions CI
+- [x] Host-side C++20 DSP unit test suite & CI
 - [ ] Gapless playback & crossfade engine
 - [ ] **AirPods Head Gestures & Dynamic Head-Tracking Spatial Audio** *(live BLE head-orientation & gesture control driving the KEMAR 3D soundstage)*
 - [ ] Custom SOFA / personal HRTF profile import
