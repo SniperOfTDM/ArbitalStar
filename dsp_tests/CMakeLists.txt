@@ -8,6 +8,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/cpp")
 set(KEMAR_BIN "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/hrtf/kemar_full.bin")
 
+find_package(Threads REQUIRED)
+
 add_executable(dsp_unit_tests
     test_dsp.cpp
     "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
@@ -15,6 +17,8 @@ add_executable(dsp_unit_tests
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
 )
+
+target_link_libraries(dsp_unit_tests PRIVATE Threads::Threads)
 
 target_include_directories(dsp_unit_tests PRIVATE
     "${CPP_ROOT}"

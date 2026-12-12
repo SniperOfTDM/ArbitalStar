@@ -1,18 +1,58 @@
+#include "dsp/DspChain.h"
+#include "dsp/dynamics/GainNode.h"
 #include "dsp/dynamics/Limiter.h"
+#include "dsp/dynamics/NormalizerNode.h"
 #include "dsp/eq/BiquadFilter.h"
 #include "dsp/eq/EqualizerNode.h"
 #include "dsp/spatial/HrtfDatabase.h"
 #include "dsp/spatial/SpatializerNode.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <new>
 #include <string>
+#include <thread>
 #include <vector>
+
+#ifndef KEMAR_BIN_PATH
+#define KEMAR_BIN_PATH "app/src/main/assets/hrtf/kemar_full.bin"
+#endif
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+namespace {
+std::atomic<bool> gTrapHeapAllocs{false};
+std::atomic<int> gHeapAllocCount{0};
+} // namespace
+
+void* operator new(std::size_t size) {
+    if (gTrapHeapAllocs.load(std::memory_order_relaxed)) {
+        gHeapAllocCount.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (void* p = std::malloc(size == 0 ? 1 : size)) return p;
+    throw std::bad_alloc();
+}
+
+void* operator new[](std::size_t size) {
+    if (gTrapHeapAllocs.load(std::memory_order_relaxed)) {
+        gHeapAllocCount.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (void* p = std::malloc(size == 0 ? 1 : size)) return p;
+    throw std::bad_alloc();
+}
+
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+#endif
 
 namespace {
 
@@ -305,6 +345,272 @@ void testSpatializerCrossfades() {
     std::cout << "  maxStepL=" << maxStepL << "  maxStepR=" << maxStepR << "\n";
 }
 
+// -----------------------------------------------------------------------------
+// 5. Real-time zero-allocation audio callback proof
+// -----------------------------------------------------------------------------
+void testZeroAllocAudioCallback() {
+    std::cout << "Running testZeroAllocAudioCallback...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    arbiter::DspChain chain;
+    auto gain = std::make_unique<arbiter::GainNode>();
+    auto eq = std::make_unique<arbiter::EqualizerNode>();
+    auto spatial = std::make_unique<arbiter::SpatializerNode>();
+    auto norm = std::make_unique<arbiter::NormalizerNode>();
+    auto limiter = std::make_unique<arbiter::Limiter>();
+
+    auto* gainPtr = gain.get();
+    auto* eqPtr = eq.get();
+    auto* spatialPtr = spatial.get();
+    auto* normPtr = norm.get();
+    auto* limiterPtr = limiter.get();
+
+    expect(spatialPtr->initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "ZeroAlloc: HRTF load failed");
+    chain.addNode(std::move(gain));
+    chain.addNode(std::move(eq));
+    chain.addNode(std::move(spatial));
+    chain.addNode(std::move(norm));
+    chain.addNode(std::move(limiter));
+    chain.configureAll(kSr, 2);
+
+    eqPtr->setEnabled(true);
+    eqPtr->setBandGain(0, 4.0f);
+    eqPtr->setBandGain(4, 3.0f);
+    spatialPtr->setSpatializerEnabled(true);
+    spatialPtr->setEnhancedElevationEnabled(true);
+    normPtr->setEnabled(true);
+    limiterPtr->setAudioGlazeEnabled(true);
+
+    std::vector<float> buf(kBlock * 2, 0.0f);
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    gHeapAllocCount.store(0, std::memory_order_relaxed);
+    gTrapHeapAllocs.store(true, std::memory_order_release);
+#endif
+
+    for (int b = 0; b < 400; ++b) {
+        float az = static_cast<float>((b * 7) % 360);
+        float el = 60.0f * std::sin(static_cast<float>(b) * 0.08f);
+        spatialPtr->setSphericalPosition(az, el, 1.4f);
+        gainPtr->setVolume(0.85f);
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.25f * std::sin(2.0f * static_cast<float>(kPi) * 330.0f * static_cast<float>(b * kBlock + i) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        chain.process(buf.data(), kBlock, 2);
+    }
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    gTrapHeapAllocs.store(false, std::memory_order_release);
+    int allocs = gHeapAllocCount.load(std::memory_order_relaxed);
+    expect(allocs == 0, "Audio callback performed " + std::to_string(allocs) + " heap allocation(s)!");
+    std::cout << "  audio-thread heap allocations = " << allocs << "\n";
+#else
+    std::cout << "  (sanitizer build: allocation trap bypassed, sanitizer active)\n";
+#endif
+}
+
+// -----------------------------------------------------------------------------
+// 6. Extreme settings (all EQ +12 dB + Spatial + Audio Glaze on 0 dBFS hot track)
+// -----------------------------------------------------------------------------
+void testExtremeSettingsHeadroom() {
+    std::cout << "Running testExtremeSettingsHeadroom...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    arbiter::DspChain chain;
+    auto eq = std::make_unique<arbiter::EqualizerNode>();
+    auto spatial = std::make_unique<arbiter::SpatializerNode>();
+    auto norm = std::make_unique<arbiter::NormalizerNode>();
+    auto limiter = std::make_unique<arbiter::Limiter>();
+
+    expect(spatial->initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "Extreme: HRTF load failed");
+    for (int b = 0; b < 5; ++b) eq->setBandGain(b, 12.0f);
+    eq->setEnabled(true);
+    spatial->setSpatializerEnabled(true);
+    spatial->setEnhancedElevationEnabled(true);
+    spatial->setSphericalPosition(45.0f, 80.0f, 0.25f);
+    norm->setEnabled(true);
+    limiter->setAudioGlazeEnabled(true);
+
+    chain.addNode(std::move(eq));
+    chain.addNode(std::move(spatial));
+    chain.addNode(std::move(norm));
+    chain.addNode(std::move(limiter));
+    chain.configureAll(kSr, 2);
+
+    std::vector<float> buf(kBlock * 2);
+    float maxAbs = 0.0f;
+    for (int b = 0; b < 120; ++b) {
+        for (int i = 0; i < kBlock; ++i) {
+            float t = static_cast<float>(b * kBlock + i) / static_cast<float>(kSr);
+            float hot = 0.99f * std::sin(2.0f * static_cast<float>(kPi) * 60.0f * t)
+                      + 0.70f * std::sin(2.0f * static_cast<float>(kPi) * 910.0f * t)
+                      + 0.50f * std::sin(2.0f * static_cast<float>(kPi) * 8000.0f * t);
+            buf[i * 2] = std::clamp(hot, -1.0f, 1.0f);
+            buf[i * 2 + 1] = std::clamp(-hot, -1.0f, 1.0f);
+        }
+        chain.process(buf.data(), kBlock, 2);
+        for (float v : buf) {
+            expect(std::isfinite(v), "Extreme settings produced NaN/Inf");
+            maxAbs = std::max(maxAbs, std::abs(v));
+        }
+    }
+    expect(maxAbs <= 0.986f, "Extreme settings exceeded limiter ceiling (maxAbs=" + std::to_string(maxAbs) + ")");
+    std::cout << "  extreme peak = " << maxAbs << "\n";
+}
+
+// -----------------------------------------------------------------------------
+// 7. Orb extremes (zenith +90, nadir -90, distance 0.01m, rapid pole jumps)
+// -----------------------------------------------------------------------------
+void testOrbExtremesNoPops() {
+    std::cout << "Running testOrbExtremesNoPops...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    arbiter::SpatializerNode node;
+    expect(node.initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "OrbExtremes: HRTF load failed");
+    node.configure(kSr, 2);
+    node.setSpatializerEnabled(true);
+    node.setEnhancedElevationEnabled(true);
+    node.setAudioGlazeEnabled(true);
+
+    std::vector<float> buf(kBlock * 2);
+    float prevL = 0.0f, prevR = 0.0f;
+    float maxStep = 0.0f;
+
+    const float poses[][3] = {
+        {0.0f, 90.0f, 0.01f},
+        {180.0f, 90.0f, 0.05f},
+        {270.0f, -90.0f, 0.01f},
+        {90.0f, -89.5f, 0.2f},
+        {0.0f, 89.9f, 3.0f},
+        {359.0f, 0.0f, 0.01f}
+    };
+
+    int sampleIndex = 0;
+    for (int b = 0; b < 90; ++b) {
+        if (b % 15 == 0) {
+            int p = (b / 15) % 6;
+            node.setSphericalPosition(poses[p][0], poses[p][1], poses[p][2]);
+        }
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.25f * std::sin(2.0f * static_cast<float>(kPi) * 440.0f *
+                                       static_cast<float>(sampleIndex++) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        node.process(buf.data(), kBlock, 2);
+        for (int i = 0; i < kBlock; ++i) {
+            float l = buf[i * 2];
+            float r = buf[i * 2 + 1];
+            expect(std::isfinite(l) && std::isfinite(r), "Orb extreme produced NaN/Inf");
+            if (b > 1) {
+                maxStep = std::max(maxStep, std::max(std::abs(l - prevL), std::abs(r - prevR)));
+            }
+            prevL = l;
+            prevR = r;
+        }
+    }
+    expect(maxStep < 0.14f, "Pop detected during extreme pole/distance jumps (maxStep=" + std::to_string(maxStep) + ")");
+    std::cout << "  pole-extreme maxStep = " << maxStep << "\n";
+}
+
+// -----------------------------------------------------------------------------
+// 8. Normalizer silence & quiet noise floor (no gain pumping)
+// -----------------------------------------------------------------------------
+void testNormalizerSilenceNoPump() {
+    std::cout << "Running testNormalizerSilenceNoPump...\n";
+    constexpr int kSr = 48000;
+    arbiter::NormalizerNode norm;
+    norm.configure(kSr, 2);
+    norm.setEnabled(true);
+
+    // 1 second of near-silence noise floor (~ -50 dBFS = 0.003)
+    std::vector<float> buf(kSr * 2);
+    for (int i = 0; i < kSr; ++i) {
+        float s = 0.003f * std::sin(2.0f * static_cast<float>(kPi) * 1000.0f * static_cast<float>(i) / static_cast<float>(kSr));
+        buf[i * 2] = s;
+        buf[i * 2 + 1] = s;
+    }
+    norm.process(buf.data(), kSr, 2);
+
+    float maxNoise = 0.0f;
+    for (float v : buf) {
+        expect(std::isfinite(v), "Normalizer produced non-finite sample on silence");
+        maxNoise = std::max(maxNoise, std::abs(v));
+    }
+    // Should stay right around 0.003 (unity), never pumped up to 0.003 * 2.15 = 0.00645
+    expect(maxNoise < 0.0038f, "Normalizer pumped noise floor during silence (maxNoise=" + std::to_string(maxNoise) + ")");
+}
+
+// -----------------------------------------------------------------------------
+// 9. Concurrent UI-writer + Audio-reader lock-free stress test (verified by TSan)
+// -----------------------------------------------------------------------------
+void testConcurrentLockFreeSafety() {
+    std::cout << "Running testConcurrentLockFreeSafety...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    arbiter::DspChain chain;
+    auto gain = std::make_unique<arbiter::GainNode>();
+    auto eq = std::make_unique<arbiter::EqualizerNode>();
+    auto spatial = std::make_unique<arbiter::SpatializerNode>();
+    auto norm = std::make_unique<arbiter::NormalizerNode>();
+    auto limiter = std::make_unique<arbiter::Limiter>();
+
+    auto* gainPtr = gain.get();
+    auto* eqPtr = eq.get();
+    auto* spatialPtr = spatial.get();
+    auto* normPtr = norm.get();
+    auto* limiterPtr = limiter.get();
+
+    expect(spatialPtr->initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "TSan: HRTF load failed");
+    chain.addNode(std::move(gain));
+    chain.addNode(std::move(eq));
+    chain.addNode(std::move(spatial));
+    chain.addNode(std::move(norm));
+    chain.addNode(std::move(limiter));
+    chain.configureAll(kSr, 2);
+
+    std::atomic<bool> done{false};
+    std::thread uiThread([&]() {
+        int iter = 0;
+        while (!done.load(std::memory_order_acquire)) {
+            float az = static_cast<float>((iter * 13) % 360);
+            float el = static_cast<float>(((iter * 5) % 160) - 80);
+            spatialPtr->setSphericalPosition(az, el, 1.2f);
+            spatialPtr->setSpatializerEnabled((iter % 17) != 0);
+            spatialPtr->setEnhancedElevationEnabled((iter % 9) == 0);
+            eqPtr->setEnabled((iter % 5) != 0);
+            eqPtr->setBandGain(iter % 5, static_cast<float>((iter % 11) - 5));
+            gainPtr->setVolume(0.8f);
+            gainPtr->setBalance(static_cast<float>((iter % 3) - 1) * 0.25f);
+            normPtr->setEnabled((iter % 4) == 0);
+            limiterPtr->setAudioGlazeEnabled((iter % 3) != 0);
+            ++iter;
+        }
+    });
+
+    std::vector<float> buf(kBlock * 2, 0.2f);
+    for (int b = 0; b < 300; ++b) {
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.25f * std::sin(2.0f * static_cast<float>(kPi) * 440.0f * static_cast<float>(i) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = -s;
+        }
+        chain.process(buf.data(), kBlock, 2);
+        for (float v : buf) {
+            expect(std::isfinite(v), "Concurrent audio callback produced non-finite sample");
+        }
+    }
+
+    done.store(true, std::memory_order_release);
+    uiThread.join();
+}
+
 } // namespace
 
 int main() {
@@ -312,6 +618,11 @@ int main() {
     testLimiterCeiling();
     testHrtfDatabase();
     testSpatializerCrossfades();
+    testZeroAllocAudioCallback();
+    testExtremeSettingsHeadroom();
+    testOrbExtremesNoPops();
+    testNormalizerSilenceNoPump();
+    testConcurrentLockFreeSafety();
 
     if (gFailures > 0) {
         std::cerr << "\nDSP unit tests FAILED with " << gFailures << " failure(s).\n";
