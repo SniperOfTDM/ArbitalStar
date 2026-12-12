@@ -99,6 +99,10 @@ fun SettingsScreen(
     val haptic = LocalHapticFeedback.current
     val settingsStore = playbackViewModel.settingsStore
 
+    LaunchedEffect(Unit) {
+        playbackViewModel.refreshWaveformStats()
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         AmbientGradientBackground()
 
@@ -343,10 +347,47 @@ fun SettingsScreen(
                             }
                             if (batchWaveforms.currentTitle.isNotBlank()) {
                                 Text(
-                                    text = "Parsing: ${batchWaveforms.currentTitle}",
+                                    text = "Parsing in background: ${batchWaveforms.currentTitle}",
                                     color = GlassClayTokens.TextMuted,
                                     fontSize = 11.sp,
                                     maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    val wfStats = batchWaveforms.persistedStats
+                    if (!batchWaveforms.isRunning && wfStats.count > 0) {
+                        val kb = (wfStats.totalBytes / 1024f)
+                        val sizeText = if (kb >= 1024f) {
+                            String.format("%.1f MB", kb / 1024f)
+                        } else {
+                            String.format("%.1f KB", kb.coerceAtLeast(0.1f))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${wfStats.count} bars saved · $sizeText on disk",
+                                color = GlassClayTokens.TextMuted,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.clearSavedWaveforms()
+                                },
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "Clear",
+                                    color = GlassClayTokens.TextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
