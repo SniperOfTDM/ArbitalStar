@@ -24,8 +24,8 @@ android-build:
     - wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdline-tools.zip
     - unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
     - mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-    - yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-    - "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "cmake;3.22.1" "ndk;28.2.13676358"
+    - yes | ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
+    - ${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager "platform-tools" "cmake;3.22.1" "ndk;28.2.13676358"
   script:
     - chmod +x ./gradlew
     - ./gradlew assembleDebug --no-daemon
