@@ -62,6 +62,10 @@ public:
     void setPinnaScale(float scale);
     // 0 = MIT KEMAR (DF-EQ), 1 = Neumann KU100 (DF-EQ Studio)
     void setHrtfDataset(int datasetIndex);
+    // True = Dual-Source Stereo Binaural (+/-30 deg virtual speakers), False = Point 8D single source
+    void setWideStereoEnabled(bool enabled);
+    // 0 = Dry (anechoic), 1 = Studio (4-tap externalizer, default), 2 = Hall (spacious diffused room)
+    void setRoomMode(int mode);
     void notifyOutputDeviceType(int type);
 
     void getPosition(float& x, float& y, float& z) const;
@@ -81,22 +85,31 @@ private:
     bool mDatasetLoaded[kNumDatasets] = {false, false};
 
     static constexpr int kIrLength = 128;
-    static constexpr int kRoomDelaySize = 2048;     // power-of-two ring for early room reflections
+    static constexpr int kRoomDelaySize = 4096;     // power-of-two ring (~85 ms @ 48 kHz) for 4-tap room
     static constexpr int kShoulderDelaySize = 256;  // power-of-two ring for ~0.85 ms shoulder bounce
 
-    // Doubled contiguous mono history so 128-tap FIR convolution reads linearly without modulo
-    std::array<float, kIrLength * 2> mMonoHistory{};
+    // Doubled contiguous stereo histories so 128-tap FIR convolution reads linearly without modulo
+    std::array<float, kIrLength * 2> mHistL{};
+    std::array<float, kIrLength * 2> mHistR{};
     int mHistIdx = 0;
 
-    // Time-reversed active & target HRIR taps for SIMD-friendly dot product + C0 crossfade
-    std::array<float, kIrLength> mRevIrActiveL{};
-    std::array<float, kIrLength> mRevIrActiveR{};
-    std::array<float, kIrLength> mRevIrTargetL{};
-    std::array<float, kIrLength> mRevIrTargetR{};
+    // 2x2 time-reversed HRIR matrix (L->L, L->R, R->L, R->R) for zero-alloc Dual-Source Stereo & Point 8D
+    std::array<float, kIrLength> mRevIrActiveLL{};
+    std::array<float, kIrLength> mRevIrActiveLR{};
+    std::array<float, kIrLength> mRevIrActiveRL{};
+    std::array<float, kIrLength> mRevIrActiveRR{};
+    std::array<float, kIrLength> mRevIrTargetLL{};
+    std::array<float, kIrLength> mRevIrTargetLR{};
+    std::array<float, kIrLength> mRevIrTargetRL{};
+    std::array<float, kIrLength> mRevIrTargetRR{};
+    std::array<float, kIrLength> mRevIrBlendLL{};
+    std::array<float, kIrLength> mRevIrBlendLR{};
+    std::array<float, kIrLength> mRevIrBlendRL{};
+    std::array<float, kIrLength> mRevIrBlendRR{};
     std::array<float, kIrLength> mTempLeftIr{};
     std::array<float, kIrLength> mTempRightIr{};
 
-    // Early acoustic room reflection taps + subtle damped shoulder reflection for overhead depth
+    // Multi-tap early acoustic room reflection delay lines + subtle damped shoulder reflection
     std::array<float, kRoomDelaySize> mRoomDelayL{};
     std::array<float, kRoomDelaySize> mRoomDelayR{};
     int mRoomDelayIdx = 0;
@@ -105,11 +118,13 @@ private:
     std::array<float, kShoulderDelaySize> mShoulderDelayR{};
     int mShoulderDelayIdx = 0;
 
-    // Fixed-pole stereo elevation bands (8 kHz Blauert overhead presence + 260 Hz chest/floor body)
+    // Fixed-pole stereo bands (8 kHz Blauert overhead, 260 Hz chest/floor, 4.8 kHz pinna presence)
     FixedBandpass mOverheadBandL;
     FixedBandpass mOverheadBandR;
     FixedBandpass mChestBandL;
     FixedBandpass mChestBandR;
+    FixedBandpass mPinnaBandL;
+    FixedBandpass mPinnaBandR;
 
     int mCrossfadeFramesLeft = 0;
     int mCrossfadeFramesTotal = 0;
@@ -121,7 +136,9 @@ private:
     std::atomic<bool> mEnhancedElevation{false};
     std::atomic<bool> mAudioGlaze{true};
     std::atomic<float> mPinnaScale{1.0f};
-    std::atomic<int> mActiveDataset{0};
+    std::atomic<int> mActiveDataset{1};
+    std::atomic<bool> mWideStereo{true};
+    std::atomic<int> mRoomMode{1};
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
 
@@ -134,7 +151,8 @@ private:
     float mLastAzimuth = -1000.0f;
     float mLastElevation = -1000.0f;
     float mLastPinnaScale = 1.0f;
-    int mLastDataset = 0;
+    int mLastDataset = -1;
+    bool mLastWideStereo = true;
 
     float mLowpassStateL = 0.0f;
     float mLowpassStateR = 0.0f;
@@ -143,12 +161,15 @@ private:
     float mShoulderLpL = 0.0f;
     float mShoulderLpR = 0.0f;
 
-    // Smooth per-sample state for click-free elevation & reflection tap modulation
+    // Smooth per-sample state for click-free elevation, room externalizer, and mode transitions
     float mElevSmoothCoeff = 0.0007f;
     float mSmoothedElevNorm = 0.0f;
     float mSmoothedEnhMix = 0.0f;
-    float mSmoothedTapL = 552.0f;
-    float mSmoothedTapR = 825.0f;
+    float mSmoothedRoomWet = 0.24f;
+    float mSmoothedRoomFb = 0.10f;
+    float mSmoothedRoomScale = 1.0f;
+    float mSmoothedSideMix = 0.0f;
+    float mSmoothedKemarChar = 0.0f;
     float mSmoothedShoulderTap = 40.0f;
 
     bool mWasActive = false;
