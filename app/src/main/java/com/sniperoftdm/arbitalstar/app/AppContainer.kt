@@ -5,6 +5,7 @@ import com.sniperoftdm.arbitalstar.engine.OboeSpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialSensorTracker
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityExtractor
+import com.sniperoftdm.arbitalstar.extractors.BackgroundWaveformParser
 import com.sniperoftdm.arbitalstar.extractors.WaveformExtractor
 import com.sniperoftdm.arbitalstar.library.DefaultLibraryRepository
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
@@ -55,6 +56,12 @@ class AppContainer(context: Context) {
     val settingsStore: AppSettingsStore = AppSettingsStore(appContext)
     val audioQualityExtractor: AudioQualityExtractor = AudioQualityExtractor(appContext)
     val waveformExtractor: WaveformExtractor = WaveformExtractor(appContext)
+    val backgroundWaveformParser: BackgroundWaveformParser = BackgroundWaveformParser(
+        context = appContext,
+        appScope = appScope,
+        libraryRepository = libraryRepository,
+        waveformExtractor = waveformExtractor
+    )
     val mediaSessionController: MediaSessionController = MediaSessionController(appContext)
 
     val viewModelFactory: AppViewModelFactory = AppViewModelFactory(this)

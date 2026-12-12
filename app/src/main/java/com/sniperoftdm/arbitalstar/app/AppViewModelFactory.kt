@@ -22,6 +22,7 @@ class AppViewModelFactory(
                 demoTrackGenerator = container.demoTrackGenerator,
                 audioQualityExtractor = container.audioQualityExtractor,
                 waveformExtractor = container.waveformExtractor,
+                backgroundWaveformParser = container.backgroundWaveformParser,
                 settingsStore = container.settingsStore,
                 overridesStore = container.trackOverridesStore,
                 mediaSessionController = container.mediaSessionController
