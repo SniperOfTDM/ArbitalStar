@@ -23,7 +23,7 @@ public:
     }
 
     void reset() {
-        mMeanSquare = kTargetRms * kTargetRms;
+        mMeanSquare = 0.0f;
         mCurrentGain = 1.0f;
     }
 
@@ -89,7 +89,7 @@ private:
     float mRmsCoeff = 0.9999f;
     float mGainAttackCoeff = 0.9995f;
     float mGainReleaseCoeff = 0.9999f;
-    float mMeanSquare = kTargetRms * kTargetRms;
+    float mMeanSquare = 0.0f;
     float mCurrentGain = 1.0f;
 };
 
