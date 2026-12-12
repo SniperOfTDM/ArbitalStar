@@ -22,6 +22,12 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 @Immutable
+data class PersistedWaveformStats(
+    val count: Int = 0,
+    val totalBytes: Long = 0L
+)
+
+@Immutable
 data class WaveformData(
     val trackId: Long,
     val amplitudes: FloatArray,
@@ -71,6 +77,25 @@ class WaveformExtractor(private val context: Context) {
 
     fun persistedCount(): Int =
         storageDir.listFiles { f -> f.isFile && f.name.endsWith(".bin") }?.size ?: 0
+
+    fun persistedStats(): PersistedWaveformStats {
+        val files = storageDir.listFiles { f -> f.isFile && f.name.endsWith(".bin") } ?: return PersistedWaveformStats()
+        var totalBytes = 0L
+        for (f in files) {
+            totalBytes += f.length()
+        }
+        return PersistedWaveformStats(count = files.size, totalBytes = totalBytes)
+    }
+
+    fun clearPersisted(): Int {
+        cache.evictAll()
+        val files = storageDir.listFiles { f -> f.isFile } ?: return 0
+        var removed = 0
+        for (f in files) {
+            if (f.delete()) removed++
+        }
+        return removed
+    }
 
     suspend fun extract(track: Track): WaveformData = withContext(Dispatchers.IO) {
         cache.get(track.id)?.let { return@withContext it }
@@ -309,21 +334,22 @@ class WaveformExtractor(private val context: Context) {
             codec.configure(format, null, null, 0)
             codec.start()
 
-            val rawAmp = FloatArray(BAR_COUNT)
-            val rawBass = FloatArray(BAR_COUNT)
+            val sampleCount = FAST_CODEC_WINDOWS
+            val sampledAmp = FloatArray(sampleCount)
+            val sampledBass = FloatArray(sampleCount)
             val info = MediaCodec.BufferInfo()
             val lpAlpha = (2.0 * PI * 210.0 / sampleRate.coerceAtLeast(8000)).toFloat().coerceIn(0.01f, 0.25f)
 
-            for (bar in 0 until BAR_COUNT) {
-                val targetUs = ((bar + 0.5) / BAR_COUNT * durationUs).toLong()
+            for (w in 0 until sampleCount) {
+                val targetUs = ((w + 0.5) / sampleCount * durationUs).toLong()
                 extractor.seekTo(targetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                 codec.flush()
 
                 var captured = false
                 var attempts = 0
-                while (!captured && attempts < 6) {
+                while (!captured && attempts < 5) {
                     attempts++
-                    val inIdx = codec.dequeueInputBuffer(8_000L)
+                    val inIdx = codec.dequeueInputBuffer(3_000L)
                     if (inIdx >= 0) {
                         val inBuf = codec.getInputBuffer(inIdx)
                         if (inBuf != null) {
@@ -338,7 +364,7 @@ class WaveformExtractor(private val context: Context) {
                         }
                     }
 
-                    val outIdx = codec.dequeueOutputBuffer(info, 10_000L)
+                    val outIdx = codec.dequeueOutputBuffer(info, 5_000L)
                     if (outIdx >= 0) {
                         val outBuf = codec.getOutputBuffer(outIdx)
                         if (outBuf != null && info.size > 0) {
@@ -347,7 +373,7 @@ class WaveformExtractor(private val context: Context) {
                             val shortBuf = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                             val totalShorts = shortBuf.remaining()
                             val ch = channels.coerceIn(1, 2)
-                            val frames = (totalShorts / ch).coerceAtMost(1024)
+                            val frames = (totalShorts / ch).coerceAtMost(512)
                             if (frames > 0) {
                                 var sumSq = 0f
                                 var bassSq = 0f
@@ -365,8 +391,8 @@ class WaveformExtractor(private val context: Context) {
                                     bassSq += lp * lp
                                 }
                                 val inv = 1f / frames
-                                rawAmp[bar] = sqrt(sumSq * inv)
-                                rawBass[bar] = sqrt(bassSq * inv)
+                                sampledAmp[w] = sqrt(sumSq * inv)
+                                sampledBass[w] = sqrt(bassSq * inv)
                                 captured = true
                             }
                         }
@@ -383,11 +409,26 @@ class WaveformExtractor(private val context: Context) {
                 }
             }
 
+            // Smoothly upsample 36 sampled windows to 72 bars while preserving sharp transient peaks
+            val rawAmp = upsampleToBars(sampledAmp, BAR_COUNT)
+            val rawBass = upsampleToBars(sampledBass, BAR_COUNT)
             return normalizeWaveform(track.id, rawAmp, rawBass)
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
             runCatching { extractor.release() }
+        }
+    }
+
+    private fun upsampleToBars(src: FloatArray, targetCount: Int): FloatArray {
+        if (src.size == targetCount) return src
+        val maxSrc = (src.size - 1).coerceAtLeast(1)
+        return FloatArray(targetCount) { i ->
+            val pos = i.toFloat() * maxSrc / (targetCount - 1).coerceAtLeast(1)
+            val i0 = pos.toInt().coerceIn(0, maxSrc)
+            val i1 = (i0 + 1).coerceIn(0, maxSrc)
+            val frac = pos - i0
+            src[i0] + (src[i1] - src[i0]) * frac
         }
     }
 
@@ -449,6 +490,7 @@ class WaveformExtractor(private val context: Context) {
 
     companion object {
         const val BAR_COUNT = 72
+        private const val FAST_CODEC_WINDOWS = 36
         private const val PERSIST_DIR_NAME = "waveform_meta"
         private const val PERSIST_FILE_BYTES = 12 + BAR_COUNT * 2 // 4-byte magic + 8-byte duration + 144 quantized bytes
         private const val MAGIC_0: Byte = 'A'.code.toByte()
