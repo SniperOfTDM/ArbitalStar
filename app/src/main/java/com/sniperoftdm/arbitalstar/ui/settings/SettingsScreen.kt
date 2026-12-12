@@ -1,5 +1,6 @@
 package com.sniperoftdm.arbitalstar.ui.settings
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,16 +25,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sniperoftdm.arbitalstar.app.AppSettings
 import com.sniperoftdm.arbitalstar.app.ProgressBarStyle
@@ -392,8 +403,15 @@ fun SettingsScreen(
                                                 playbackViewModel.setProgressBarStyle(styleOption)
                                             }
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
+                                        ProgressBarStylePreview(
+                                            style = styleOption,
+                                            accent = if (selected) accent else Color(0xFFB4C5DC),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(18.dp)
+                                        )
                                         Text(
                                             text = styleOption.label,
                                             color = if (selected) accent else GlassClayTokens.TextPrimary,
@@ -795,5 +813,80 @@ fun SettingsScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         )
+    }
+}
+
+@Composable
+private fun ProgressBarStylePreview(
+    style: ProgressBarStyle,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val midY = size.height * 0.5f
+        val splitX = size.width * 0.58f
+        val muted = Color(0x40AEC0D8)
+
+        when (style) {
+            ProgressBarStyle.CLASSIC -> {
+                val h = 4.dp.toPx()
+                val r = CornerRadius(h * 0.5f, h * 0.5f)
+                drawRoundRect(muted, Offset(0f, midY - h * 0.5f), Size(size.width, h), r)
+                drawRoundRect(accent, Offset(0f, midY - h * 0.5f), Size(splitX, h), r)
+                drawCircle(Color.White, 4.dp.toPx(), Offset(splitX, midY))
+            }
+
+            ProgressBarStyle.LIQUID_WAVE -> {
+                val strokeW = 2.dp.toPx()
+                drawLine(muted, Offset(splitX, midY), Offset(size.width, midY), strokeW, StrokeCap.Round)
+                val path = Path()
+                val steps = 28
+                val amp = 4.2.dp.toPx()
+                for (i in 0..steps) {
+                    val f = i.toFloat() / steps
+                    val x = splitX * f
+                    val y = midY + sin(f * 3.5f * 2f * PI.toFloat()) * amp * sin(f * PI.toFloat())
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, accent, style = Stroke(strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawCircle(Color.White, 3.6.dp.toPx(), Offset(splitX, midY))
+            }
+
+            ProgressBarStyle.STUDIO_METER -> {
+                val count = 14
+                val step = size.width / count
+                val w = step * 0.56f
+                val h = 9.dp.toPx()
+                for (i in 0 until count) {
+                    val cx = (i + 0.5f) * step
+                    drawRoundRect(
+                        color = if (cx <= splitX) accent else muted,
+                        topLeft = Offset(cx - w * 0.5f, midY - h * 0.5f),
+                        size = Size(w, h),
+                        cornerRadius = CornerRadius(w * 0.45f, w * 0.45f)
+                    )
+                }
+            }
+
+            ProgressBarStyle.ADAPTIVE_WAVEFORM -> {
+                val pattern = floatArrayOf(
+                    0.3f, 0.55f, 0.4f, 0.85f, 0.95f, 0.5f, 0.35f, 0.7f, 1.0f,
+                    0.75f, 0.45f, 0.6f, 0.9f, 0.65f, 0.4f, 0.75f, 0.5f, 0.3f
+                )
+                val step = size.width / pattern.size
+                val w = step * 0.55f
+                val maxH = size.height * 0.48f
+                pattern.forEachIndexed { idx, p ->
+                    val cx = (idx + 0.5f) * step
+                    val hh = maxH * p
+                    drawRoundRect(
+                        color = if (cx <= splitX) accent else muted,
+                        topLeft = Offset(cx - w * 0.5f, midY - hh),
+                        size = Size(w, hh * 2f),
+                        cornerRadius = CornerRadius(w * 0.5f, w * 0.5f)
+                    )
+                }
+            }
+        }
     }
 }
