@@ -40,6 +40,27 @@ enum class HrtfEarProfile(
 }
 
 @Immutable
+enum class HrtfDataset(
+    val nativeIndex: Int,
+    val label: String,
+    val stageTitle: String,
+    val subtitle: String
+) {
+    NEUMANN_KU100(
+        nativeIndex = 1,
+        label = "Neumann KU100",
+        stageTitle = "NEUMANN KU100 STUDIO",
+        subtitle = "Full-sphere studio dummy head · flat bass, zero treble glare"
+    ),
+    MIT_KEMAR_DF(
+        nativeIndex = 0,
+        label = "MIT KEMAR (DF-EQ)",
+        stageTitle = "KEMAR DF-EQ STAGE",
+        subtitle = "710-dir MIT Media Lab · diffuse-field equalized for headphones"
+    )
+}
+
+@Immutable
 data class AppSettings(
     val showAudioQualityBadge: Boolean = true,
     val randomizeWheelColors: Boolean = false,
@@ -52,6 +73,7 @@ data class AppSettings(
     val hasVerifiedLocalLibrary: Boolean = false,
     val progressBarStyle: ProgressBarStyle = ProgressBarStyle.ADAPTIVE_WAVEFORM,
     val hrtfEarProfile: HrtfEarProfile = HrtfEarProfile.BALANCED,
+    val hrtfDataset: HrtfDataset = HrtfDataset.NEUMANN_KU100,
     val gaplessPlaybackEnabled: Boolean = true,
     val hasSeenOnboarding: Boolean = false
 ) {
@@ -147,6 +169,11 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(hrtfEarProfile = profile)
     }
 
+    fun setHrtfDataset(dataset: HrtfDataset) {
+        prefs.edit().putString(KEY_HRTF_DATASET, dataset.name).apply()
+        _settings.value = _settings.value.copy(hrtfDataset = dataset)
+    }
+
     fun setGaplessPlaybackEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_GAPLESS_PLAYBACK, enabled).apply()
         _settings.value = _settings.value.copy(gaplessPlaybackEnabled = enabled)
@@ -207,6 +234,9 @@ class AppSettingsStore(context: Context) {
         val earProfileName = prefs.getString(KEY_HRTF_EAR_PROFILE, HrtfEarProfile.BALANCED.name)
         val earProfile = runCatching { HrtfEarProfile.valueOf(earProfileName ?: "") }
             .getOrDefault(HrtfEarProfile.BALANCED)
+        val datasetName = prefs.getString(KEY_HRTF_DATASET, HrtfDataset.NEUMANN_KU100.name)
+        val hrtfDataset = runCatching { HrtfDataset.valueOf(datasetName ?: "") }
+            .getOrDefault(HrtfDataset.NEUMANN_KU100)
         val gaplessEnabled = prefs.getBoolean(KEY_GAPLESS_PLAYBACK, true)
         val hasSeenOnboarding = prefs.getBoolean(KEY_HAS_SEEN_ONBOARDING, false)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
@@ -224,6 +254,7 @@ class AppSettingsStore(context: Context) {
             hasVerifiedLocalLibrary = hasVerifiedLocalLibrary,
             progressBarStyle = barStyle,
             hrtfEarProfile = earProfile,
+            hrtfDataset = hrtfDataset,
             gaplessPlaybackEnabled = gaplessEnabled,
             hasSeenOnboarding = hasSeenOnboarding
         )
@@ -243,6 +274,7 @@ class AppSettingsStore(context: Context) {
         private const val KEY_HAS_VERIFIED_LOCAL_LIBRARY = "has_verified_local_library"
         private const val KEY_PROGRESS_BAR_STYLE = "progress_bar_style"
         private const val KEY_HRTF_EAR_PROFILE = "hrtf_ear_profile"
+        private const val KEY_HRTF_DATASET = "hrtf_dataset"
         private const val KEY_GAPLESS_PLAYBACK = "gapless_playback_enabled"
         private const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
     }

@@ -176,6 +176,55 @@ fun SettingsScreen(
                 onReset = { playbackViewModel.resetSoundTuning() }
             )
 
+            // CARD 0A: Binaural HRTF Dataset (Neumann KU100 Studio vs MIT KEMAR DF-EQ)
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "3D Binaural HRTF Dataset",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = settings.hrtfDataset.subtitle,
+                            color = GlassClayTokens.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        com.sniperoftdm.arbitalstar.app.HrtfDataset.entries.forEach { dataset ->
+                            val selected = settings.hrtfDataset == dataset
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.setHrtfDataset(dataset)
+                                },
+                                isHighlighted = selected,
+                                cornerRadius = 14.dp,
+                                contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = dataset.label,
+                                    color = if (selected) accent else GlassClayTokens.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // CARD 0B: Batch Auto-Fetch Synced Lyrics for All Songs
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),

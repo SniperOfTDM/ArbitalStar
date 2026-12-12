@@ -179,6 +179,7 @@ class PlaybackViewModel(
         spatialEngine.setNormalizationEnabled(initialSettings.normalizationEnabled)
         spatialEngine.setAudioGlazeEnabled(initialSettings.audioGlazeEnabled)
         spatialEngine.setHrtfPinnaScale(initialSettings.hrtfEarProfile.pinnaScale)
+        spatialEngine.setHrtfDataset(initialSettings.hrtfDataset.nativeIndex)
         spatialEngine.setGaplessEnabled(initialSettings.gaplessPlaybackEnabled)
 
         // Permanently mark this device as having local music once any real track is detected
@@ -860,6 +861,11 @@ class PlaybackViewModel(
     fun setHrtfEarProfile(profile: com.sniperoftdm.arbitalstar.app.HrtfEarProfile) {
         settingsStore.setHrtfEarProfile(profile)
         spatialEngine.setHrtfPinnaScale(profile.pinnaScale)
+    }
+
+    fun setHrtfDataset(dataset: com.sniperoftdm.arbitalstar.app.HrtfDataset) {
+        settingsStore.setHrtfDataset(dataset)
+        spatialEngine.setHrtfDataset(dataset.nativeIndex)
     }
 
     fun setGaplessPlaybackEnabled(enabled: Boolean) {

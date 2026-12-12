@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sniperoftdm.arbitalstar.app.HrtfDataset
 import com.sniperoftdm.arbitalstar.app.HrtfEarProfile
 import com.sniperoftdm.arbitalstar.engine.SpatialMode
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
@@ -104,6 +105,7 @@ fun SpatialScreen(
     val isComparingStereo by spatialViewModel.isComparingStereo.collectAsStateWithLifecycle()
     val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
     val activeEarProfile = appSettings.hrtfEarProfile
+    val activeDataset = appSettings.hrtfDataset
 
     var earTestSecondsLeft by remember { mutableIntStateOf(0) }
     var earTestJob by remember { mutableStateOf<Job?>(null) }
@@ -244,7 +246,7 @@ fun SpatialScreen(
                     Text(
                         text = when {
                             !isHrtfEnabled -> "STEREO BYPASS"
-                            outputDeviceType.isHeadphones -> "KEMAR HRTF STAGE"
+                            outputDeviceType.isHeadphones -> activeDataset.stageTitle
                             allowSpeakerPreview -> "SPEAKER PREVIEW · HRTF ON"
                             else -> "HRTF PAUSED · CONNECT HEADPHONES"
                         },
@@ -770,7 +772,7 @@ fun SpatialScreen(
                 }
             }
 
-            // Personalized HRTF Ear-Profile Selector + 30-second "Tune to Your Ears" blind sweep
+            // Personalized HRTF Head Model & Ear-Profile Selector + 30-second "Tune to Your Ears" blind sweep
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -779,6 +781,55 @@ fun SpatialScreen(
                 contentPadding = PaddingValues(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Live HRTF Dataset Switcher (Neumann KU100 Studio vs MIT KEMAR DF-EQ)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "HRTF HEAD MODEL · DIFFUSE-FIELD EQ",
+                                color = GlassClayTokens.TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.0.sp
+                            )
+                            Text(
+                                text = activeDataset.subtitle,
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HrtfDataset.entries.forEach { dataset ->
+                            val selected = activeDataset == dataset
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.setHrtfDataset(dataset)
+                                },
+                                isHighlighted = selected,
+                                cornerRadius = 14.dp,
+                                contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = dataset.label,
+                                    color = if (selected) accent else GlassClayTokens.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
