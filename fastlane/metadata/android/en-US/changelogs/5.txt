@@ -1,0 +1,5 @@
+v1.0.4:
+- Parallel background Auto-Parse Track Bars (~3-6x faster with 3 workers + 36-window codec scan) that keeps running in the background with a live progress notification
+- Added live mini-preview canvases inside each of the 4 Playing Bar Style cards
+- Added floating Glass-Clay scrub timestamp tooltip + haptic scrub feedback on all 4 bars
+- Added saved track-bar storage counter & one-tap Clear button in Settings
