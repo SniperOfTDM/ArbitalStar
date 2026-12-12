@@ -4,7 +4,7 @@
 
 <h1>ArbitalStar</h1>
 
-<p><strong>A native C++20 3D spatial audio music player for Android, built with MIT KEMAR HRTF binaural synthesis and Google Oboe.</strong></p>
+<p><strong>A native C++20 3D spatial audio music player for Android, built with Diffuse-Field Equalized Neumann KU100 &amp; MIT KEMAR HRTF binaural synthesis and Google Oboe.</strong></p>
 
 <p>
   <a href="https://github.com/SniperOfTDM/ArbitalStar/releases/latest"><strong>Download APK</strong></a>
@@ -92,7 +92,7 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
 | **Buffer & Speed** | [`RingAudioBuffer`](app/src/main/cpp/player/RingAudioBuffer.cpp) | Lock-free ring buffer + pre-allocated 8,192-frame varispeed resampler cache |
 | **1 · Gain** | [`GainNode`](app/src/main/cpp/dsp/dynamics/GainNode.h) | 15 ms exponentially smoothed master volume & L/R stereo balance |
 | **2 · EQ** | [`EqualizerNode`](app/src/main/cpp/dsp/eq/EqualizerNode.cpp) | 5-band stereo peaking biquads (`60`, `230`, `910`, `3,600`, `14,000 Hz`) with atomic dirty-mask updates |
-| **3 · 3D Spatial** | [`SpatializerNode`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | MIT KEMAR 710-direction 128-tap binaural FIR + elevation cues + early room & shoulder reflections |
+| **3 · 3D Spatial** | [`SpatializerNode`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | Dual DF-EQ HRTFs (**Neumann KU100** 557 full-sphere dirs + **MIT KEMAR** 710 dirs), 128-tap FIR, 5 ear profiles (`XS–XL`) &amp; elevation cues |
 | **4 · Loudness** | [`NormalizerNode`](app/src/main/cpp/dsp/dynamics/NormalizerNode.h) | Real-time RMS envelope tracker (`-13.5 dBFS` target, noise-gated, `-7` to `+6.6 dB` bounded gain) |
 | **5 · Limiter** | [`Limiter`](app/src/main/cpp/dsp/dynamics/Limiter.h) | Zero-overshoot `0.18 ms` attack limiter + **Audio Glaze** (`18 Hz` subsonic HPF, `175 ms` release, `tanh` soft-knee) |
 | **Output** | [`OboeAudioPlayer`](app/src/main/cpp/player/OboeAudioPlayer.cpp) | Google Oboe `Float32` stream: `Exclusive LowLatency` → `Shared LowLatency` → `Shared` fallback + auto-reopen |
@@ -112,23 +112,22 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
   <img src="docs/benchmarks/kemar-itd-ild.svg" alt="Measured MIT KEMAR ITD and ILD across horizontal azimuth" width="100%" />
 </div>
 
-- **Measured Binaural Cues (`kemar_full.bin`, 72 horizontal angles @ 48 kHz):** `0.0 µs` ITD at `0°` front center, `-708.3 µs` / `-11.41 dB` at `-90°` left, `+729.2 µs` / `+10.13 dB` at `+90°` right (peak `|ITD| = 812.5 µs`, peak `|ILD| = 16.68 dB`).
-- **Real-Time Guarantees Verified in CI:** Every push runs our C++20 host test & benchmark suite (`dsp_tests/`) under **Release** (with a global `operator new` audio-thread trap asserting **0 heap allocations** across the entire 5-node DSP graph), **AddressSanitizer + UBSan**, and **ThreadSanitizer** (concurrent UI-writer + audio-reader race stress test).
-- **Personalized Ear Profiles (*Tuned to Your Ears*):** Based on Middlebrooks (1999) frequency-scaled HRTF personalization, the Spatial screen includes a **30-second blind A/B/C Ear Test** switching between **Compact (`1.12x`)**, **Balanced (`1.00x` KEMAR)**, and **Wide (`0.89x`)** pinna/ITD profiles with click-free 24 ms HRIR crossfades.
-- **Hardware Tested & Known Limits:** Tuned and validated primarily on **Apple AirPods Pro 2** (Bluetooth AAC burst smoothing, Stereo A/B tonal checks, and *Natural* `+2.2 dB @ 8 kHz` vs. *Enhanced Elevation* `+3.8 dB @ 8 kHz`). Even with frequency-scaled pinna profiles, custom SOFA HRTF import remains on the roadmap for full ear-scan personalization.
+- **Measured Binaural Cues & Studio-Flat DF-EQ (48 kHz):** Minimum-phase Diffuse-Field Equalization removes the raw `+16 dB` ear-canal treble glare on headphones while preserving full directional ITD/ILD cues (**Neumann KU100:** `0.0 dB` flat `150 Hz – 6 kHz`, `+750 µs` / `+13.2 dB` at `+90°` R, full `-90°..+90°` sphere; **MIT KEMAR DF-EQ:** `-0.7 dB` @ `3 kHz`, `+729.2 µs` / `+12.1 dB` at `+90°` R, `0.0 µs` at `0°` front).
+- **Real-Time Guarantees Verified in CI:** Every push runs our C++20 host test & benchmark suite (`dsp_tests/`) under **Release** (global `operator new` audio-thread trap asserting **`0` heap allocations** across the 5-node DSP graph; `dsp_bench` measuring **`730.95 µs`** mean callback = **`13.71%`** of the `5,333.3 µs` real-time budget with **`0` overruns** across 10,000 blocks), **AddressSanitizer + UBSan**, and **ThreadSanitizer** (concurrent UI-writer + audio-reader race stress test).
+- **Dual HRTF Switcher & 5-Size Personalized Ear Profiles (*Tuned to Your Ears*):** Switch live with click-free 24 ms HRIR crossfades between **Neumann KU100 (Studio)** and **MIT KEMAR (DF-EQ)**, and run the **30-second blind A–E Ear Test** across 5 frequency-scaled pinna profiles (**`XS 1.20x`**, **`S 1.12x`**, **`M 1.00x`**, **`L 0.91x`**, **`XL 0.84x`** — Middlebrooks 1999).
+- **Hardware Tested & Known Limits:** Tuned and validated primarily on **Apple AirPods Pro 2** (Bluetooth AAC burst smoothing, Stereo A/B tonal checks, and *Natural* vs. *Enhanced Elevation*). Even with dual DF-EQ datasets and 5 pinna scales, custom SOFA HRTF import remains on the roadmap for full ear-scan personalization.
 
 ---
 
 ## Roadmap
 
-- [x] Native C++20 Oboe + MIT KEMAR 710-direction binaural spatializer
-- [x] Interactive 3D spatial stage, vertical altitude rail, choreographies & Gyro Lock
-- [x] Personalized HRTF ear-profile tuning (`Compact / Balanced / Wide` + 30-second blind A/B/C test)
-- [x] Sample-accurate dual-slot gapless playback engine & DAC sample-rate pitch matching
-- [x] 5-band RBJ peaking EQ, AutoEQ headphone profiles, varispeed resampling, soft-knee RMS normalizer & Audio Glaze limiter
-- [x] Glass-Clay Jetpack Compose UI, rotary wheel, persistent adaptive waveform scrubber, synced lyrics & 3-step first-run guide
-- [x] Host-side C++20 DSP tests with zero-allocation audio-thread trap, ASan/UBSan/TSan & ITD/ILD benchmark in CI
-- [ ] **AirPods Head Gestures & Dynamic Head-Tracking Spatial Audio** *(live BLE head-orientation & gesture control driving the KEMAR 3D soundstage)*
+- [x] Dual Diffuse-Field Equalized HRTF engines: **Neumann KU100 Studio** (557 full-sphere dirs, `-90°..+90°`) &amp; **MIT KEMAR** (710 dirs) with live lock-free switching
+- [x] Interactive 3D spatial stage, vertical altitude rail, choreographies &amp; Gyro Lock
+- [x] Personalized 5-size HRTF ear profiles (`XS 1.20x` – `XL 0.84x`) + 30-second blind A–E Ear Test
+- [x] Sample-accurate dual-slot gapless playback engine &amp; DAC sample-rate pitch matching
+- [x] 5-band RBJ peaking EQ, AutoEQ headphone profiles, varispeed resampling, soft-knee RMS normalizer &amp; Audio Glaze limiter
+- [x] Glass-Clay Jetpack Compose UI, rotary wheel, 4 playing-bar styles with persistent background waveform parsing, synced lyrics &amp; 3-step first-run guide
+- [x] Host-side C++20 DSP tests with zero-allocation audio-thread trap, ASan/UBSan/TSan &amp; ITD/ILD + callback budget benchmark in CI
 - [ ] Custom SOFA / personal HRTF file import
 - [ ] Parametric EQ with unlimited custom bands
 - [ ] F-Droid main repo inclusion *(MR `!61935` passing 9/9 CI checks)*
