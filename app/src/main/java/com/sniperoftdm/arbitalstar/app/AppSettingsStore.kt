@@ -49,7 +49,8 @@ data class AppSettings(
     val hasVerifiedLocalLibrary: Boolean = false,
     val progressBarStyle: ProgressBarStyle = ProgressBarStyle.ADAPTIVE_WAVEFORM,
     val hrtfEarProfile: HrtfEarProfile = HrtfEarProfile.BALANCED,
-    val gaplessPlaybackEnabled: Boolean = true
+    val gaplessPlaybackEnabled: Boolean = true,
+    val hasSeenOnboarding: Boolean = false
 ) {
     fun colorForRoute(route: String): Color {
         val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
@@ -148,6 +149,11 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(gaplessPlaybackEnabled = enabled)
     }
 
+    fun setHasSeenOnboarding(seen: Boolean) {
+        prefs.edit().putBoolean(KEY_HAS_SEEN_ONBOARDING, seen).apply()
+        _settings.value = _settings.value.copy(hasSeenOnboarding = seen)
+    }
+
     fun setWheelColorForRoute(route: String, argb: Long) {
         val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
             put(route, argb)
@@ -199,6 +205,7 @@ class AppSettingsStore(context: Context) {
         val earProfile = runCatching { HrtfEarProfile.valueOf(earProfileName ?: "") }
             .getOrDefault(HrtfEarProfile.BALANCED)
         val gaplessEnabled = prefs.getBoolean(KEY_GAPLESS_PLAYBACK, true)
+        val hasSeenOnboarding = prefs.getBoolean(KEY_HAS_SEEN_ONBOARDING, false)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             prefs.getLong(routeColorKey(route), def)
         }
@@ -214,7 +221,8 @@ class AppSettingsStore(context: Context) {
             hasVerifiedLocalLibrary = hasVerifiedLocalLibrary,
             progressBarStyle = barStyle,
             hrtfEarProfile = earProfile,
-            gaplessPlaybackEnabled = gaplessEnabled
+            gaplessPlaybackEnabled = gaplessEnabled,
+            hasSeenOnboarding = hasSeenOnboarding
         )
     }
 
@@ -233,5 +241,6 @@ class AppSettingsStore(context: Context) {
         private const val KEY_PROGRESS_BAR_STYLE = "progress_bar_style"
         private const val KEY_HRTF_EAR_PROFILE = "hrtf_ear_profile"
         private const val KEY_GAPLESS_PLAYBACK = "gapless_playback_enabled"
+        private const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
     }
 }

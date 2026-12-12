@@ -838,6 +838,46 @@ fun SettingsScreen(
                     }
                 }
             }
+
+            // Quick Guide replay card (handy for first-time listeners & demos)
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "3-Step Spatial Quick Guide",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Replay the headphones, 3D orb & Stereo A/B intro anytime.",
+                            color = GlassClayTokens.TextSecondary,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    ClayButton(
+                        onClick = { settingsStore.setHasSeenOnboarding(false) },
+                        isHighlighted = true,
+                        cornerRadius = 999.dp,
+                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "Replay",
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             }
         }
 

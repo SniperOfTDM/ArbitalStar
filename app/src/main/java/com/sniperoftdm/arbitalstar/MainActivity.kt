@@ -12,9 +12,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.sniperoftdm.arbitalstar.ui.common.FirstRunGuideOverlay
 import com.sniperoftdm.arbitalstar.ui.details.TrackDetailsScreen
 import com.sniperoftdm.arbitalstar.ui.equalizer.EqualizerScreen
 import com.sniperoftdm.arbitalstar.ui.library.LibraryScreen
@@ -60,11 +64,14 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val currentArtwork by playbackViewModel.currentArtwork.collectAsStateWithLifecycle()
+            val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
+            val outputDeviceType by appContainer.spatialEngine.outputDeviceType.collectAsStateWithLifecycle()
 
             GlassClayTheme(artworkPalette = currentArtwork.palette) {
                 AudioPermissionGate(
                     onPermissionGranted = { playbackViewModel.onPermissionGranted() }
                 ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
                     ArbitalNavGraph(
                         playerContent = { onOpenWheel, onOpenLibrary, onOpenSettings, onOpenTrackDetails, onOpenArtist, onOpenAlbum ->
                             PlayerScreen(
@@ -135,6 +142,14 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     )
+
+                    if (!appSettings.hasSeenOnboarding) {
+                        FirstRunGuideOverlay(
+                            outputDeviceType = outputDeviceType,
+                            onFinish = { appContainer.settingsStore.setHasSeenOnboarding(true) }
+                        )
+                    }
+                    }
                 }
             }
         }
