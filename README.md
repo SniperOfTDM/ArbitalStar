@@ -19,7 +19,7 @@
 </p>
 
 <p>
-  <a href="https://gitlab.com/botayewalyhan95/arbitalstar/-/pipelines"><img src="https://gitlab.com/botayewalyhan95/arbitalstar/badges/main/pipeline.svg?style=flat-square&key_text=DSP%20Tests" alt="DSP Tests" /></a>
+  <a href="https://gitlab.com/botayewalyhan95/arbitalstar/-/pipelines"><img src="https://gitlab.com/botayewalyhan95/arbitalstar/badges/main/pipeline.svg?style=flat-square&key_text=CI" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin & Jetpack Compose" />
   <img src="https://img.shields.io/badge/DSP-C%2B%2B20%20%C2%B7%20Oboe-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++20 & Google Oboe" />
@@ -106,8 +106,11 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
 - **Audio Glaze Mastering Ceiling** — Toggleable `18 Hz` high-pass DC blocker strips subsonic mud before a lowered soft-knee limiter and `tanh` ceiling, keeping bass-heavy tracks warm and crackle-free even when stacking EQ + spatial boost.
 - **Strict Real-Time Thread Discipline** — All UI parameters (position, EQ gains, speed, balance, toggles) cross JNI via `std::atomic` lock-free primitives; no mutexes or heap allocations ever block `onAudioReady`.
 
-> [!NOTE]
-> **Known Acoustic Limit (Why SOFA Import Is on the Roadmap):** ArbitalStar ships with the classic MIT Media Lab **KEMAR** dummy-head HRTF dataset. Because human ear pinnae vary significantly from person to person, a generic KEMAR HRTF sounds remarkably lifelike for many listeners while producing softer front/back or vertical height cues for others. Use headphones (not phone speakers) and try toggling **Enhanced Elevation**; personal SOFA HRTF import is planned so listeners can load ear-matched profiles.
+### Listening Validation & Known Limits
+
+- **Hardware Tested:** Tuned and validated primarily on **Apple AirPods Pro 2** over Bluetooth AAC (including large A2DP callback burst smoothing and Stereo A/B tonal checks).
+- **Elevation Tuning:** *Natural* mode applies subtle vertical cues (`+2.2 dB` @ `8 kHz` Blauert overhead presence, `+1.5 dB` @ `260 Hz` chest body, `10.5%` shoulder reflection); *Enhanced Elevation* scales those cues (`+3.8 dB` / `+2.5 dB` / `14%`) for listeners who want stronger vertical separation.
+- **Known Acoustic Limit (Why SOFA Import Is on the Roadmap):** ArbitalStar ships with the classic MIT Media Lab **KEMAR** dummy-head HRTF dataset. Because human ear pinnae vary significantly from person to person, a generic KEMAR HRTF sounds remarkably lifelike for many listeners while producing softer front/back or vertical height cues for others. Use headphones (not phone speakers), use **Stereo A/B** to sanity-check coloration, and stay tuned for personal SOFA HRTF import.
 
 ---
 
