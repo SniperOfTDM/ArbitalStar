@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  dsp-tests:
+    name: C++20 DSP Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure C++20 host tests
+        run: cmake -S dsp_tests -B dsp_tests/build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build C++20 host tests
+        run: cmake --build dsp_tests/build --parallel
+
+      - name: Run C++20 DSP tests
+        run: ctest --test-dir dsp_tests/build --output-on-failure
+
+  android-build:
+    name: Android Debug Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Android NDK & CMake
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" "ndk;28.2.13676358"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble Debug APK
+        run: ./gradlew assembleDebug --no-daemon

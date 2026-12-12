@@ -4,6 +4,7 @@
 .idea/
 .DS_Store
 build/
+dsp_tests/build/
 /captures
 .externalNativeBuild/
 .cxx/

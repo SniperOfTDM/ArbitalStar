@@ -19,6 +19,7 @@
 </p>
 
 <p>
+  <a href="https://github.com/SniperOfTDM/ArbitalStar/actions/workflows/ci.yml"><img src="https://github.com/SniperOfTDM/ArbitalStar/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin & Jetpack Compose" />
   <img src="https://img.shields.io/badge/DSP-C%2B%2B20%20%C2%B7%20Oboe-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++20 & Google Oboe" />
@@ -116,12 +117,12 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
 - [x] Interactive 3D spatial stage, vertical altitude rail, choreographies & Gyro Lock
 - [x] 5-band RBJ peaking EQ, AutoEQ headphone profiles, varispeed resampling, RMS normalizer & Audio Glaze limiter
 - [x] Glass-Clay Jetpack Compose UI, rotary wheel, waveform scrubber & synced lyrics
+- [x] Host-side C++20 DSP unit test suite & GitHub Actions CI
 - [ ] Gapless playback & crossfade engine
 - [ ] **AirPods Head Gestures & Dynamic Head-Tracking Spatial Audio** *(live BLE head-orientation & gesture control driving the KEMAR 3D soundstage)*
-- [ ] Host-side C++ DSP unit test suite & GitHub Actions CI
 - [ ] Custom SOFA / personal HRTF profile import
 - [ ] Parametric EQ with unlimited custom bands
-- [ ] F-Droid reproducible build submission
+- [ ] F-Droid reproducible build submission *(initial MR passing 9/9 CI)*
 
 ---
 
@@ -150,8 +151,11 @@ cd ArbitalStar
 # Build debug APK
 ./gradlew assembleDebug
 
-# Build release APK
+# Build minified release APK (R8 enabled)
 ./gradlew assembleRelease
+
+# Run host-side C++20 DSP unit tests (no Android device required)
+cmake -S dsp_tests -B dsp_tests/build && cmake --build dsp_tests/build && ctest --test-dir dsp_tests/build --output-on-failure
 ```
 
 APKs are output under `app/build/outputs/apk/`.
@@ -170,10 +174,9 @@ app/src/main/
 │   │   ├── DspChain.h               # Composable real-time audio processor graph
 │   │   ├── dynamics/                # GainNode, NormalizerNode, Limiter (+ Audio Glaze)
 │   │   ├── eq/                      # BiquadFilter & 5-band EqualizerNode
-│   │   └── spatial/                 # HrtfDatabase, SpatializerNode, PartitionedConvolver
+│   │   └── spatial/                 # HrtfDatabase & SpatializerNode (128-tap KEMAR FIR)
 │   ├── jni/SpatialEngineBridge.cpp  # Lock-free Kotlin <-> C++20 JNI bridge
-│   ├── player/                      # MediaCodecDecoder, RingAudioBuffer, OboeAudioPlayer
-│   └── third_party/pffft/           # Pretty Fast FFT (SIMD FFT)
+│   └── player/                      # MediaCodecDecoder, RingAudioBuffer, OboeAudioPlayer
 └── java/com/sniperoftdm/arbitalstar/
     ├── engine/                      # Spatial engine, choreography & gyro sensor tracker
     ├── playback/                    # Playback service & MediaSession integration
@@ -189,7 +192,6 @@ app/src/main/
 ArbitalStar builds on outstanding open audio research and libraries. Full notices are preserved in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md):
 
 - **MIT Media Lab KEMAR HRTF Dataset** — Bill Gardner & Keith Martin (1994)
-- **PFFFT (Pretty Fast FFT)** — Julien Pommier / NETLIB FFTPACKv4
 - **Google Oboe** — Apache License 2.0
 - **AndroidX Room & Kotlin Coroutines** — Apache License 2.0
 

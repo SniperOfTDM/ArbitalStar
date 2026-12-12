@@ -14,9 +14,7 @@ add_library(
         dsp/eq/BiquadFilter.cpp
         dsp/eq/EqualizerNode.cpp
         dsp/spatial/HrtfDatabase.cpp
-        dsp/spatial/PartitionedConvolver.cpp
         dsp/spatial/SpatializerNode.cpp
-        third_party/pffft/pffft.c
 )
 
 find_library(mediandk-lib mediandk)
@@ -45,5 +43,4 @@ target_include_directories(
         ${CMAKE_CURRENT_SOURCE_DIR}/player
         ${CMAKE_CURRENT_SOURCE_DIR}/dsp
         ${CMAKE_CURRENT_SOURCE_DIR}/dsp/spatial
-        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/pffft
 )
