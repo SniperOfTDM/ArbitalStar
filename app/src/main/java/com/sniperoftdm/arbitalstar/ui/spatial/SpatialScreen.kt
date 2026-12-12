@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sniperoftdm.arbitalstar.app.HrtfEarProfile
 import com.sniperoftdm.arbitalstar.engine.SpatialMode
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
@@ -78,6 +79,7 @@ import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialChoreography
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialSnapPreset
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -100,6 +102,11 @@ fun SpatialScreen(
     val activeChoreography by spatialViewModel.activeChoreography.collectAsStateWithLifecycle()
     val activeSnapPreset by spatialViewModel.activeSnapPreset.collectAsStateWithLifecycle()
     val isComparingStereo by spatialViewModel.isComparingStereo.collectAsStateWithLifecycle()
+    val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
+    val activeEarProfile = appSettings.hrtfEarProfile
+
+    var earTestSecondsLeft by remember { mutableIntStateOf(0) }
+    var earTestJob by remember { mutableStateOf<Job?>(null) }
 
     val accent = LocalArtworkPalette.current.accent
     val scope = rememberCoroutineScope()
@@ -757,6 +764,122 @@ fun SpatialScreen(
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Personalized HRTF Ear-Profile Selector + 30-second "Tune to Your Ears" blind sweep
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = controlsAlpha },
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "EAR PROFILE · TUNED TO YOUR EARS",
+                                color = GlassClayTokens.TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.0.sp
+                            )
+                            Text(
+                                text = activeEarProfile.subtitle,
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (earTestSecondsLeft > 0) {
+                                    earTestJob?.cancel()
+                                    earTestJob = null
+                                    earTestSecondsLeft = 0
+                                    spatialViewModel.selectChoreography(SpatialChoreography.MANUAL)
+                                } else {
+                                    if (!isHrtfEnabled) spatialViewModel.setHrtfEnabled(true)
+                                    spatialViewModel.setEnhancedElevation(true)
+                                    if (activeChoreography != SpatialChoreography.DOME_FLYOVER) {
+                                        spatialViewModel.selectChoreography(SpatialChoreography.DOME_FLYOVER)
+                                    }
+                                    earTestJob?.cancel()
+                                    earTestJob = scope.launch {
+                                        for (sec in 30 downTo 1) {
+                                            earTestSecondsLeft = sec
+                                            delay(1000L)
+                                        }
+                                        earTestSecondsLeft = 0
+                                        spatialViewModel.selectChoreography(SpatialChoreography.MANUAL)
+                                    }
+                                }
+                            },
+                            isAccent = earTestSecondsLeft > 0,
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (earTestSecondsLeft > 0) "Lock (${earTestSecondsLeft}s)" else "30s Ear Test",
+                                color = if (earTestSecondsLeft > 0) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (earTestSecondsLeft > 0) {
+                        Text(
+                            text = "Tap A / B / C as the sound flies overhead — pick the profile that feels tallest & most outside your head.",
+                            color = accent.copy(alpha = 0.92f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val tags = listOf("A", "B", "C")
+                        HrtfEarProfile.entries.forEachIndexed { idx, profile ->
+                            val selected = activeEarProfile == profile
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.setHrtfEarProfile(profile)
+                                },
+                                isHighlighted = selected,
+                                cornerRadius = 14.dp,
+                                contentPadding = PaddingValues(vertical = 10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = if (earTestSecondsLeft > 0) "Ear ${tags[idx]}" else profile.label,
+                                        color = if (selected) accent else GlassClayTokens.TextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = when (profile) {
+                                            HrtfEarProfile.COMPACT -> "1.12x"
+                                            HrtfEarProfile.BALANCED -> "1.00x"
+                                            HrtfEarProfile.WIDE -> "0.89x"
+                                        },
+                                        color = GlassClayTokens.TextMuted,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                }
                             }
                         }
                     }
