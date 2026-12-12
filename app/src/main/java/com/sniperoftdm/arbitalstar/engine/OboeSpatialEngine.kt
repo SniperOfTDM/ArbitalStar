@@ -164,6 +164,19 @@ class OboeSpatialEngine(
         if (initialized) return true
         bridge.create()
         val hrtfLoaded = bridge.initHrtfAssets(context.assets)
+        // Replay settings that may have been applied before the native engine existed
+        bridge.setVolume(if (isDucked) (userVolume * 0.30f).coerceIn(0f, 1f) else userVolume)
+        bridge.setBalance(_balance.value)
+        bridge.setPlaybackSpeed(_playbackSpeed.value)
+        bridge.setNormalizationEnabled(_normalizationEnabled.value)
+        bridge.setAudioGlazeEnabled(_audioGlazeEnabled.value)
+        bridge.setEnhancedElevationEnabled(_enhancedElevation.value)
+        bridge.setHrtfPinnaScale(_hrtfPinnaScale.value)
+        bridge.setHrtfDataset(_hrtfDatasetIndex.value)
+        bridge.setEqEnabled(_eqEnabled.value)
+        _eqBandGainsDb.value.forEachIndexed { idx, gain ->
+            bridge.setEqBandLevel(idx, gain)
+        }
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         if (!noisyReceiverRegistered) {
             ContextCompat.registerReceiver(
