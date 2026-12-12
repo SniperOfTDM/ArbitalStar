@@ -266,7 +266,7 @@ fun WaveformSeekBar(
             val clampedBubbleX = (rawThumbX - bubbleHalfW).coerceIn(0f, (widthPx - bubbleHalfW * 2f).coerceAtLeast(0f))
             val bubbleOffsetY = with(density) { (-26).dp.roundToPx() }
 
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = isScrubbing,
                 enter = fadeIn(tween(110)) + scaleIn(initialScale = 0.85f, animationSpec = tween(110)),
                 exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.88f, animationSpec = tween(120)),
