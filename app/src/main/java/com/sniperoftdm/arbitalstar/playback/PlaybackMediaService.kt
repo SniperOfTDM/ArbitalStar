@@ -95,6 +95,10 @@ class PlaybackMediaService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        runCatching {
+            val container = (application as ArbitalStarApp).container
+            container.queueManager.savePosition(container.spatialEngine.getPositionMs())
+        }
         if (!controller.currentIsPlaying) {
             stopForegroundCompat(removeNotification = true)
             stopSelf()

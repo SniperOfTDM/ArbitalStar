@@ -25,10 +25,10 @@ data class DeviceOrientationDelta(
  */
 class SpatialSensorTracker(context: Context) : SensorEventListener {
 
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val rotationSensor: Sensor? =
-        sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
-            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
 
     val isAvailable: Boolean
         get() = rotationSensor != null
@@ -53,18 +53,21 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
     private var hasCurrentSample = false
 
     fun start(): Boolean {
+        val manager = sensorManager ?: return false
         val sensor = rotationSensor ?: return false
         if (isListening) return true
         hasReference = false
         hasCurrentSample = false
         _orientationDelta.value = DeviceOrientationDelta()
-        isListening = sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+        isListening = runCatching {
+            manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+        }.getOrDefault(false)
         return isListening
     }
 
     fun stop() {
         if (!isListening) return
-        sensorManager.unregisterListener(this)
+        runCatching { sensorManager?.unregisterListener(this) }
         isListening = false
         hasReference = false
         hasCurrentSample = false
