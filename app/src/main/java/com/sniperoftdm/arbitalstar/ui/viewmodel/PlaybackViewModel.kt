@@ -158,10 +158,12 @@ class PlaybackViewModel(
     val batchWaveforms: StateFlow<BackgroundWaveformParseState> = backgroundWaveformParser.state
 
     private val engineMutex = Mutex()
+    private var loadTrackJob: Job? = null
     private var waveformJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var batchLyricsJob: Job? = null
     private var preloadedNextTrackId: Long = Long.MIN_VALUE
+    private var consecutiveLoadFailures = 0
     @Volatile
     private var isRestoringSession = false
     @Volatile
@@ -297,7 +299,10 @@ class PlaybackViewModel(
                 }
 
                 lastLoadedUid = item.uid
-                loadTrackIntoEngine(item = item, startPositionMs = 0L, autoPlay = true)
+                loadTrackJob?.cancel()
+                loadTrackJob = viewModelScope.launch {
+                    loadTrackIntoEngine(item = item, startPositionMs = 0L, autoPlay = true)
+                }
             }
         }
 
@@ -680,9 +685,11 @@ class PlaybackViewModel(
         startPositionMs: Long,
         autoPlay: Boolean
     ) {
+        if (queueManager.currentItem.value?.uid != item.uid) return
         _isLoadingTrack.value = true
-        _playbackError.value = null
         val ok = engineMutex.withLock {
+            // If user already skipped to another track while waiting for mutex, drop stale load
+            if (queueManager.currentItem.value?.uid != item.uid) return
             withContext(Dispatchers.IO) {
                 spatialEngine.loadTrack(
                     uri = item.track.contentUri,
@@ -691,10 +698,23 @@ class PlaybackViewModel(
                 )
             }
         }
+        if (queueManager.currentItem.value?.uid != item.uid) return
         _isLoadingTrack.value = false
-        if (!ok) {
+        if (ok) {
+            consecutiveLoadFailures = 0
+            _playbackError.value = null
+        } else {
             lastLoadedUid = null
-            _playbackError.value = "Couldn't play \"${item.track.title}\""
+            consecutiveLoadFailures++
+            val queueSize = queueManager.state.value.items.size
+            val canAutoSkip = autoPlay && queueSize > 1 && consecutiveLoadFailures < queueSize.coerceAtMost(5)
+            if (canAutoSkip) {
+                _playbackError.value = "Skipped unplayable track \"${item.track.title}\""
+                queueManager.next(userInitiated = false)
+            } else {
+                consecutiveLoadFailures = 0
+                _playbackError.value = "Couldn't play \"${item.track.title}\""
+            }
         }
     }
 
