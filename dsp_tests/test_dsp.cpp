@@ -328,12 +328,17 @@ void testSpatializerCrossfades() {
     for (int b = 0; b < kTotalBlocks; ++b) {
         // Trigger abrupt real-world transitions mid-stream
         if (b == 15) node.setSphericalPosition(90.0f, 0.0f, 1.5f);
+        if (b == 24) node.setWideStereoEnabled(false); // switch Wide 3D -> Point 8D
         if (b == 30) node.setSphericalPosition(180.0f, 60.0f, 1.8f);
         if (b == 36) node.setHrtfDataset(1); // live click-free swap to Neumann KU100
+        if (b == 40) node.setRoomMode(2);    // Studio -> Hall externalizer
         if (b == 42) node.setEnhancedElevationEnabled(true);
+        if (b == 48) node.setWideStereoEnabled(true); // switch back Point 8D -> Wide 3D
         if (b == 52) node.setSpatializerEnabled(false); // bypass fade-out
+        if (b == 56) node.setRoomMode(0);    // Hall -> Dry
         if (b == 60) node.setHrtfDataset(0); // swap back to DF-EQ MIT KEMAR
         if (b == 64) node.setSpatializerEnabled(true);  // bypass fade-in
+        if (b == 70) node.setRoomMode(1);    // Dry -> Studio
 
         for (int i = 0; i < kBlock; ++i) {
             float s = kAmp * std::sin(2.0f * static_cast<float>(kPi) * kFreq *
@@ -413,6 +418,8 @@ void testZeroAllocAudioCallback() {
         float az = static_cast<float>((b * 7) % 360);
         float el = 60.0f * std::sin(static_cast<float>(b) * 0.08f);
         spatialPtr->setSphericalPosition(az, el, 1.4f);
+        spatialPtr->setWideStereoEnabled((b % 40) < 25);
+        spatialPtr->setRoomMode(b % 3);
         gainPtr->setVolume(0.85f);
         for (int i = 0; i < kBlock; ++i) {
             float s = 0.25f * std::sin(2.0f * static_cast<float>(kPi) * 330.0f * static_cast<float>(b * kBlock + i) / static_cast<float>(kSr));
@@ -451,6 +458,8 @@ void testExtremeSettingsHeadroom() {
     eq->setEnabled(true);
     spatial->setSpatializerEnabled(true);
     spatial->setEnhancedElevationEnabled(true);
+    spatial->setWideStereoEnabled(true);
+    spatial->setRoomMode(2); // Hall mode worst-case reflections + feedback
     spatial->setSphericalPosition(45.0f, 80.0f, 0.25f);
     norm->setEnabled(true);
     limiter->setAudioGlazeEnabled(true);
@@ -604,6 +613,9 @@ void testConcurrentLockFreeSafety() {
             spatialPtr->setSphericalPosition(az, el, 1.2f);
             spatialPtr->setSpatializerEnabled((iter % 17) != 0);
             spatialPtr->setEnhancedElevationEnabled((iter % 9) == 0);
+            spatialPtr->setWideStereoEnabled((iter % 7) != 0);
+            spatialPtr->setRoomMode(iter % 3);
+            spatialPtr->setHrtfDataset(iter % 2);
             eqPtr->setEnabled((iter % 5) != 0);
             eqPtr->setBandGain(iter % 5, static_cast<float>((iter % 11) - 5));
             gainPtr->setVolume(0.8f);
@@ -631,6 +643,49 @@ void testConcurrentLockFreeSafety() {
     uiThread.join();
 }
 
+// -----------------------------------------------------------------------------
+// 10. Dual-Source Stereo Binaural separation & 4-tap room energy check
+// -----------------------------------------------------------------------------
+void testDualSourceStereoSeparation() {
+    std::cout << "Running testDualSourceStereoSeparation...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    arbiter::SpatializerNode node;
+    expect(node.initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "DualStereo: KEMAR load failed");
+    expect(node.loadSecondaryFromFile(KU100_BIN_PATH), "DualStereo: KU100 load failed");
+    node.configure(kSr, 2);
+    node.setHrtfDataset(1); // Neumann KU100
+    node.setWideStereoEnabled(true);
+    node.setRoomMode(0); // Dry so pure +/-30 deg HRIR ILD is measured
+    node.setSphericalPosition(0.0f, 0.0f, 1.5f);
+    node.setSpatializerEnabled(true);
+
+    // Feed a hard-left 1.5 kHz signal (L=sine, R=0) at front 0 deg:
+    // Dual-source places L at -30 deg, so Left ear must receive noticeably more energy than Right ear.
+    std::vector<float> buf(kBlock * 2);
+    double eL = 0.0, eR = 0.0;
+    int sampleIndex = 0;
+    for (int b = 0; b < 30; ++b) {
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.35f * std::sin(2.0f * static_cast<float>(kPi) * 1500.0f *
+                                       static_cast<float>(sampleIndex++) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = 0.0f;
+        }
+        node.process(buf.data(), kBlock, 2);
+        if (b >= 15) {
+            for (int i = 0; i < kBlock; ++i) {
+                eL += static_cast<double>(buf[i * 2]) * buf[i * 2];
+                eR += static_cast<double>(buf[i * 2 + 1]) * buf[i * 2 + 1];
+            }
+        }
+    }
+    double ildDb = 10.0 * std::log10(std::max(eL, 1e-12) / std::max(eR, 1e-12));
+    expect(ildDb > 2.5, "Expected true dual-source stereo L-channel ILD > 2.5 dB at front 0 deg (got " + std::to_string(ildDb) + " dB)");
+    std::cout << "  dual-source front L-only ILD = +" << ildDb << " dB\n";
+}
+
 } // namespace
 
 int main() {
@@ -643,6 +698,7 @@ int main() {
     testOrbExtremesNoPops();
     testNormalizerSilenceNoPump();
     testConcurrentLockFreeSafety();
+    testDualSourceStereoSeparation();
 
     if (gFailures > 0) {
         std::cerr << "\nDSP unit tests FAILED with " << gFailures << " failure(s).\n";
