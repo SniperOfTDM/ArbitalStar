@@ -106,11 +106,16 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
 - **Audio Glaze Mastering Ceiling** — Toggleable `18 Hz` high-pass DC blocker strips subsonic mud before a lowered soft-knee limiter and `tanh` ceiling, keeping bass-heavy tracks warm and crackle-free even when stacking EQ + spatial boost.
 - **Strict Real-Time Thread Discipline** — All UI parameters (position, EQ gains, speed, balance, toggles) cross JNI via `std::atomic` lock-free primitives; no mutexes or heap allocations ever block `onAudioReady`.
 
-### Listening Validation & Known Limits
+### Objective Measurements & Verification
 
-- **Hardware Tested:** Tuned and validated primarily on **Apple AirPods Pro 2** over Bluetooth AAC (including large A2DP callback burst smoothing and Stereo A/B tonal checks).
-- **Elevation Tuning:** *Natural* mode applies subtle vertical cues (`+2.2 dB` @ `8 kHz` Blauert overhead presence, `+1.5 dB` @ `260 Hz` chest body, `10.5%` shoulder reflection); *Enhanced Elevation* scales those cues (`+3.8 dB` / `+2.5 dB` / `14%`) for listeners who want stronger vertical separation.
-- **Known Acoustic Limit (Why SOFA Import Is on the Roadmap):** ArbitalStar ships with the classic MIT Media Lab **KEMAR** dummy-head HRTF dataset. Because human ear pinnae vary significantly from person to person, a generic KEMAR HRTF sounds remarkably lifelike for many listeners while producing softer front/back or vertical height cues for others. Use headphones (not phone speakers), use **Stereo A/B** to sanity-check coloration, and stay tuned for personal SOFA HRTF import.
+<div align="center">
+  <img src="docs/benchmarks/kemar-itd-ild.svg" alt="Measured MIT KEMAR ITD and ILD across horizontal azimuth" width="100%" />
+</div>
+
+- **Measured Binaural Cues (`kemar_full.bin`, 72 horizontal angles @ 48 kHz):** `0.0 µs` ITD at `0°` front center, `-708.3 µs` / `-11.41 dB` at `-90°` left, `+729.2 µs` / `+10.13 dB` at `+90°` right (peak `|ITD| = 812.5 µs`, peak `|ILD| = 16.68 dB`).
+- **Real-Time Guarantees Verified in CI:** Every push runs our C++20 host test & benchmark suite (`dsp_tests/`) under **Release** (with a global `operator new` audio-thread trap asserting **0 heap allocations** across the entire 5-node DSP graph), **AddressSanitizer + UBSan**, and **ThreadSanitizer** (concurrent UI-writer + audio-reader race stress test).
+- **Personalized Ear Profiles (*Tuned to Your Ears*):** Based on Middlebrooks (1999) frequency-scaled HRTF personalization, the Spatial screen includes a **30-second blind A/B/C Ear Test** switching between **Compact (`1.12x`)**, **Balanced (`1.00x` KEMAR)**, and **Wide (`0.89x`)** pinna/ITD profiles with click-free 24 ms HRIR crossfades.
+- **Hardware Tested & Known Limits:** Tuned and validated primarily on **Apple AirPods Pro 2** (Bluetooth AAC burst smoothing, Stereo A/B tonal checks, and *Natural* `+2.2 dB @ 8 kHz` vs. *Enhanced Elevation* `+3.8 dB @ 8 kHz`). Even with frequency-scaled pinna profiles, custom SOFA HRTF import remains on the roadmap for full ear-scan personalization.
 
 ---
 
@@ -118,14 +123,15 @@ ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter`
 
 - [x] Native C++20 Oboe + MIT KEMAR 710-direction binaural spatializer
 - [x] Interactive 3D spatial stage, vertical altitude rail, choreographies & Gyro Lock
-- [x] 5-band RBJ peaking EQ, AutoEQ headphone profiles, varispeed resampling, RMS normalizer & Audio Glaze limiter
-- [x] Glass-Clay Jetpack Compose UI, rotary wheel, waveform scrubber & synced lyrics
-- [x] Host-side C++20 DSP unit test suite & CI
-- [ ] Gapless playback & crossfade engine
+- [x] Personalized HRTF ear-profile tuning (`Compact / Balanced / Wide` + 30-second blind A/B/C test)
+- [x] Sample-accurate dual-slot gapless playback engine & DAC sample-rate pitch matching
+- [x] 5-band RBJ peaking EQ, AutoEQ headphone profiles, varispeed resampling, soft-knee RMS normalizer & Audio Glaze limiter
+- [x] Glass-Clay Jetpack Compose UI, rotary wheel, persistent adaptive waveform scrubber, synced lyrics & 3-step first-run guide
+- [x] Host-side C++20 DSP tests with zero-allocation audio-thread trap, ASan/UBSan/TSan & ITD/ILD benchmark in CI
 - [ ] **AirPods Head Gestures & Dynamic Head-Tracking Spatial Audio** *(live BLE head-orientation & gesture control driving the KEMAR 3D soundstage)*
-- [ ] Custom SOFA / personal HRTF profile import
+- [ ] Custom SOFA / personal HRTF file import
 - [ ] Parametric EQ with unlimited custom bands
-- [ ] F-Droid reproducible build submission *(initial MR passing 9/9 CI)*
+- [ ] F-Droid main repo inclusion *(MR `!61935` passing 9/9 CI checks)*
 
 ---
 
