@@ -13,18 +13,15 @@ import com.sniperoftdm.arbitalstar.library.model.TrackSort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 data class BackgroundWaveformParseState(
@@ -99,10 +96,13 @@ class BackgroundWaveformParser(
             ensureChannel()
 
             val total = allTracks.size
+            val nextIdx = AtomicInteger(0)
             val processed = AtomicInteger(0)
             val parsed = AtomicInteger(0)
             val skipped = AtomicInteger(0)
-            val concurrency = Semaphore(MAX_CONCURRENT_DECODERS)
+            val lowStorageHit = AtomicBoolean(false)
+            val workerCount = MAX_CONCURRENT_DECODERS.coerceAtMost(total)
+            val thermalYieldMs = if (total > 120) 15L else 0L
 
             _state.value = BackgroundWaveformParseState(
                 isRunning = true,
@@ -117,10 +117,18 @@ class BackgroundWaveformParser(
 
             try {
                 coroutineScope {
-                    val jobs = allTracks.map { track ->
-                        async(Dispatchers.IO) {
-                            concurrency.withPermit {
-                                if (!isActive) return@withPermit
+                    repeat(workerCount) {
+                        launch(Dispatchers.IO) {
+                            while (isActive && !lowStorageHit.get()) {
+                                val idx = nextIdx.getAndIncrement()
+                                if (idx >= total) break
+                                val track = allTracks[idx]
+
+                                if (context.filesDir.usableSpace < MIN_FREE_STORAGE_BYTES) {
+                                    lowStorageHit.set(true)
+                                    break
+                                }
+
                                 val alreadySaved = waveformExtractor.hasPersisted(track)
                                 if (alreadySaved) {
                                     skipped.incrementAndGet()
@@ -129,6 +137,9 @@ class BackgroundWaveformParser(
                                     if (ok) {
                                         parsed.incrementAndGet()
                                         onTrackParsed(track)
+                                    }
+                                    if (thermalYieldMs > 0L) {
+                                        delay(thermalYieldMs)
                                     }
                                 }
                                 val done = processed.incrementAndGet()
@@ -141,25 +152,29 @@ class BackgroundWaveformParser(
                                     currentTitle = track.title
                                 )
                                 // Throttle notification updates to avoid flooding SystemUI
-                                if (done == total || done % 3 == 0) {
+                                if (done == total || done % 5 == 0) {
                                     postProgressNotification(done, total, track.title)
                                 }
                             }
                         }
                     }
-                    jobs.awaitAll()
                 }
 
                 val finalStats = waveformExtractor.persistedStats()
                 val pFinal = parsed.get()
                 val sFinal = skipped.get()
+                val summary = if (lowStorageHit.get()) {
+                    "Stopped · Low device storage ($pFinal saved safely)"
+                } else {
+                    "Done · $pFinal parsed, $sFinal already saved ($total total)"
+                }
                 _state.value = BackgroundWaveformParseState(
                     isRunning = false,
                     processed = processed.get(),
                     total = total,
                     parsed = pFinal,
                     skipped = sFinal,
-                    finishedSummary = "Done · $pFinal parsed, $sFinal already saved ($total total)",
+                    finishedSummary = summary,
                     persistedStats = finalStats
                 )
             } finally {
@@ -224,6 +239,7 @@ class BackgroundWaveformParser(
 
     companion object {
         private const val MAX_CONCURRENT_DECODERS = 3
+        private const val MIN_FREE_STORAGE_BYTES = 8L * 1024L * 1024L // 8 MB safety margin
         private const val CHANNEL_ID = "arbitalstar_waveform_parse"
         private const val NOTIF_ID = 4409
     }
