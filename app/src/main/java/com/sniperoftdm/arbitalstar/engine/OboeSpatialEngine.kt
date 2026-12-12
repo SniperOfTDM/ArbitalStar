@@ -462,21 +462,25 @@ class OboeSpatialEngine(
         val previous = _outputDeviceType.value
         val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         var detected = OutputDeviceType.SPEAKER
+        var hasBluetooth = false
         for (device in devices) {
             when (device.type) {
                 AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
                 AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_USB_HEADSET -> {
+                AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_USB_DEVICE -> {
                     detected = OutputDeviceType.WIRED_HEADPHONES
                     break
                 }
                 AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
                 AudioDeviceInfo.TYPE_BLE_HEADSET,
                 AudioDeviceInfo.TYPE_HEARING_AID -> {
-                    detected = OutputDeviceType.BLUETOOTH_A2DP
-                    break
+                    hasBluetooth = true
                 }
             }
+        }
+        if (detected == OutputDeviceType.SPEAKER && hasBluetooth) {
+            detected = OutputDeviceType.BLUETOOTH_A2DP
         }
         _outputDeviceType.value = detected
         bridge.notifyOutputDeviceType(detected.toNativeInt())
