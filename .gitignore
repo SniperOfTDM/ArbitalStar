@@ -1,18 +1,38 @@
+# Android / Gradle / Native build outputs
 *.iml
 .gradle/
-/local.properties
-.idea/
-.DS_Store
 build/
-dsp_tests/build/
-/captures
+app/build/
+app/release/
 .externalNativeBuild/
 .cxx/
 .kotlin/
+/local.properties
+/captures
+
+# Host C++ DSP test build outputs
+dsp_tests/build/
+CMakeFiles/
+CMakeCache.txt
+
+# Signing keys & release binaries (publish APKs via GitHub Releases, never git)
 *.apk
 *.aab
 *.jks
 *.keystore
+*.p12
 /keystore.properties
+
+# IDE & OS clutter
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+*.tmp
+.env
+
+# Local notes
 big.md
 *hackathon*upgrade*

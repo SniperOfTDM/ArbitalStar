@@ -1,0 +1,5 @@
+v1.0.2:
+- Enabled R8 code minification & resource shrinking with JNI/Room keep rules (APK reduced from 16.3 MB to ~7.9 MB)
+- Removed unused PartitionedConvolver & PFFFT code for a leaner native library
+- Added host-side C++20 DSP unit test suite (EQ, Limiter, KEMAR HRTF, Spatializer crossfades) & full CI pipeline
+- Documented AirPods Pro 2 validation, elevation tuning, and KEMAR acoustic notes
