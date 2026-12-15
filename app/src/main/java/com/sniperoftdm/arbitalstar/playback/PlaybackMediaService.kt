@@ -9,7 +9,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import com.sniperoftdm.arbitalstar.ArbitalStarApp
 import com.sniperoftdm.arbitalstar.MainActivity
 import com.sniperoftdm.arbitalstar.R
@@ -23,11 +25,13 @@ class PlaybackMediaService : Service() {
     private val controller: MediaSessionController
         get() = (application as ArbitalStarApp).container.mediaSessionController
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var isForeground = false
 
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        activeInstance = this
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -49,17 +53,34 @@ class PlaybackMediaService : Service() {
             }
         }
 
-        val track = controller.currentTrack
-        if (track == null) {
-            stopForegroundCompat(removeNotification = true)
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
         val isPlaying = intent?.getBooleanExtra(
             MediaSessionController.EXTRA_IS_PLAYING,
             controller.currentIsPlaying
         ) ?: controller.currentIsPlaying
+
+        refreshNotificationOnMain(isPlaying)
+        return START_NOT_STICKY
+    }
+
+    /**
+     * Updates the active media notification directly in-place without calling
+     * startForegroundService() again (which Android 12+ blocks from background).
+     */
+    fun refreshNotification(isPlaying: Boolean) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            refreshNotificationOnMain(isPlaying)
+        } else {
+            mainHandler.post { refreshNotificationOnMain(isPlaying) }
+        }
+    }
+
+    private fun refreshNotificationOnMain(isPlaying: Boolean) {
+        val track = controller.currentTrack
+        if (track == null) {
+            stopForegroundCompat(removeNotification = true)
+            stopSelf()
+            return
+        }
 
         val notification = buildMediaNotification(
             title = track.title,
@@ -69,19 +90,23 @@ class PlaybackMediaService : Service() {
         )
 
         if (isPlaying) {
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
-                isForeground = true
-            }.onFailure {
+            if (isForeground) {
                 notifySafe(notification)
+            } else {
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                        )
+                    } else {
+                        startForeground(NOTIFICATION_ID, notification)
+                    }
+                    isForeground = true
+                }.onFailure {
+                    notifySafe(notification)
+                }
             }
         } else {
             if (isForeground) {
@@ -89,8 +114,6 @@ class PlaybackMediaService : Service() {
             }
             notifySafe(notification)
         }
-
-        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -106,6 +129,9 @@ class PlaybackMediaService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
         stopForegroundCompat(removeNotification = true)
         super.onDestroy()
     }
@@ -218,6 +244,10 @@ class PlaybackMediaService : Service() {
     }
 
     companion object {
+        @Volatile
+        var activeInstance: PlaybackMediaService? = null
+            private set
+
         private const val CHANNEL_ID = "arbital_now_playing"
         private const val NOTIFICATION_ID = 4201
     }

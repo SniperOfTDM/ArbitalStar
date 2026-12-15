@@ -37,6 +37,7 @@ import com.sniperoftdm.arbitalstar.queue.QueueItem
 import com.sniperoftdm.arbitalstar.queue.QueueManager
 import com.sniperoftdm.arbitalstar.queue.QueueState
 import com.sniperoftdm.arbitalstar.queue.RepeatMode
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -87,7 +88,8 @@ class PlaybackViewModel(
     private val backgroundWaveformParser: BackgroundWaveformParser,
     val settingsStore: AppSettingsStore,
     val overridesStore: TrackOverridesStore,
-    private val mediaSessionController: MediaSessionController
+    private val mediaSessionController: MediaSessionController,
+    private val backgroundScope: CoroutineScope = CoroutineScope(Dispatchers.Main.immediate)
 ) : ViewModel() {
 
     val queueState: StateFlow<QueueState> = queueManager.state
@@ -226,8 +228,8 @@ class PlaybackViewModel(
             }
         })
 
-        // Keep lockscreen / notification metadata synced with active track, duration & artwork
-        viewModelScope.launch {
+        // Keep lockscreen / notification metadata synced with active track, duration & artwork (survives Activity kill)
+        backgroundScope.launch {
             combine(queueManager.currentItem, spatialEngine.durationMs, _currentArtwork) { item, dur, art ->
                 Triple(item?.track, dur, art.imageBitmap)
             }.collect { (track, dur, bitmap) ->
@@ -236,9 +238,14 @@ class PlaybackViewModel(
             }
         }
 
-        // Keep lockscreen / notification playback state & scrubber synced
-        viewModelScope.launch {
-            combine(spatialEngine.isPlaying, spatialEngine.playbackSpeed) { playing, speed ->
+        // Keep lockscreen / notification playback state & scrubber synced across play/pause, speed, and track changes
+        backgroundScope.launch {
+            combine(
+                spatialEngine.isPlaying,
+                spatialEngine.playbackSpeed,
+                queueManager.currentItem,
+                spatialEngine.durationMs
+            ) { playing, speed, _, _ ->
                 playing to speed
             }.collect { (playing, speed) ->
                 mediaSessionController.updatePlaybackState(
@@ -250,18 +257,23 @@ class PlaybackViewModel(
         }
 
         spatialEngine.setOnGaplessAdvancedListener {
-            viewModelScope.launch {
+            backgroundScope.launch {
                 val expectedNext = queueManager.state.value.nextItem
                 if (expectedNext != null) {
                     lastLoadedUid = expectedNext.uid
                     preloadedGaplessUid = null
                     queueManager.next(userInitiated = false)
+                    mediaSessionController.updatePlaybackState(
+                        isPlaying = spatialEngine.isPlaying.value,
+                        positionMs = spatialEngine.getPositionMs(),
+                        speed = spatialEngine.playbackSpeed.value
+                    )
                 }
             }
         }
 
         spatialEngine.setOnTrackCompletedListener {
-            viewModelScope.launch {
+            backgroundScope.launch {
                 if (_sleepTimer.value.stopAfterCurrentTrack) {
                     _sleepTimer.value = _sleepTimer.value.copy(stopAfterCurrentTrack = false)
                     spatialEngine.pause()
@@ -277,12 +289,17 @@ class PlaybackViewModel(
                         spatialEngine.seekTo(0L)
                         spatialEngine.start()
                     }
+                    mediaSessionController.updatePlaybackState(
+                        isPlaying = true,
+                        positionMs = 0L,
+                        speed = spatialEngine.playbackSpeed.value
+                    )
                 }
             }
         }
 
-        // Observe queue currentItem changes and load tracks into OboeSpatialEngine
-        viewModelScope.launch {
+        // Observe queue currentItem changes and load tracks into OboeSpatialEngine (runs on backgroundScope)
+        backgroundScope.launch {
             queueManager.currentItem.collect { item ->
                 if (item == null) {
                     lastLoadedUid = null
@@ -318,14 +335,14 @@ class PlaybackViewModel(
 
                 lastLoadedUid = item.uid
                 loadTrackJob?.cancel()
-                loadTrackJob = viewModelScope.launch {
+                loadTrackJob = backgroundScope.launch {
                     loadTrackIntoEngine(item = item, startPositionMs = 0L, autoPlay = true)
                 }
             }
         }
 
         // Periodic ~5 s checkpoint save while playing
-        viewModelScope.launch {
+        backgroundScope.launch {
             while (isActive) {
                 delay(CHECKPOINT_SAVE_INTERVAL_MS)
                 if (spatialEngine.isPlaying.value && queueManager.currentItem.value != null) {
@@ -335,7 +352,7 @@ class PlaybackViewModel(
         }
 
         // Seamless next-track waveform preloader: generates next track's waveform once <= 30s remain
-        viewModelScope.launch {
+        backgroundScope.launch {
             combine(positionMs, durationMs, queueState) { pos, dur, q ->
                 Triple(pos, dur, q)
             }.collect { (pos, dur, q) ->
@@ -770,7 +787,7 @@ class PlaybackViewModel(
             val pos = spatialEngine.positionMs.value
             if (lastLoadedUid != current.uid) {
                 lastLoadedUid = current.uid
-                viewModelScope.launch {
+                backgroundScope.launch {
                     loadTrackIntoEngine(
                         item = current,
                         startPositionMs = pos.coerceAtLeast(0L),

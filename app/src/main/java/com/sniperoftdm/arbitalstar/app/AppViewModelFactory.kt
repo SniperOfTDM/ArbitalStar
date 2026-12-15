@@ -25,7 +25,8 @@ class AppViewModelFactory(
                 backgroundWaveformParser = container.backgroundWaveformParser,
                 settingsStore = container.settingsStore,
                 overridesStore = container.trackOverridesStore,
-                mediaSessionController = container.mediaSessionController
+                mediaSessionController = container.mediaSessionController,
+                backgroundScope = container.createBackgroundPlaybackScope()
             ) as T
 
             modelClass.isAssignableFrom(EqViewModel::class.java) -> EqViewModel(

@@ -100,6 +100,7 @@ class MediaSessionController(context: Context) {
         private set
     @Volatile var currentDurationMs: Long = 0L
         private set
+    @Volatile private var currentSpeed: Float = 1f
 
     fun bindCallbacks(callbacks: Callbacks) {
         this.callbacks = callbacks
@@ -115,6 +116,7 @@ class MediaSessionController(context: Context) {
     }
 
     fun updateMetadata(track: Track?, durationMs: Long, artworkBitmap: Bitmap?) {
+        val previousTrackId = currentTrack?.id
         currentTrack = track
         currentArtBitmap = artworkBitmap
         currentDurationMs = durationMs
@@ -128,6 +130,7 @@ class MediaSessionController(context: Context) {
 
         val resolvedDuration = if (durationMs > 0L) durationMs else track.durationMs
         val builder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, track.id.toString())
             .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artistName)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, track.albumName)
@@ -140,11 +143,25 @@ class MediaSessionController(context: Context) {
         if (!mediaSession.isActive) {
             mediaSession.isActive = true
         }
+        // Reset MediaSession scrubber position immediately whenever the track changes
+        if (previousTrackId != null && previousTrackId != track.id) {
+            pushPlaybackStateOnly(isPlaying = currentIsPlaying, positionMs = 0L, speed = currentSpeed)
+        }
         syncNotificationService(isPlaying = currentIsPlaying)
     }
 
     fun updatePlaybackState(isPlaying: Boolean, positionMs: Long, speed: Float) {
         currentIsPlaying = isPlaying
+        currentSpeed = speed
+        pushPlaybackStateOnly(isPlaying = isPlaying, positionMs = positionMs, speed = speed)
+
+        if (currentTrack != null) {
+            if (!mediaSession.isActive) mediaSession.isActive = true
+            syncNotificationService(isPlaying = isPlaying)
+        }
+    }
+
+    private fun pushPlaybackStateOnly(isPlaying: Boolean, positionMs: Long, speed: Float) {
         val stateCode = when {
             currentTrack == null -> PlaybackState.STATE_STOPPED
             isPlaying -> PlaybackState.STATE_PLAYING
@@ -163,14 +180,17 @@ class MediaSessionController(context: Context) {
             .setState(stateCode, positionMs.coerceAtLeast(0L), if (isPlaying) speed else 0f)
             .build()
         mediaSession.setPlaybackState(playbackState)
-
-        if (currentTrack != null) {
-            if (!mediaSession.isActive) mediaSession.isActive = true
-            syncNotificationService(isPlaying = isPlaying)
-        }
     }
 
     private fun syncNotificationService(isPlaying: Boolean) {
+        // If PlaybackMediaService is already alive, update its notification directly in-place so
+        // Android 12+ background ForegroundServiceStartNotAllowedException never blocks track updates.
+        val activeService = PlaybackMediaService.activeInstance
+        if (activeService != null) {
+            activeService.refreshNotification(isPlaying)
+            return
+        }
+
         val intent = Intent(appContext, PlaybackMediaService::class.java).apply {
             action = ACTION_SYNC
             putExtra(EXTRA_IS_PLAYING, isPlaying)

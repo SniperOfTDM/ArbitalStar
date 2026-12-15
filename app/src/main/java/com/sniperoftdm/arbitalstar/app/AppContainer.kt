@@ -17,6 +17,7 @@ import com.sniperoftdm.arbitalstar.queue.PlaybackCheckpointStore
 import com.sniperoftdm.arbitalstar.queue.QueueManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 
 /**
@@ -63,6 +64,16 @@ class AppContainer(context: Context) {
         waveformExtractor = waveformExtractor
     )
     val mediaSessionController: MediaSessionController = MediaSessionController(appContext)
+
+    // Keeps background queue-advance, gapless handoff, and notification sync alive even if Activity is destroyed.
+    private var backgroundPlaybackJob: Job? = null
+
+    fun createBackgroundPlaybackScope(): CoroutineScope {
+        backgroundPlaybackJob?.cancel()
+        val job = SupervisorJob(appScope.coroutineContext[Job])
+        backgroundPlaybackJob = job
+        return CoroutineScope(job + Dispatchers.Main.immediate)
+    }
 
     val viewModelFactory: AppViewModelFactory = AppViewModelFactory(this)
 }
