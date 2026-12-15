@@ -19,5 +19,6 @@ Additional HRTF head models (Neumann KU100, TU-Berlin FABIAN, B&K HATS, HUTUBS, 
 
 ## 3. Gradle Dependencies Used by the Project
 - **Google Oboe** (`com.google.oboe:oboe`) — Apache License 2.0
+- **AndroidLiquidGlass / Backdrop** (`io.github.kyant0:backdrop`, Kyant0) — Apache License 2.0
 - **AndroidX Room** (`androidx.room:room-ktx`, `androidx.room:room-compiler`) — Apache License 2.0
 - **Kotlin Coroutines** (`org.jetbrains.kotlinx:kotlinx-coroutines-android`) — Apache License 2.0

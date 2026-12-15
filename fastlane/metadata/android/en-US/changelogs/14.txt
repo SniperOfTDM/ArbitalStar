@@ -1,0 +1,6 @@
+ArbitalStar v1.3.0 — Dual UI Theme System (Glass-Clay & iOS 26 Dark Liquid Glass):
+- Live Theme Switcher in Settings: flip instantly between Glass-Clay and iOS 26 Dark Liquid Glass (powered by Kyant0 Backdrop Apache-2.0 real AGSL lens refraction on Android 13+, RenderEffect blur/vibrancy on Android 12+, graceful fallback on Android 8-11).
+- True OLED #000000 canvas + matte #1C1C1E 28dp cards across Settings, Library, 8D Spatial, EQ & Extensions, with a subtle blurred album-art refraction backdrop on Now Playing so floating glass controls bend album colors.
+- Real Liquid Glass Switches & Capsule Sliders that stretch into chromatic-aberration magnifying lenses while pressed or dragged.
+- Refactored OLED Liquid Glass Rotary Wheel with refracting focus lens, PLUS an optional Floating iOS 26 Glass Bottom Pill Bar (Liquid Glass exclusive) that replaces the Rotary Wheel.
+- Selectable iOS Semantic (#3E91F7 Blue / #65C466 Green) vs Album-Art Tinted accents, and an optional toggleable in-app Dynamic Island status pill.
