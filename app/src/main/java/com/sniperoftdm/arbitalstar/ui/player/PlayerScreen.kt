@@ -129,20 +129,21 @@ fun PlayerScreen(
     val accent = LocalArtworkPalette.current.accent
     val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
+    val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar
     val playerBackdrop = rememberLayerBackdrop()
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Crossfading blurred album art background recorded as sibling backdrop for Liquid Glass buttons
+        // Crossfading blurred album art background recorded as sibling backdrop only when no outer rootBackdrop is active
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isLiquidGlass) Modifier.layerBackdrop(playerBackdrop) else Modifier)
+                .then(if (useLocalBackdrop) Modifier.layerBackdrop(playerBackdrop) else Modifier)
         ) {
             PlayerBlurredBackdrop(artwork = currentArtwork, isLiquidGlass = isLiquidGlass)
         }
 
         CompositionLocalProvider(
-            LocalScreenBackdrop provides if (isLiquidGlass) playerBackdrop else null
+            LocalScreenBackdrop provides if (useLocalBackdrop) playerBackdrop else null
         ) {
         if (queueState.items.isEmpty() || currentItem == null) {
             EmptyQueuePlayerState(
@@ -496,7 +497,7 @@ private fun PlayerBlurredBackdrop(
                             scaleY = 1.18f
                             alpha = if (isLiquidGlass) 0.44f else 0.62f
                         }
-                        .blur(if (isLiquidGlass) 64.dp else 56.dp)
+                        .blur(if (isLiquidGlass) 28.dp else 32.dp)
                 )
                 Box(
                     modifier = Modifier

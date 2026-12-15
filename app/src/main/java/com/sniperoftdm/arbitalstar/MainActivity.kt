@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import com.sniperoftdm.arbitalstar.ui.spatial.HrtfExtensionsOverlay
 import com.sniperoftdm.arbitalstar.ui.spatial.SpatialScreen
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
 import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
+import com.sniperoftdm.arbitalstar.ui.theme.LocalFullScreenOverlayCallback
 import com.sniperoftdm.arbitalstar.ui.viewmodel.EqViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.LibraryViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
@@ -90,6 +92,7 @@ class MainActivity : ComponentActivity() {
             val outputDeviceType by appContainer.spatialEngine.outputDeviceType.collectAsStateWithLifecycle()
             val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
             var onboardingExtensionTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
+            var childOverlayOpen by remember { mutableStateOf(false) }
 
             val isLiquidGlass = appSettings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS
             val showFloatingPillBar = isLiquidGlass && appSettings.liquidGlassNavStyle == LiquidGlassNavStyle.GLASS_PILL_BAR
@@ -97,6 +100,17 @@ class MainActivity : ComponentActivity() {
             val navController = rememberNavController()
             val navBackStackEntry by navController.currentBackStackEntryAsState()
             val currentRoute = navBackStackEntry?.destination?.route
+            val pillVisibleOnRoute = showFloatingPillBar &&
+                onboardingExtensionTab == null &&
+                !childOverlayOpen &&
+                appSettings.hasSeenOnboarding &&
+                currentRoute in setOf(
+                    ArbitalRoutes.PLAYER,
+                    ArbitalRoutes.LIBRARY,
+                    ArbitalRoutes.SPATIAL,
+                    ArbitalRoutes.EQUALIZER,
+                    ArbitalRoutes.SETTINGS
+                )
 
             // Optional in-app Dynamic Island Pill feedback for Liquid Glass mode
             var islandText by remember { mutableStateOf("") }
@@ -144,12 +158,15 @@ class MainActivity : ComponentActivity() {
                 AudioPermissionGate(
                     onPermissionGranted = { playbackViewModel.onPermissionGranted() }
                 ) {
+                    CompositionLocalProvider(
+                        LocalFullScreenOverlayCallback provides { open -> childOverlayOpen = open }
+                    ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                    // Screen content recorded into rootBackdrop so sibling FloatingGlassNavPill refracts it safely
+                    // Screen content recorded into rootBackdrop ONLY when sibling FloatingGlassNavPill is visible
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (showFloatingPillBar) Modifier.layerBackdrop(rootBackdrop) else Modifier)
+                            .then(if (pillVisibleOnRoute) Modifier.layerBackdrop(rootBackdrop) else Modifier)
                     ) {
                     ArbitalNavGraph(
                         navController = navController,
@@ -224,16 +241,6 @@ class MainActivity : ComponentActivity() {
                     )
                     }
 
-                    val pillVisibleOnRoute = showFloatingPillBar &&
-                        onboardingExtensionTab == null &&
-                        appSettings.hasSeenOnboarding &&
-                        currentRoute in setOf(
-                            ArbitalRoutes.PLAYER,
-                            ArbitalRoutes.LIBRARY,
-                            ArbitalRoutes.SPATIAL,
-                            ArbitalRoutes.EQUALIZER,
-                            ArbitalRoutes.SETTINGS
-                        )
                     if (pillVisibleOnRoute) {
                         FloatingGlassNavPill(
                             currentRoute = currentRoute,
@@ -286,6 +293,7 @@ class MainActivity : ComponentActivity() {
                             spatialViewModel = null,
                             onDismiss = { onboardingExtensionTab = null }
                         )
+                    }
                     }
                     }
                 }

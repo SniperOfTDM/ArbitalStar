@@ -80,6 +80,7 @@ import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalFullScreenOverlayCallback
 import com.sniperoftdm.arbitalstar.ui.theme.LocalLiquidGlassNavStyle
 import com.sniperoftdm.arbitalstar.ui.theme.LocalScreenBackdrop
 import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
@@ -292,13 +293,20 @@ fun SpatialScreen(
 
     val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
+    val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar
     val spatialBackdrop = rememberLayerBackdrop()
+    val onOverlayVisibilityChanged = LocalFullScreenOverlayCallback.current
+
+    androidx.compose.runtime.DisposableEffect(extensionsTab != null) {
+        onOverlayVisibilityChanged(extensionsTab != null)
+        onDispose { onOverlayVisibilityChanged(false) }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isLiquidGlass) Modifier.layerBackdrop(spatialBackdrop) else Modifier)
+                .then(if (useLocalBackdrop) Modifier.layerBackdrop(spatialBackdrop) else Modifier)
         ) {
         AmbientGradientBackground()
 
@@ -1318,7 +1326,7 @@ fun SpatialScreen(
 
         // Persistent Now Playing Mini-Bar (sibling of spatialBackdrop for real Liquid Glass refraction)
         CompositionLocalProvider(
-            LocalScreenBackdrop provides if (isLiquidGlass) spatialBackdrop else null
+            LocalScreenBackdrop provides if (useLocalBackdrop) spatialBackdrop else null
         ) {
             MiniPlayerBar(
                 track = currentItem?.track,

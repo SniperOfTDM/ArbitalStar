@@ -172,6 +172,7 @@ val LocalLiquidGlassAccentMode = compositionLocalOf { LiquidGlassAccentMode.IOS_
 val LocalLiquidGlassNavStyle = compositionLocalOf { LiquidGlassNavStyle.ROTARY_WHEEL }
 val LocalLiquidGlassIslandEnabled = compositionLocalOf { true }
 val LocalScreenBackdrop = compositionLocalOf<Backdrop?> { null }
+val LocalFullScreenOverlayCallback = compositionLocalOf<(Boolean) -> Unit> { {} }
 
 /**
  * iOS 26 Dark Liquid Glass visual design tokens (OLED true black + matte #1C1C1E cards + semantic accents).

@@ -100,8 +100,10 @@ import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
 import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalLiquidGlassNavStyle
 import com.sniperoftdm.arbitalstar.ui.theme.LocalScreenBackdrop
 import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
@@ -195,13 +197,15 @@ fun LibraryScreen(
     }
 
     val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+    val hasBottomPillBar = isLiquidGlass && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
+    val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar
     val libraryBackdrop = rememberLayerBackdrop()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isLiquidGlass) Modifier.layerBackdrop(libraryBackdrop) else Modifier)
+                .then(if (useLocalBackdrop) Modifier.layerBackdrop(libraryBackdrop) else Modifier)
         ) {
         AmbientGradientBackground()
 
@@ -349,7 +353,7 @@ fun LibraryScreen(
         // Persistent Now Playing Mini-Bar (hidden while detail overlay covers screen)
         if (resolvedDetail == null) {
             CompositionLocalProvider(
-                LocalScreenBackdrop provides if (isLiquidGlass) libraryBackdrop else null
+                LocalScreenBackdrop provides if (useLocalBackdrop) libraryBackdrop else null
             ) {
                 MiniPlayerBar(
                     track = currentItem?.track,

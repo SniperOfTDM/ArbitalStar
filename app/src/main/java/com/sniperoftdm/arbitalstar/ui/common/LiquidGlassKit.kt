@@ -351,8 +351,7 @@ fun LiquidGlassCircleButton(
                 when {
                     isAccent -> accent
                     isActive -> accent.copy(alpha = 0.24f)
-                    backdrop != null -> Color.White.copy(alpha = 0.12f)
-                    else -> IosGlassTokens.Raised.copy(alpha = 0.86f)
+                    else -> Color.White.copy(alpha = 0.13f)
                 }
             )
             .border(

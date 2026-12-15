@@ -201,13 +201,14 @@ fun EqualizerScreen(
 
     val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
+    val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar
     val eqBackdrop = rememberLayerBackdrop()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isLiquidGlass) Modifier.layerBackdrop(eqBackdrop) else Modifier)
+                .then(if (useLocalBackdrop) Modifier.layerBackdrop(eqBackdrop) else Modifier)
         ) {
         AmbientGradientBackground()
 
@@ -494,7 +495,7 @@ fun EqualizerScreen(
         }
 
         CompositionLocalProvider(
-            LocalScreenBackdrop provides if (isLiquidGlass) eqBackdrop else null
+            LocalScreenBackdrop provides if (useLocalBackdrop) eqBackdrop else null
         ) {
             MiniPlayerBar(
                 track = currentItem?.track,

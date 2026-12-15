@@ -76,6 +76,7 @@ import com.sniperoftdm.arbitalstar.ui.spatial.HrtfExtensionsOverlay
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalFullScreenOverlayCallback
 import com.sniperoftdm.arbitalstar.ui.theme.LocalScreenBackdrop
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 
@@ -120,7 +121,14 @@ fun SettingsScreen(
     var extensionsTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
     val isLiquidGlass = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && settings.liquidGlassNavStyle == LiquidGlassNavStyle.GLASS_PILL_BAR
+    val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar
     val settingsBackdrop = rememberLayerBackdrop()
+    val onOverlayVisibilityChanged = LocalFullScreenOverlayCallback.current
+
+    androidx.compose.runtime.DisposableEffect(extensionsTab != null) {
+        onOverlayVisibilityChanged(extensionsTab != null)
+        onDispose { onOverlayVisibilityChanged(false) }
+    }
 
     LaunchedEffect(Unit) {
         playbackViewModel.refreshWaveformStats()
@@ -130,7 +138,7 @@ fun SettingsScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isLiquidGlass) Modifier.layerBackdrop(settingsBackdrop) else Modifier)
+                .then(if (useLocalBackdrop) Modifier.layerBackdrop(settingsBackdrop) else Modifier)
         ) {
         AmbientGradientBackground()
 
@@ -1164,7 +1172,7 @@ fun SettingsScreen(
         }
 
         CompositionLocalProvider(
-            LocalScreenBackdrop provides if (isLiquidGlass) settingsBackdrop else null
+            LocalScreenBackdrop provides if (useLocalBackdrop) settingsBackdrop else null
         ) {
             MiniPlayerBar(
                 track = currentItem?.track,
