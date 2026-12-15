@@ -1,0 +1,5 @@
+- Fixed notification & lock-screen media card getting stuck on the previous song when a track finishes in the background (updates active foreground service in-place without triggering Android 12+ background start restrictions, resets MediaSession position on gapless transitions, and keeps track-advance listeners alive on appScope)
+- Fixed 14 kHz EQ band instability on low-sample-rate (< 28 kHz) tracks and added smooth 15 ms bypass crossfade + filter state reset on EQ toggle
+- Fixed 24-bit packed PCM signed-shift UB and dynamic HE-AAC/SBR decoder sample-rate syncing in MediaCodecDecoder & OboeAudioPlayer
+- Fixed gapless played-frame & sample-rate tracking across mixed-rate tracks and upgraded RingAudioBuffer to fast 2-chunk memcpy transfers
+- Cleaned up NormalizerNode bypass flag inheritance in DspChain
