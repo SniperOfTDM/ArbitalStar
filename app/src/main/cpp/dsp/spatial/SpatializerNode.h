@@ -4,7 +4,7 @@
 #include "HrtfDatabase.h"
 #include <array>
 #include <atomic>
-#include <vector>
+#include <mutex>
 #ifdef __ANDROID__
 #include <android/asset_manager.h>
 #endif
@@ -38,6 +38,26 @@ struct FixedBandpass {
     }
 };
 
+// 2nd-order Butterworth low-pass for click-free < 100 Hz Bass Anchor split
+struct FixedLowpass {
+    float b0 = 0.0f;
+    float b1 = 0.0f;
+    float b2 = 0.0f;
+    float a1 = 0.0f;
+    float a2 = 0.0f;
+    float z1 = 0.0f;
+    float z2 = 0.0f;
+
+    void configure(float cutoffHz, float sampleRate);
+    void reset() { z1 = 0.0f; z2 = 0.0f; }
+    inline float process(float x) {
+        float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
 class SpatializerNode : public AudioProcessorNode {
 public:
     SpatializerNode();
@@ -46,10 +66,15 @@ public:
 #ifdef __ANDROID__
     bool init(AAssetManager* assetManager, int maxBlockSize, int sampleRate,
               const char* assetPath = "hrtf/kemar_full.bin",
-              const char* secondaryAssetPath = "hrtf/ku100_df.bin");
+              const char* secondaryAssetPath = nullptr);
 #endif
     bool initFromFile(const char* path, int maxBlockSize, int sampleRate);
     bool loadSecondaryFromFile(const char* path);
+
+    // Thread-safe, lock-free-on-audio-thread external .bin HRTF loader (supports 128 & 256 taps)
+    bool loadExternalHrtfFile(const char* path);
+    // Switches back to built-in MIT KEMAR (slot 0) with a smooth 24 ms crossfade
+    void useBuiltInHrtf();
 
     void process(float* buffer, int32_t numFrames, int32_t numChannels) override;
     void configure(int32_t sampleRate, int32_t channels) override;
@@ -60,16 +85,24 @@ public:
     void setEnhancedElevationEnabled(bool enhanced);
     void setAudioGlazeEnabled(bool enabled);
     void setPinnaScale(float scale);
-    // 0 = MIT KEMAR (DF-EQ), 1 = Neumann KU100 (DF-EQ Studio)
+    // 0 = Built-in MIT KEMAR (DF-EQ), 1 = Active external pack (if loaded)
     void setHrtfDataset(int datasetIndex);
-    // True = Dual-Source Stereo Binaural (+/-30 deg virtual speakers), False = Point 8D single source
+    // Convenience toggle: true = 30 deg Wide Stereo, false = 0 deg Point 8D
     void setWideStereoEnabled(bool enabled);
+    // Continuous virtual speaker width: 0 deg (Point 8D) .. 60 deg (Wide Cinema)
+    void setStereoSpreadDeg(float spreadDeg);
     // 0 = Dry (anechoic), 1 = Studio (4-tap externalizer, default), 2 = Hall (spacious diffused room)
     void setRoomMode(int mode);
+    // Fine-tune 4-tap Room Externalizer delay scale (0.5x .. 2.2x) and wall brightness/damping (0.15 .. 0.60)
+    void setRoomSize(float sizeScale);
+    void setRoomDamping(float dampingAlpha);
+    // Sub-bass (< 100 Hz) stereo anchor (OFF by default) so deep bass stays centered while >100 Hz orbits in 3D
+    void setBassAnchorEnabled(bool enabled);
     void notifyOutputDeviceType(int type);
 
     void getPosition(float& x, float& y, float& z) const;
     bool isHrtfLoaded() const;
+    int getActiveIrLength() const { return mActiveIrLength; }
 
     float getDistanceGain(float distance) const;
     float getDistanceLowpassAlpha(float distance) const;
@@ -80,34 +113,39 @@ private:
     void configureElevationFilters(int sampleRate);
     void resetFilterStates();
 
-    static constexpr int kNumDatasets = 2;
-    HrtfDatabase mHrtfDbs[kNumDatasets];
-    bool mDatasetLoaded[kNumDatasets] = {false, false};
+    // Slot 0 = built-in MIT KEMAR; Slots 1 & 2 = double-buffered external packs for race-free hot-swap
+    static constexpr int kNumSlots = 3;
+    HrtfDatabase mHrtfDbs[kNumSlots];
+    std::atomic<bool> mSlotLoaded[kNumSlots] = {false, false, false};
+    std::mutex mExtLoadMutex;
+    std::atomic<int> mLastExtSlot{1};
+    std::atomic<int> mAudioReadingSlot{-1};
+    std::atomic<uint32_t> mDatasetGeneration{0};
 
-    static constexpr int kIrLength = 128;
+    static constexpr int kMaxIrLength = 256;
     static constexpr int kRoomDelaySize = 4096;     // power-of-two ring (~85 ms @ 48 kHz) for 4-tap room
     static constexpr int kShoulderDelaySize = 256;  // power-of-two ring for ~0.85 ms shoulder bounce
 
-    // Doubled contiguous stereo histories so 128-tap FIR convolution reads linearly without modulo
-    std::array<float, kIrLength * 2> mHistL{};
-    std::array<float, kIrLength * 2> mHistR{};
+    // Doubled contiguous stereo histories so 128/256-tap FIR convolution reads linearly without modulo
+    std::array<float, kMaxIrLength * 2> mHistL{};
+    std::array<float, kMaxIrLength * 2> mHistR{};
     int mHistIdx = 0;
 
     // 2x2 time-reversed HRIR matrix (L->L, L->R, R->L, R->R) for zero-alloc Dual-Source Stereo & Point 8D
-    std::array<float, kIrLength> mRevIrActiveLL{};
-    std::array<float, kIrLength> mRevIrActiveLR{};
-    std::array<float, kIrLength> mRevIrActiveRL{};
-    std::array<float, kIrLength> mRevIrActiveRR{};
-    std::array<float, kIrLength> mRevIrTargetLL{};
-    std::array<float, kIrLength> mRevIrTargetLR{};
-    std::array<float, kIrLength> mRevIrTargetRL{};
-    std::array<float, kIrLength> mRevIrTargetRR{};
-    std::array<float, kIrLength> mRevIrBlendLL{};
-    std::array<float, kIrLength> mRevIrBlendLR{};
-    std::array<float, kIrLength> mRevIrBlendRL{};
-    std::array<float, kIrLength> mRevIrBlendRR{};
-    std::array<float, kIrLength> mTempLeftIr{};
-    std::array<float, kIrLength> mTempRightIr{};
+    std::array<float, kMaxIrLength> mRevIrActiveLL{};
+    std::array<float, kMaxIrLength> mRevIrActiveLR{};
+    std::array<float, kMaxIrLength> mRevIrActiveRL{};
+    std::array<float, kMaxIrLength> mRevIrActiveRR{};
+    std::array<float, kMaxIrLength> mRevIrTargetLL{};
+    std::array<float, kMaxIrLength> mRevIrTargetLR{};
+    std::array<float, kMaxIrLength> mRevIrTargetRL{};
+    std::array<float, kMaxIrLength> mRevIrTargetRR{};
+    std::array<float, kMaxIrLength> mRevIrBlendLL{};
+    std::array<float, kMaxIrLength> mRevIrBlendLR{};
+    std::array<float, kMaxIrLength> mRevIrBlendRL{};
+    std::array<float, kMaxIrLength> mRevIrBlendRR{};
+    std::array<float, kMaxIrLength> mTempLeftIr{};
+    std::array<float, kMaxIrLength> mTempRightIr{};
 
     // Multi-tap early acoustic room reflection delay lines + subtle damped shoulder reflection
     std::array<float, kRoomDelaySize> mRoomDelayL{};
@@ -118,16 +156,19 @@ private:
     std::array<float, kShoulderDelaySize> mShoulderDelayR{};
     int mShoulderDelayIdx = 0;
 
-    // Fixed-pole stereo bands (8 kHz Blauert overhead, 260 Hz chest/floor, 4.8 kHz pinna presence)
+    // Fixed-pole stereo bands (8 kHz overhead, 260 Hz chest, 4.8 kHz pinna, 100 Hz Bass Anchor LP)
     FixedBandpass mOverheadBandL;
     FixedBandpass mOverheadBandR;
     FixedBandpass mChestBandL;
     FixedBandpass mChestBandR;
     FixedBandpass mPinnaBandL;
     FixedBandpass mPinnaBandR;
+    FixedLowpass mSubLpL;
+    FixedLowpass mSubLpR;
 
     int mCrossfadeFramesLeft = 0;
     int mCrossfadeFramesTotal = 0;
+    int mActiveIrLength = 128;
 
     std::atomic<float> mPosX{0.0f};
     std::atomic<float> mPosY{0.0f};
@@ -136,9 +177,12 @@ private:
     std::atomic<bool> mEnhancedElevation{false};
     std::atomic<bool> mAudioGlaze{true};
     std::atomic<float> mPinnaScale{1.0f};
-    std::atomic<int> mActiveDataset{1};
-    std::atomic<bool> mWideStereo{true};
+    std::atomic<int> mActiveSlot{0};
+    std::atomic<float> mStereoSpreadDeg{30.0f};
     std::atomic<int> mRoomMode{1};
+    std::atomic<float> mRoomSizeScale{1.0f};
+    std::atomic<float> mRoomDampingAlpha{0.34f};
+    std::atomic<bool> mBassAnchor{false};
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
 
@@ -151,8 +195,9 @@ private:
     float mLastAzimuth = -1000.0f;
     float mLastElevation = -1000.0f;
     float mLastPinnaScale = 1.0f;
-    int mLastDataset = -1;
-    bool mLastWideStereo = true;
+    float mLastSpreadDeg = 30.0f;
+    int mLastSlot = -1;
+    uint32_t mLastGeneration = 0;
 
     float mLowpassStateL = 0.0f;
     float mLowpassStateR = 0.0f;
@@ -161,15 +206,17 @@ private:
     float mShoulderLpL = 0.0f;
     float mShoulderLpR = 0.0f;
 
-    // Smooth per-sample state for click-free elevation, room externalizer, and mode transitions
+    // Smooth per-sample state for click-free elevation, room externalizer, Bass Anchor & mode transitions
     float mElevSmoothCoeff = 0.0007f;
     float mSmoothedElevNorm = 0.0f;
     float mSmoothedEnhMix = 0.0f;
     float mSmoothedRoomWet = 0.24f;
     float mSmoothedRoomFb = 0.10f;
     float mSmoothedRoomScale = 1.0f;
+    float mSmoothedRoomDamp = 0.34f;
     float mSmoothedSideMix = 0.0f;
-    float mSmoothedKemarChar = 0.0f;
+    float mSmoothedKemarChar = 1.0f;
+    float mSmoothedBassAnchor = 0.0f;
     float mSmoothedShoulderTap = 40.0f;
 
     bool mWasActive = false;
