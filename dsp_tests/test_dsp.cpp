@@ -783,6 +783,66 @@ void testRingAudioBufferWrapAround() {
     expect(readSeq > 20000, "RingAudioBuffer processed fewer frames than expected");
 }
 
+// -----------------------------------------------------------------------------
+// 13. Concurrent SPSC RingAudioBuffer producer clear() + consumer read() (TSan proof)
+// -----------------------------------------------------------------------------
+void testRingAudioBufferConcurrentSeekClear() {
+    std::cout << "Running testRingAudioBufferConcurrentSeekClear...\n";
+    arbiter::RingAudioBuffer ring(4096);
+    std::atomic<bool> producerDone{false};
+    std::atomic<int> seeksIssued{0};
+
+    std::thread producer([&]() {
+        std::vector<float> chunk(128 * 2);
+        int seq = 1;
+        for (int iter = 0; iter < 600; ++iter) {
+            if (iter % 25 == 10) {
+                ring.clear();
+                seeksIssued.fetch_add(1, std::memory_order_relaxed);
+            }
+            for (int i = 0; i < 128; ++i) {
+                chunk[i * 2] = static_cast<float>(seq);
+                chunk[i * 2 + 1] = -static_cast<float>(seq);
+                ++seq;
+            }
+            size_t written = 0;
+            while (written < 128) {
+                size_t n = ring.write(chunk.data() + written * 2, 128 - written, 2);
+                written += n;
+                if (n == 0) {
+                    std::this_thread::yield();
+                }
+            }
+        }
+        producerDone.store(true, std::memory_order_release);
+    });
+
+    std::vector<float> out(96 * 2);
+    float lastSeq = 0.0f;
+    size_t totalRead = 0;
+    while (!producerDone.load(std::memory_order_acquire) || ring.getAvailableFrames() > 0) {
+        size_t got = ring.read(out.data(), 96, 2);
+        for (size_t i = 0; i < got; ++i) {
+            float l = out[i * 2];
+            float r = out[i * 2 + 1];
+            expect(l == -r, "Concurrent ring read saw torn L/R frame");
+            expect(l > lastSeq, "Concurrent ring seek clear regressed to stale audio (got " +
+                                    std::to_string(l) + " after " + std::to_string(lastSeq) + ")");
+            lastSeq = l;
+            ++totalRead;
+        }
+        if (got == 0) {
+            std::this_thread::yield();
+        }
+    }
+
+    producer.join();
+    expect(seeksIssued.load(std::memory_order_relaxed) >= 20, "Expected >= 20 concurrent seek clears");
+    expect(totalRead > 1000, "Expected consumer to read frames across concurrent seeks");
+    std::cout << "  concurrent seek clears = " << seeksIssued.load(std::memory_order_relaxed)
+              << ", monotonic frames verified = " << totalRead << "\n";
+}
+
 } // namespace
 
 int main() {
@@ -798,6 +858,7 @@ int main() {
     testDualSourceStereoSeparation();
     testLowSampleRateEqAndToggleContinuity();
     testRingAudioBufferWrapAround();
+    testRingAudioBufferConcurrentSeekClear();
 
     if (gFailures > 0) {
         std::cerr << "\nDSP unit tests FAILED with " << gFailures << " failure(s).\n";

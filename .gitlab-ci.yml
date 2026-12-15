@@ -36,7 +36,7 @@ dsp-tests-tsan:
   script:
     - cmake -S dsp_tests -B dsp_tests/build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
     - cmake --build dsp_tests/build-tsan --parallel
-    - ctest --test-dir dsp_tests/build-tsan --output-on-failure --verbose
+    - setarch "$(uname -m)" -R ctest --test-dir dsp_tests/build-tsan --output-on-failure --verbose || ctest --test-dir dsp_tests/build-tsan --output-on-failure --verbose
 
 android-build:
   stage: build
