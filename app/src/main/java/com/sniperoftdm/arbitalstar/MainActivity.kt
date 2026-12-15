@@ -32,10 +32,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.sniperoftdm.arbitalstar.app.AppUpdateState
 import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
 import com.sniperoftdm.arbitalstar.app.UiThemeStyle
+import com.sniperoftdm.arbitalstar.ui.common.AppUpdateSheet
 import com.sniperoftdm.arbitalstar.ui.common.DynamicIslandPill
 import com.sniperoftdm.arbitalstar.ui.common.FirstRunGuideOverlay
+import com.sniperoftdm.arbitalstar.ui.common.UpdateStatusBanner
 import com.sniperoftdm.arbitalstar.ui.details.TrackDetailsScreen
 import com.sniperoftdm.arbitalstar.ui.equalizer.EqualizerScreen
 import com.sniperoftdm.arbitalstar.ui.library.LibraryScreen
@@ -91,8 +94,11 @@ class MainActivity : ComponentActivity() {
             val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
             val outputDeviceType by appContainer.spatialEngine.outputDeviceType.collectAsStateWithLifecycle()
             val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
+            val updateState by appContainer.updateManager.state.collectAsStateWithLifecycle()
+            val updateBannerDismissed by appContainer.updateManager.bannerDismissed.collectAsStateWithLifecycle()
             var onboardingExtensionTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
             var childOverlayOpen by remember { mutableStateOf(false) }
+            var showUpdateSheet by remember { mutableStateOf(false) }
 
             val isLiquidGlass = appSettings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS
             val showFloatingPillBar = isLiquidGlass && appSettings.liquidGlassNavStyle == LiquidGlassNavStyle.GLASS_PILL_BAR
@@ -103,6 +109,7 @@ class MainActivity : ComponentActivity() {
             val pillVisibleOnRoute = showFloatingPillBar &&
                 onboardingExtensionTab == null &&
                 !childOverlayOpen &&
+                !showUpdateSheet &&
                 appSettings.hasSeenOnboarding &&
                 currentRoute in setOf(
                     ArbitalRoutes.PLAYER,
@@ -111,6 +118,23 @@ class MainActivity : ComponentActivity() {
                     ArbitalRoutes.EQUALIZER,
                     ArbitalRoutes.SETTINGS
                 )
+
+            // Periodic in-app GitHub Releases auto-check (github flavor only; no-op on fdroid)
+            LaunchedEffect(appSettings.autoCheckUpdates, appSettings.updateCheckInterval) {
+                if (appContainer.updateManager.isEnabled && appSettings.autoCheckUpdates) {
+                    delay(1800L)
+                    while (true) {
+                        appContainer.updateManager.checkForUpdates(manual = false)
+                        delay(appSettings.updateCheckInterval.intervalMs)
+                    }
+                }
+            }
+
+            LaunchedEffect(updateState) {
+                if (updateState is AppUpdateState.NeedsInstallPermission) {
+                    showUpdateSheet = true
+                }
+            }
 
             // Optional in-app Dynamic Island Pill feedback for Liquid Glass mode
             var islandText by remember { mutableStateOf("") }
@@ -263,6 +287,19 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    if (appContainer.updateManager.isEnabled && !islandVisible && !showUpdateSheet) {
+                        UpdateStatusBanner(
+                            state = updateState,
+                            dismissed = updateBannerDismissed,
+                            onOpenSheet = { showUpdateSheet = true },
+                            onDismiss = { appContainer.updateManager.dismissBanner() },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 6.dp, start = 16.dp, end = 16.dp)
+                        )
+                    }
+
                     if (isLiquidGlass && appSettings.liquidGlassIslandPill) {
                         DynamicIslandPill(
                             visible = islandVisible,
@@ -272,6 +309,27 @@ class MainActivity : ComponentActivity() {
                                 .align(Alignment.TopCenter)
                                 .statusBarsPadding()
                                 .padding(top = 6.dp)
+                        )
+                    }
+
+                    if (showUpdateSheet && appContainer.updateManager.isEnabled) {
+                        AppUpdateSheet(
+                            state = updateState,
+                            currentVersionName = appContainer.updateManager.currentVersionName,
+                            onDownload = { appContainer.updateManager.startDownload(it) },
+                            onCancelDownload = { appContainer.updateManager.cancelDownload() },
+                            onInstallNow = { appContainer.updateManager.installReadyUpdate() },
+                            onRequestInstallPermission = {
+                                runCatching {
+                                    startActivity(appContainer.updateManager.createUnknownSourcesPermissionIntent())
+                                }
+                            },
+                            onSkipVersion = {
+                                appContainer.updateManager.skipVersion(it)
+                                showUpdateSheet = false
+                            },
+                            onRetryCheck = { appContainer.updateManager.checkForUpdates(manual = true) },
+                            onDismiss = { showUpdateSheet = false }
                         )
                     }
 
@@ -299,6 +357,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        appContainer.updateManager.resumePendingInstallIfPermitted()
     }
 
     override fun onStop() {

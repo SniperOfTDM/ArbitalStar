@@ -24,6 +24,7 @@ class AppViewModelFactory(
                 waveformExtractor = container.waveformExtractor,
                 backgroundWaveformParser = container.backgroundWaveformParser,
                 settingsStore = container.settingsStore,
+                updateManager = container.updateManager,
                 extensionsManager = container.extensionsManager,
                 overridesStore = container.trackOverridesStore,
                 mediaSessionController = container.mediaSessionController,

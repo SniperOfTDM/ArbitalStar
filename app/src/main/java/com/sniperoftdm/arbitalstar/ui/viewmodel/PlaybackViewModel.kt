@@ -87,6 +87,7 @@ class PlaybackViewModel(
     private val waveformExtractor: WaveformExtractor,
     private val backgroundWaveformParser: BackgroundWaveformParser,
     val settingsStore: AppSettingsStore,
+    val updateManager: com.sniperoftdm.arbitalstar.app.AppUpdateManager,
     val extensionsManager: com.sniperoftdm.arbitalstar.app.ArbitalExtensionsManager,
     val overridesStore: TrackOverridesStore,
     private val mediaSessionController: MediaSessionController,
