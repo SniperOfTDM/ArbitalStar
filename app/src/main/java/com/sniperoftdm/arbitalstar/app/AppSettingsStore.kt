@@ -79,6 +79,15 @@ enum class LiquidGlassNavStyle(val label: String, val subtitle: String) {
 }
 
 @Immutable
+enum class UpdateCheckInterval(val label: String, val intervalMs: Long) {
+    HOURLY("1h", 1L * 60L * 60L * 1000L),
+    SIX_HOURS("6h", 6L * 60L * 60L * 1000L),
+    TWELVE_HOURS("12h", 12L * 60L * 60L * 1000L),
+    DAILY("24h", 24L * 60L * 60L * 1000L),
+    WEEKLY("7d", 7L * 24L * 60L * 60L * 1000L)
+}
+
+@Immutable
 enum class SpatialRoomMode(
     val nativeIndex: Int,
     val label: String,
@@ -118,7 +127,14 @@ data class AppSettings(
     val uiThemeStyle: UiThemeStyle = UiThemeStyle.GLASS_CLAY,
     val liquidGlassAccentMode: LiquidGlassAccentMode = LiquidGlassAccentMode.IOS_SEMANTIC,
     val liquidGlassNavStyle: LiquidGlassNavStyle = LiquidGlassNavStyle.ROTARY_WHEEL,
-    val liquidGlassIslandPill: Boolean = true
+    val liquidGlassIslandPill: Boolean = true,
+    val autoCheckUpdates: Boolean = true,
+    val updateCheckInterval: UpdateCheckInterval = UpdateCheckInterval.HOURLY,
+    val autoDownloadUpdates: Boolean = true,
+    val autoDownloadWifiOnly: Boolean = true,
+    val autoInstallUpdates: Boolean = false,
+    val skippedUpdateVersion: String? = null,
+    val lastUpdateCheckMs: Long = 0L
 ) {
     fun colorForRoute(route: String): Color {
         val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
@@ -317,6 +333,41 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(liquidGlassIslandPill = enabled)
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATES, enabled).apply()
+        _settings.value = _settings.value.copy(autoCheckUpdates = enabled)
+    }
+
+    fun setUpdateCheckInterval(interval: UpdateCheckInterval) {
+        prefs.edit().putString(KEY_UPDATE_CHECK_INTERVAL, interval.name).apply()
+        _settings.value = _settings.value.copy(updateCheckInterval = interval)
+    }
+
+    fun setAutoDownloadUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD_UPDATES, enabled).apply()
+        _settings.value = _settings.value.copy(autoDownloadUpdates = enabled)
+    }
+
+    fun setAutoDownloadWifiOnly(wifiOnly: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_DOWNLOAD_WIFI_ONLY, wifiOnly).apply()
+        _settings.value = _settings.value.copy(autoDownloadWifiOnly = wifiOnly)
+    }
+
+    fun setAutoInstallUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_INSTALL_UPDATES, enabled).apply()
+        _settings.value = _settings.value.copy(autoInstallUpdates = enabled)
+    }
+
+    fun setSkippedUpdateVersion(version: String?) {
+        prefs.edit().putString(KEY_SKIPPED_UPDATE_VERSION, version).apply()
+        _settings.value = _settings.value.copy(skippedUpdateVersion = version)
+    }
+
+    fun setLastUpdateCheckMs(epochMs: Long) {
+        prefs.edit().putLong(KEY_LAST_UPDATE_CHECK_MS, epochMs).apply()
+        _settings.value = _settings.value.copy(lastUpdateCheckMs = epochMs)
+    }
+
     fun setWheelColorForRoute(route: String, argb: Long) {
         val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
             put(route, argb)
@@ -392,6 +443,15 @@ class AppSettingsStore(context: Context) {
             LiquidGlassNavStyle.valueOf(prefs.getString(KEY_LG_NAV_STYLE, LiquidGlassNavStyle.ROTARY_WHEEL.name) ?: "")
         }.getOrDefault(LiquidGlassNavStyle.ROTARY_WHEEL)
         val lgIslandPill = prefs.getBoolean(KEY_LG_ISLAND_PILL, true)
+        val autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
+        val updateInterval = runCatching {
+            UpdateCheckInterval.valueOf(prefs.getString(KEY_UPDATE_CHECK_INTERVAL, UpdateCheckInterval.HOURLY.name) ?: "")
+        }.getOrDefault(UpdateCheckInterval.HOURLY)
+        val autoDownloadUpdates = prefs.getBoolean(KEY_AUTO_DOWNLOAD_UPDATES, true)
+        val autoDownloadWifiOnly = prefs.getBoolean(KEY_AUTO_DOWNLOAD_WIFI_ONLY, true)
+        val autoInstallUpdates = prefs.getBoolean(KEY_AUTO_INSTALL_UPDATES, false)
+        val skippedUpdateVersion = prefs.getString(KEY_SKIPPED_UPDATE_VERSION, null)?.takeIf { it.isNotBlank() }
+        val lastUpdateCheckMs = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             prefs.getLong(routeColorKey(route), def)
         }
@@ -421,7 +481,14 @@ class AppSettingsStore(context: Context) {
             uiThemeStyle = themeStyle,
             liquidGlassAccentMode = lgAccentMode,
             liquidGlassNavStyle = lgNavStyle,
-            liquidGlassIslandPill = lgIslandPill
+            liquidGlassIslandPill = lgIslandPill,
+            autoCheckUpdates = autoCheckUpdates,
+            updateCheckInterval = updateInterval,
+            autoDownloadUpdates = autoDownloadUpdates,
+            autoDownloadWifiOnly = autoDownloadWifiOnly,
+            autoInstallUpdates = autoInstallUpdates,
+            skippedUpdateVersion = skippedUpdateVersion,
+            lastUpdateCheckMs = lastUpdateCheckMs
         )
     }
 
@@ -454,5 +521,12 @@ class AppSettingsStore(context: Context) {
         private const val KEY_LG_ACCENT_MODE = "liquid_glass_accent_mode"
         private const val KEY_LG_NAV_STYLE = "liquid_glass_nav_style"
         private const val KEY_LG_ISLAND_PILL = "liquid_glass_island_pill"
+        private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val KEY_UPDATE_CHECK_INTERVAL = "update_check_interval"
+        private const val KEY_AUTO_DOWNLOAD_UPDATES = "auto_download_updates"
+        private const val KEY_AUTO_DOWNLOAD_WIFI_ONLY = "auto_download_wifi_only"
+        private const val KEY_AUTO_INSTALL_UPDATES = "auto_install_updates"
+        private const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
+        private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
     }
 }
