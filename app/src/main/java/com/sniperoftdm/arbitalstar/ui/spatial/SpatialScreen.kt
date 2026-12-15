@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -63,8 +64,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.sniperoftdm.arbitalstar.app.HrtfDataset
 import com.sniperoftdm.arbitalstar.app.HrtfEarProfile
+import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.engine.SpatialMode
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
@@ -75,6 +80,9 @@ import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalLiquidGlassNavStyle
+import com.sniperoftdm.arbitalstar.ui.theme.LocalScreenBackdrop
+import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialChoreography
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialSnapPreset
@@ -282,7 +290,16 @@ fun SpatialScreen(
         }
     }
 
+    val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+    val hasBottomPillBar = isLiquidGlass && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
+    val spatialBackdrop = rememberLayerBackdrop()
+
     Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isLiquidGlass) Modifier.layerBackdrop(spatialBackdrop) else Modifier)
+        ) {
         AmbientGradientBackground()
 
         Column(
@@ -291,7 +308,7 @@ fun SpatialScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (hasBottomPillBar) 168.dp else 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // TOP BAR: Title + Stereo | HRTF Segmented Toggle
@@ -1297,23 +1314,28 @@ fun SpatialScreen(
                 }
             }
         }
+        }
 
-        // Persistent Now Playing Mini-Bar
-        MiniPlayerBar(
-            track = currentItem?.track,
-            isPlaying = isPlaying,
-            artworkLoader = playbackViewModel.artworkLoader,
-            onBack = onNavigateBack,
-            onOpenPlayer = onOpenPlayer,
-            onTogglePlay = { playbackViewModel.togglePlay() },
-            onNext = { playbackViewModel.next() },
-            onPlayDemo = { playbackViewModel.playDemoShowcase() },
-            showDemoPrompt = playbackViewModel.showDemoPrompt.collectAsStateWithLifecycle().value,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        )
+        // Persistent Now Playing Mini-Bar (sibling of spatialBackdrop for real Liquid Glass refraction)
+        CompositionLocalProvider(
+            LocalScreenBackdrop provides if (isLiquidGlass) spatialBackdrop else null
+        ) {
+            MiniPlayerBar(
+                track = currentItem?.track,
+                isPlaying = isPlaying,
+                artworkLoader = playbackViewModel.artworkLoader,
+                onBack = onNavigateBack,
+                onOpenPlayer = onOpenPlayer,
+                onTogglePlay = { playbackViewModel.togglePlay() },
+                onNext = { playbackViewModel.next() },
+                onPlayDemo = { playbackViewModel.playDemoShowcase() },
+                showDemoPrompt = playbackViewModel.showDemoPrompt.collectAsStateWithLifecycle().value,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+        }
 
         extensionsTab?.let { tab ->
             HrtfExtensionsOverlay(

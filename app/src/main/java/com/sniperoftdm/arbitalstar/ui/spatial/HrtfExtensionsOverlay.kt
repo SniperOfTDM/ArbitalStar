@@ -64,12 +64,15 @@ import com.sniperoftdm.arbitalstar.app.HutubsCalibrationTable
 import com.sniperoftdm.arbitalstar.app.InstalledHrtfPack
 import com.sniperoftdm.arbitalstar.app.RemoteHrtfPack
 import com.sniperoftdm.arbitalstar.app.SonicomArchetype
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClaySlider
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
 import kotlinx.coroutines.delay
@@ -176,13 +179,20 @@ fun HrtfExtensionsOverlay(
         }
     }
 
+    val isLiquidGlassOverlay = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xF5070B18), Color(0xFA050814))
-                )
+            .then(
+                if (isLiquidGlassOverlay) {
+                    Modifier.background(IosGlassTokens.Bg)
+                } else {
+                    Modifier.background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xF5070B18), Color(0xFA050814))
+                        )
+                    )
+                }
             )
             .statusBarsPadding()
             .navigationBarsPadding()

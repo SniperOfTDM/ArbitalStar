@@ -53,6 +53,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,7 +98,12 @@ import com.sniperoftdm.arbitalstar.ui.common.PlayingBarsIndicator
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
 import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalScreenBackdrop
+import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.LibrarySortChip
 import com.sniperoftdm.arbitalstar.ui.viewmodel.LibraryViewModel
@@ -188,7 +194,15 @@ fun LibraryScreen(
         folders
     }
 
+    val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+    val libraryBackdrop = rememberLayerBackdrop()
+
     Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isLiquidGlass) Modifier.layerBackdrop(libraryBackdrop) else Modifier)
+        ) {
         AmbientGradientBackground()
 
         Column(
@@ -330,24 +344,29 @@ fun LibraryScreen(
                 )
             }
         }
+        }
 
         // Persistent Now Playing Mini-Bar (hidden while detail overlay covers screen)
         if (resolvedDetail == null) {
-            MiniPlayerBar(
-                track = currentItem?.track,
-                isPlaying = isPlaying,
-                artworkLoader = playbackViewModel.artworkLoader,
-                onBack = onNavigateBack,
-                onOpenPlayer = onOpenPlayer,
-                onTogglePlay = { playbackViewModel.togglePlay() },
-                onNext = { playbackViewModel.next() },
-                onPlayDemo = { playbackViewModel.playDemoShowcase() },
-                showDemoPrompt = playbackViewModel.showDemoPrompt.collectAsStateWithLifecycle().value,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            )
+            CompositionLocalProvider(
+                LocalScreenBackdrop provides if (isLiquidGlass) libraryBackdrop else null
+            ) {
+                MiniPlayerBar(
+                    track = currentItem?.track,
+                    isPlaying = isPlaying,
+                    artworkLoader = playbackViewModel.artworkLoader,
+                    onBack = onNavigateBack,
+                    onOpenPlayer = onOpenPlayer,
+                    onTogglePlay = { playbackViewModel.togglePlay() },
+                    onNext = { playbackViewModel.next() },
+                    onPlayDemo = { playbackViewModel.playDemoShowcase() },
+                    showDemoPrompt = playbackViewModel.showDemoPrompt.collectAsStateWithLifecycle().value,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
         }
 
         // Short feedback toast pill
