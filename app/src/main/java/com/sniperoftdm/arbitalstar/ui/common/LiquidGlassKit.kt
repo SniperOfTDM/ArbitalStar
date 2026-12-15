@@ -121,29 +121,38 @@ fun LiquidSwitch(
             ),
         contentAlignment = Alignment.CenterStart
     ) {
-        // Track recorded as sibling backdrop so thumb lens never causes recursive drawing
+        val useLens = glass > 0.01f
+        // Only record track into offscreen backdrop layer while the thumb lens is actively morphing.
         Box(
             Modifier
                 .matchParentSize()
-                .layerBackdrop(trackBackdrop)
+                .then(if (useLens) Modifier.layerBackdrop(trackBackdrop) else Modifier)
                 .clip(CircleShape)
                 .background(trackColor)
         )
         Box(
             Modifier
                 .offset(x = offset)
-                .drawBackdrop(
-                    backdrop = trackBackdrop,
-                    shape = { CircleShape },
-                    effects = {
-                        lens(6.dp.toPx() * glass, 12.dp.toPx() * glass, chromaticAberration = true)
-                    },
-                    highlight = { Highlight.Ambient.copy(alpha = glass) },
-                    layerBlock = {
-                        scaleX = 1f + 0.36f * glass
-                        scaleY = 1f + 0.36f * glass
-                    },
-                    onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - glass * 0.88f)) }
+                .then(
+                    if (useLens) {
+                        Modifier.drawBackdrop(
+                            backdrop = trackBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                lens(6.dp.toPx() * glass, 12.dp.toPx() * glass, chromaticAberration = true)
+                            },
+                            highlight = { Highlight.Ambient.copy(alpha = glass) },
+                            layerBlock = {
+                                scaleX = 1f + 0.36f * glass
+                                scaleY = 1f + 0.36f * glass
+                            },
+                            onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - glass * 0.88f)) }
+                        )
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color.White)
+                    }
                 )
                 .size(40.dp, 26.dp)
         )
@@ -230,12 +239,13 @@ fun LiquidCapsuleSlider(
         val thumbW = 44.dp
         val travelW = (maxWidth - thumbW).coerceAtLeast(0.dp)
 
-        // Track recorded as sibling backdrop for the dragging capsule lens
+        val useLens = glass > 0.01f
+        // Only record slider track into an offscreen backdrop layer while the user is dragging.
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(26.dp)
-                .layerBackdrop(trackBackdrop),
+                .then(if (useLens) Modifier.layerBackdrop(trackBackdrop) else Modifier),
             contentAlignment = Alignment.CenterStart
         ) {
             Box(
@@ -257,18 +267,26 @@ fun LiquidCapsuleSlider(
         Box(
             Modifier
                 .offset(x = travelW * fraction)
-                .drawBackdrop(
-                    backdrop = trackBackdrop,
-                    shape = { CircleShape },
-                    effects = {
-                        lens(6.dp.toPx() * glass, 14.dp.toPx() * glass, chromaticAberration = true)
-                    },
-                    highlight = { Highlight.Ambient.copy(alpha = glass) },
-                    layerBlock = {
-                        scaleX = 1f + 0.16f * glass
-                        scaleY = 1f + 0.18f * glass
-                    },
-                    onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - glass * 0.86f)) }
+                .then(
+                    if (useLens) {
+                        Modifier.drawBackdrop(
+                            backdrop = trackBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                lens(6.dp.toPx() * glass, 14.dp.toPx() * glass, chromaticAberration = true)
+                            },
+                            highlight = { Highlight.Ambient.copy(alpha = glass) },
+                            layerBlock = {
+                                scaleX = 1f + 0.16f * glass
+                                scaleY = 1f + 0.18f * glass
+                            },
+                            onDrawSurface = { drawRect(Color.White.copy(alpha = 1f - glass * 0.86f)) }
+                        )
+                    } else {
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color.White)
+                    }
                 )
                 .size(thumbW, 26.dp)
         )
@@ -300,14 +318,14 @@ fun LiquidGlassCircleButton(
         label = "lgCircleScale"
     )
 
-    val surfaceModifier = if (backdrop != null && !isAccent) {
+    val useLiveRefraction = backdrop != null && !isAccent && (pressed || scale > 1.01f)
+    val surfaceModifier = if (useLiveRefraction) {
         Modifier.drawBackdrop(
-            backdrop = backdrop,
+            backdrop = backdrop!!,
             shape = { CircleShape },
             effects = {
-                vibrancy()
-                blur(2.dp.toPx())
-                lens(12.dp.toPx(), 24.dp.toPx())
+                blur(3.dp.toPx())
+                lens(10.dp.toPx(), 20.dp.toPx())
             },
             highlight = { Highlight.Default },
             layerBlock = {
@@ -317,7 +335,7 @@ fun LiquidGlassCircleButton(
             },
             onDrawSurface = {
                 drawRect(
-                    if (isActive) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.11f)
+                    if (isActive) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.13f)
                 )
             }
         )
@@ -332,13 +350,20 @@ fun LiquidGlassCircleButton(
             .background(
                 when {
                     isAccent -> accent
-                    isActive -> IosGlassTokens.Selected
+                    isActive -> accent.copy(alpha = 0.24f)
+                    backdrop != null -> Color.White.copy(alpha = 0.12f)
                     else -> IosGlassTokens.Raised.copy(alpha = 0.86f)
                 }
             )
             .border(
                 width = 1.dp,
-                color = if (isAccent) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f),
+                brush = Brush.linearGradient(
+                    colors = if (isAccent) {
+                        listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.10f))
+                    } else {
+                        listOf(Color.White.copy(alpha = 0.30f), Color.White.copy(alpha = 0.07f))
+                    }
+                ),
                 shape = CircleShape
             )
     }
