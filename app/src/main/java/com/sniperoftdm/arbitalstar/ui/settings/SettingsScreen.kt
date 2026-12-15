@@ -1,5 +1,10 @@
 package com.sniperoftdm.arbitalstar.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,20 +55,28 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.sin
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.sniperoftdm.arbitalstar.app.AppSettings
+import com.sniperoftdm.arbitalstar.app.LiquidGlassAccentMode
+import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
 import com.sniperoftdm.arbitalstar.app.ProgressBarStyle
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
+import com.sniperoftdm.arbitalstar.ui.common.IosSegmentedPill
 import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
 import com.sniperoftdm.arbitalstar.ui.spatial.ExtensionHubTab
 import com.sniperoftdm.arbitalstar.ui.spatial.HrtfExtensionsOverlay
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalScreenBackdrop
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 
 private data class WheelRouteColorOption(
@@ -104,12 +118,20 @@ fun SettingsScreen(
     val haptic = LocalHapticFeedback.current
     val settingsStore = playbackViewModel.settingsStore
     var extensionsTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
+    val isLiquidGlass = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS
+    val hasBottomPillBar = isLiquidGlass && settings.liquidGlassNavStyle == LiquidGlassNavStyle.GLASS_PILL_BAR
+    val settingsBackdrop = rememberLayerBackdrop()
 
     LaunchedEffect(Unit) {
         playbackViewModel.refreshWaveformStats()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isLiquidGlass) Modifier.layerBackdrop(settingsBackdrop) else Modifier)
+        ) {
         AmbientGradientBackground()
 
         Column(
@@ -135,7 +157,7 @@ fun SettingsScreen(
                         letterSpacing = (-0.6).sp
                     )
                     Text(
-                        text = "PLAYER BADGES & WHEEL THEME",
+                        text = if (isLiquidGlass) "IOS LIQUID GLASS · AUDIO & ENGINE" else "PLAYER BADGES & WHEEL THEME",
                         color = GlassClayTokens.TextMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -160,9 +182,136 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 94.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (hasBottomPillBar) 168.dp else 94.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+
+            // CARD -1: Appearance & Visual Style (Glass-Clay vs iOS 26 Dark Liquid Glass)
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "UI Style & Appearance",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = settings.uiThemeStyle.subtitle,
+                            color = GlassClayTokens.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    IosSegmentedPill(
+                        labels = UiThemeStyle.entries.map { it.label },
+                        selectedIndex = settings.uiThemeStyle.ordinal,
+                        onSelect = { idx ->
+                            settingsStore.setUiThemeStyle(UiThemeStyle.entries[idx])
+                        }
+                    )
+
+                    AnimatedVisibility(
+                        visible = isLiquidGlass,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(IosGlassTokens.Separator.copy(alpha = 0.65f))
+                            )
+
+                            // Accent Style (iOS Semantic vs Album-Art Tinted)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "ACCENT PALETTE",
+                                    color = IosGlassTokens.TextSecondary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp
+                                )
+                                IosSegmentedPill(
+                                    labels = LiquidGlassAccentMode.entries.map { it.label },
+                                    selectedIndex = settings.liquidGlassAccentMode.ordinal,
+                                    onSelect = { idx ->
+                                        settingsStore.setLiquidGlassAccentMode(LiquidGlassAccentMode.entries[idx])
+                                    },
+                                    height = 38.dp
+                                )
+                            }
+
+                            // Navigation Mode (Liquid Glass Rotary Wheel vs Floating iOS 26 Bottom Pill Bar)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "NAVIGATION STYLE",
+                                    color = IosGlassTokens.TextSecondary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.8.sp
+                                )
+                                IosSegmentedPill(
+                                    labels = LiquidGlassNavStyle.entries.map { it.label },
+                                    selectedIndex = settings.liquidGlassNavStyle.ordinal,
+                                    onSelect = { idx ->
+                                        settingsStore.setLiquidGlassNavStyle(LiquidGlassNavStyle.entries[idx])
+                                    },
+                                    height = 38.dp
+                                )
+                                Text(
+                                    text = settings.liquidGlassNavStyle.subtitle,
+                                    color = IosGlassTokens.TextSecondary,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(1.dp)
+                                    .background(IosGlassTokens.Separator.copy(alpha = 0.65f))
+                            )
+
+                            // Optional In-App Dynamic Island Pill
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "Dynamic Island Pill",
+                                        color = GlassClayTokens.TextPrimary,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Top status pill when toggling 8D, HRTF heads, or headphones.",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.sp
+                                    )
+                                }
+                                ClayToggleSwitch(
+                                    checked = settings.liquidGlassIslandPill,
+                                    onCheckedChange = { settingsStore.setLiquidGlassIslandPill(it) },
+                                    contentDescription = "Toggle Dynamic Island status pill"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             // CARD 0: Native Sound Tuning (Speed, Slowed+8D, L/R Balance, Normalization)
             SoundTuningCard(
@@ -823,7 +972,8 @@ fun SettingsScreen(
                 }
             }
 
-            // CARD 2: Navigation Wheel Per-Screen Colors & Randomizer
+            // CARD 2: Navigation Wheel Per-Screen Colors & Randomizer (hidden when Glass Pill Bar removes wheel)
+            if (!hasBottomPillBar) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -968,6 +1118,7 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // Quick Guide replay card (handy for first-time listeners & demos)
             GlassCard(
@@ -1010,22 +1161,27 @@ fun SettingsScreen(
             }
             }
         }
+        }
 
-        MiniPlayerBar(
-            track = currentItem?.track,
-            isPlaying = isPlaying,
-            artworkLoader = playbackViewModel.artworkLoader,
-            onBack = onNavigateBack,
-            onOpenPlayer = onOpenPlayer,
-            onTogglePlay = { playbackViewModel.togglePlay() },
-            onNext = { playbackViewModel.next() },
-            onPlayDemo = { playbackViewModel.playDemoShowcase() },
-            showDemoPrompt = playbackViewModel.showDemoPrompt.collectAsStateWithLifecycle().value,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        )
+        CompositionLocalProvider(
+            LocalScreenBackdrop provides if (isLiquidGlass) settingsBackdrop else null
+        ) {
+            MiniPlayerBar(
+                track = currentItem?.track,
+                isPlaying = isPlaying,
+                artworkLoader = playbackViewModel.artworkLoader,
+                onBack = onNavigateBack,
+                onOpenPlayer = onOpenPlayer,
+                onTogglePlay = { playbackViewModel.togglePlay() },
+                onNext = { playbackViewModel.next() },
+                onPlayDemo = { playbackViewModel.playDemoShowcase() },
+                showDemoPrompt = playbackViewModel.showDemoPrompt.collectAsStateWithLifecycle().value,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            )
+        }
 
         extensionsTab?.let { tab ->
             HrtfExtensionsOverlay(
