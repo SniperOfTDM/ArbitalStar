@@ -75,7 +75,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
 import com.sniperoftdm.arbitalstar.app.AppSettings
+import com.sniperoftdm.arbitalstar.app.LiquidGlassAccentMode
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
@@ -83,6 +93,9 @@ import com.sniperoftdm.arbitalstar.ui.common.PlayingBarsIndicator
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
+import com.sniperoftdm.arbitalstar.ui.theme.LocalLiquidGlassAccentMode
+import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import kotlin.random.Random
@@ -295,10 +308,15 @@ fun WheelScreen(
             randomAccentColor = candidates.random(Random.Default)
         }
     }
-    val targetWheelAccent = if (appSettings.randomizeWheelColors) {
-        randomAccentColor
-    } else {
-        appSettings.colorForRoute(focusedItem.route)
+    val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+    val lgAccentMode = LocalLiquidGlassAccentMode.current
+    val wheelBackdrop = rememberLayerBackdrop()
+
+    val targetWheelAccent = when {
+        isLiquidGlass && lgAccentMode == LiquidGlassAccentMode.IOS_SEMANTIC && !appSettings.randomizeWheelColors ->
+            IosGlassTokens.Blue
+        appSettings.randomizeWheelColors -> randomAccentColor
+        else -> appSettings.colorForRoute(focusedItem.route)
     }
     val accent by animateColorAsState(
         targetValue = targetWheelAccent,
@@ -317,14 +335,22 @@ fun WheelScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val sharedArcRadiusPx = with(density) { (maxHeight * 0.52f).toPx().coerceAtLeast(320f) }
 
-        AmbientGradientBackground(palette = wheelPalette)
+        // Background + arc rail recorded into wheelBackdrop so sibling Liquid Glass controls refract it safely
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isLiquidGlass) Modifier.layerBackdrop(wheelBackdrop) else Modifier)
+        ) {
+            AmbientGradientBackground(palette = wheelPalette)
 
-        // Curved half-circle frosted arc track behind the right-side wheel
-        WheelArcRailCanvas(
-            accent = accent,
-            arcRadiusPx = sharedArcRadiusPx,
-            modifier = Modifier.fillMaxSize()
-        )
+            // Curved half-circle frosted arc track behind the right-side wheel
+            WheelArcRailCanvas(
+                accent = accent,
+                arcRadiusPx = sharedArcRadiusPx,
+                isLiquidGlass = isLiquidGlass,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Small tilted pop-out micro-animations sprinkled around the focused screen name
         WheelMicroAnimationsOverlay(
@@ -460,7 +486,9 @@ fun WheelScreen(
                 FocusParkingSlot(
                     isFastScrolling = isFastScrolling,
                     dockPulse = dockPulse.value,
-                    accent = accent
+                    accent = accent,
+                    isLiquidGlass = isLiquidGlass,
+                    backdrop = if (isLiquidGlass) wheelBackdrop else null
                 )
 
                 // Pooled virtual wheel items (-3..+3 around nearestVirtual)
@@ -476,6 +504,8 @@ fun WheelScreen(
                         item = item,
                         isFocused = isFocused,
                         accent = accent,
+                        isLiquidGlass = isLiquidGlass,
+                        backdrop = if (isLiquidGlass && isFocused) wheelBackdrop else null,
                         modifier = Modifier
                             .zIndex(100f - absDist * 10f)
                             .graphicsLayer {
@@ -738,11 +768,40 @@ private fun WheelInfoPanel(
 private fun FocusParkingSlot(
     isFastScrolling: Boolean,
     dockPulse: Float,
-    accent: Color
+    accent: Color,
+    isLiquidGlass: Boolean = false,
+    backdrop: Backdrop? = null
 ) {
-    val slotShape = RoundedCornerShape(34.dp)
+    val slotShape = RoundedCornerShape(if (isLiquidGlass) 36.dp else 34.dp)
     val outerShape = RoundedCornerShape(40.dp)
     val slotScale = 1f + dockPulse * 0.045f
+
+    if (isLiquidGlass && backdrop != null) {
+        Box(
+            modifier = Modifier
+                .size(WheelPhysics.SLOT_SIZE_DP + 6.dp)
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { slotShape },
+                    effects = {
+                        vibrancy()
+                        blur(6.dp.toPx())
+                        lens(16.dp.toPx(), 32.dp.toPx())
+                    },
+                    highlight = { Highlight.Default },
+                    layerBlock = {
+                        scaleX = slotScale
+                        scaleY = slotScale
+                    },
+                    onDrawSurface = {
+                        drawRect(
+                            if (dockPulse > 0.01f) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f)
+                        )
+                    }
+                )
+        )
+        return
+    }
     val borderAlpha = when {
         dockPulse > 0.01f -> 0.36f + dockPulse * 0.58f
         isFastScrolling -> 0.16f
@@ -799,11 +858,69 @@ private fun WheelClayItem(
     item: WheelMenuItem,
     isFocused: Boolean,
     accent: Color,
+    isLiquidGlass: Boolean = false,
+    backdrop: Backdrop? = null,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(26.dp)
-    val iconColor = if (isFocused) accent else Color(0xD6EBF2FF)
-    val textColor = if (isFocused) Color.White else Color(0xD9EEF4FF)
+    val shape = RoundedCornerShape(if (isLiquidGlass) 28.dp else 26.dp)
+    val iconColor = if (isFocused) {
+        if (isLiquidGlass) Color.White else accent
+    } else {
+        if (isLiquidGlass) IosGlassTokens.TextSubtitle else Color(0xD6EBF2FF)
+    }
+    val textColor = if (isFocused) Color.White else if (isLiquidGlass) IosGlassTokens.TextSecondary else Color(0xD9EEF4FF)
+
+    if (isLiquidGlass) {
+        val boxSurfaceMod = if (backdrop != null && isFocused) {
+            Modifier.drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = {
+                    vibrancy()
+                    blur(3.dp.toPx())
+                    lens(12.dp.toPx(), 24.dp.toPx())
+                },
+                highlight = { Highlight.Default },
+                onDrawSurface = { drawRect(accent.copy(alpha = 0.24f)) }
+            )
+        } else {
+            Modifier
+                .clip(shape)
+                .background(if (isFocused) IosGlassTokens.Selected else IosGlassTokens.Card)
+                .border(
+                    width = 0.75.dp,
+                    color = if (isFocused) Color.White.copy(alpha = 0.26f) else IosGlassTokens.Separator.copy(alpha = 0.6f),
+                    shape = shape
+                )
+        }
+        Box(
+            modifier = modifier
+                .size(WheelPhysics.ITEM_SIZE_DP)
+                .then(boxSurfaceMod),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                when (item.route) {
+                    ArbitalRoutes.PLAYER -> AppIcons.PlaySolid(color = iconColor, size = 26.dp)
+                    ArbitalRoutes.LIBRARY -> AppIcons.LibraryStacks(color = iconColor, size = 26.dp)
+                    ArbitalRoutes.EQUALIZER -> AppIcons.EqualizerSliders(color = iconColor, size = 26.dp)
+                    ArbitalRoutes.SPATIAL -> AppIcons.SpatialOrbits(color = iconColor, size = 27.dp)
+                    else -> AppIcons.SettingsGear(color = iconColor, size = 25.dp)
+                }
+                Text(
+                    text = item.name,
+                    color = textColor,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+        return
+    }
 
     Box(
         modifier = modifier
@@ -887,6 +1004,7 @@ private fun WheelClayItem(
 private fun WheelArcRailCanvas(
     accent: Color,
     arcRadiusPx: Float,
+    isLiquidGlass: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
@@ -895,6 +1013,37 @@ private fun WheelArcRailCanvas(
         val arcRadius = arcRadiusPx
         val circleCenterX = wheelCenterX + arcRadius
         val railThickness = 118.dp.toPx()
+
+        if (isLiquidGlass) {
+            // Subtle OLED chrome rim + soft glow along the arc for the Liquid Glass lens to refract
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.80f to Color.Transparent,
+                        0.90f to accent.copy(alpha = 0.14f),
+                        0.95f to Color(0x18FFFFFF),
+                        1.0f to Color.Transparent
+                    ),
+                    center = Offset(circleCenterX, cy),
+                    radius = arcRadius + railThickness * 0.52f
+                ),
+                radius = arcRadius + railThickness * 0.52f,
+                center = Offset(circleCenterX, cy)
+            )
+            drawCircle(
+                color = IosGlassTokens.Separator.copy(alpha = 0.72f),
+                radius = arcRadius + railThickness * 0.46f,
+                center = Offset(circleCenterX, cy),
+                style = Stroke(width = 1.dp.toPx())
+            )
+            drawCircle(
+                color = IosGlassTokens.Separator.copy(alpha = 0.48f),
+                radius = arcRadius - railThickness * 0.46f,
+                center = Offset(circleCenterX, cy),
+                style = Stroke(width = 1.dp.toPx())
+            )
+            return@Canvas
+        }
 
         // Soft tinted translucent curved track band framing the half-circle path
         drawCircle(
