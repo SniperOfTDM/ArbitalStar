@@ -61,6 +61,24 @@ enum class HrtfDataset(
 }
 
 @Immutable
+enum class UiThemeStyle(val label: String, val subtitle: String) {
+    GLASS_CLAY("Glass-Clay", "Ambient neon orbs & inflated clay controls"),
+    LIQUID_GLASS("Liquid Glass", "iOS 26 dark OLED & refractive glass lenses")
+}
+
+@Immutable
+enum class LiquidGlassAccentMode(val label: String) {
+    IOS_SEMANTIC("iOS Blue & Green"),
+    ALBUM_TINTED("Album Art Tint")
+}
+
+@Immutable
+enum class LiquidGlassNavStyle(val label: String, val subtitle: String) {
+    ROTARY_WHEEL("Rotary Wheel", "OLED Liquid Glass dial with refractive center"),
+    GLASS_PILL_BAR("Glass Pill Bar", "Floating iOS 26 bottom tab bar (hides wheel)")
+}
+
+@Immutable
 enum class SpatialRoomMode(
     val nativeIndex: Int,
     val label: String,
@@ -96,7 +114,11 @@ data class AppSettings(
     val roomDamping: Float = 0.34f,
     val bassAnchorEnabled: Boolean = false,
     val gaplessPlaybackEnabled: Boolean = true,
-    val hasSeenOnboarding: Boolean = false
+    val hasSeenOnboarding: Boolean = false,
+    val uiThemeStyle: UiThemeStyle = UiThemeStyle.GLASS_CLAY,
+    val liquidGlassAccentMode: LiquidGlassAccentMode = LiquidGlassAccentMode.IOS_SEMANTIC,
+    val liquidGlassNavStyle: LiquidGlassNavStyle = LiquidGlassNavStyle.ROTARY_WHEEL,
+    val liquidGlassIslandPill: Boolean = true
 ) {
     fun colorForRoute(route: String): Color {
         val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
@@ -275,6 +297,26 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(hasSeenOnboarding = seen)
     }
 
+    fun setUiThemeStyle(style: UiThemeStyle) {
+        prefs.edit().putString(KEY_UI_THEME_STYLE, style.name).apply()
+        _settings.value = _settings.value.copy(uiThemeStyle = style)
+    }
+
+    fun setLiquidGlassAccentMode(mode: LiquidGlassAccentMode) {
+        prefs.edit().putString(KEY_LG_ACCENT_MODE, mode.name).apply()
+        _settings.value = _settings.value.copy(liquidGlassAccentMode = mode)
+    }
+
+    fun setLiquidGlassNavStyle(navStyle: LiquidGlassNavStyle) {
+        prefs.edit().putString(KEY_LG_NAV_STYLE, navStyle.name).apply()
+        _settings.value = _settings.value.copy(liquidGlassNavStyle = navStyle)
+    }
+
+    fun setLiquidGlassIslandPill(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LG_ISLAND_PILL, enabled).apply()
+        _settings.value = _settings.value.copy(liquidGlassIslandPill = enabled)
+    }
+
     fun setWheelColorForRoute(route: String, argb: Long) {
         val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
             put(route, argb)
@@ -340,6 +382,16 @@ class AppSettingsStore(context: Context) {
         val bassAnchorEnabled = prefs.getBoolean(KEY_BASS_ANCHOR, false)
         val gaplessEnabled = prefs.getBoolean(KEY_GAPLESS_PLAYBACK, true)
         val hasSeenOnboarding = prefs.getBoolean(KEY_HAS_SEEN_ONBOARDING, false)
+        val themeStyle = runCatching {
+            UiThemeStyle.valueOf(prefs.getString(KEY_UI_THEME_STYLE, UiThemeStyle.GLASS_CLAY.name) ?: "")
+        }.getOrDefault(UiThemeStyle.GLASS_CLAY)
+        val lgAccentMode = runCatching {
+            LiquidGlassAccentMode.valueOf(prefs.getString(KEY_LG_ACCENT_MODE, LiquidGlassAccentMode.IOS_SEMANTIC.name) ?: "")
+        }.getOrDefault(LiquidGlassAccentMode.IOS_SEMANTIC)
+        val lgNavStyle = runCatching {
+            LiquidGlassNavStyle.valueOf(prefs.getString(KEY_LG_NAV_STYLE, LiquidGlassNavStyle.ROTARY_WHEEL.name) ?: "")
+        }.getOrDefault(LiquidGlassNavStyle.ROTARY_WHEEL)
+        val lgIslandPill = prefs.getBoolean(KEY_LG_ISLAND_PILL, true)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             prefs.getLong(routeColorKey(route), def)
         }
@@ -365,7 +417,11 @@ class AppSettingsStore(context: Context) {
             roomDamping = roomDamping,
             bassAnchorEnabled = bassAnchorEnabled,
             gaplessPlaybackEnabled = gaplessEnabled,
-            hasSeenOnboarding = hasSeenOnboarding
+            hasSeenOnboarding = hasSeenOnboarding,
+            uiThemeStyle = themeStyle,
+            liquidGlassAccentMode = lgAccentMode,
+            liquidGlassNavStyle = lgNavStyle,
+            liquidGlassIslandPill = lgIslandPill
         )
     }
 
@@ -394,5 +450,9 @@ class AppSettingsStore(context: Context) {
         private const val KEY_BASS_ANCHOR = "spatial_bass_anchor"
         private const val KEY_GAPLESS_PLAYBACK = "gapless_playback_enabled"
         private const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
+        private const val KEY_UI_THEME_STYLE = "ui_theme_style"
+        private const val KEY_LG_ACCENT_MODE = "liquid_glass_accent_mode"
+        private const val KEY_LG_NAV_STYLE = "liquid_glass_nav_style"
+        private const val KEY_LG_ISLAND_PILL = "liquid_glass_island_pill"
     }
 }
