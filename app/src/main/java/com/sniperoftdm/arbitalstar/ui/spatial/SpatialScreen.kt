@@ -119,6 +119,7 @@ fun SpatialScreen(
     var datasetPreviewLabel by remember { mutableStateOf<String?>(null) }
     var datasetPreviewJob by remember { mutableStateOf<Job?>(null) }
     var acousticTunerExpanded by remember { mutableStateOf(false) }
+    var extensionsTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
 
     val accent = LocalArtworkPalette.current.accent
     val scope = rememberCoroutineScope()
@@ -1122,6 +1123,76 @@ fun SpatialScreen(
                     }
 
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                extensionsTab = ExtensionHubTab.HEADS
+                            },
+                            isAccent = true,
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "Extensions Store",
+                                color = GlassClayTokens.TextOnAccent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                extensionsTab = ExtensionHubTab.BLIND_WIZARD
+                            },
+                            isHighlighted = true,
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "Blind 5-Head Test",
+                                color = accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                extensionsTab = ExtensionHubTab.CALIBRATE
+                            },
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "Ping & Ear Match",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                extensionsTab = ExtensionHubTab.PRESETS
+                            },
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "AutoEQ & Stages",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -1243,6 +1314,15 @@ fun SpatialScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         )
+
+        extensionsTab?.let { tab ->
+            HrtfExtensionsOverlay(
+                initialTab = tab,
+                playbackViewModel = playbackViewModel,
+                spatialViewModel = spatialViewModel,
+                onDismiss = { extensionsTab = null }
+            )
+        }
     }
 }
 

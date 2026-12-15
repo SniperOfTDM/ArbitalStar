@@ -27,6 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +59,8 @@ import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
+import com.sniperoftdm.arbitalstar.ui.spatial.ExtensionHubTab
+import com.sniperoftdm.arbitalstar.ui.spatial.HrtfExtensionsOverlay
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
@@ -98,6 +103,7 @@ fun SettingsScreen(
     val accent = LocalArtworkPalette.current.accent
     val haptic = LocalHapticFeedback.current
     val settingsStore = playbackViewModel.settingsStore
+    var extensionsTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
 
     LaunchedEffect(Unit) {
         playbackViewModel.refreshWaveformStats()
@@ -182,44 +188,116 @@ fun SettingsScreen(
                 cornerRadius = 22.dp,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "3D Binaural HRTF Model",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = settings.activeExternalHrtfName?.let {
-                                "Active extension: $it (external 48 kHz DF-EQ pack)"
-                            } ?: "Built-in MIT KEMAR (DF-EQ · 710 dirs). Downloadable KU100, FABIAN, B&K HATS, HUTUBS & SONICOM extensions live on arbital-extensions.",
-                            color = GlassClayTokens.TextSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp
-                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "3D Binaural HRTF Model",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = settings.activeExternalHrtfName?.let {
+                                    "Active extension: $it (external 48 kHz DF-EQ pack)"
+                                } ?: "Built-in MIT KEMAR (DF-EQ · 710 dirs). Download KU100, FABIAN, B&K HATS, HUTUBS & SONICOM extensions or run the blind ear test.",
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp
+                            )
+                        }
+                        if (settings.activeExternalHrtfName != null) {
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.useBuiltInKemarHrtf()
+                                },
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "Reset",
+                                    color = accent,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
-                    if (settings.activeExternalHrtfName != null) {
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         ClayButton(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                playbackViewModel.useBuiltInKemarHrtf()
+                                extensionsTab = ExtensionHubTab.HEADS
                             },
+                            isAccent = true,
                             cornerRadius = 999.dp,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
                         ) {
                             Text(
-                                text = "Reset",
+                                text = "Extensions Store",
+                                color = GlassClayTokens.TextOnAccent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                extensionsTab = ExtensionHubTab.BLIND_WIZARD
+                            },
+                            isHighlighted = true,
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "Blind 5-Head Test",
                                 color = accent,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                extensionsTab = ExtensionHubTab.CALIBRATE
+                            },
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "Ear Calibrate",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        ClayButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                extensionsTab = ExtensionHubTab.PRESETS
+                            },
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = "EQ & Stages",
+                                color = GlassClayTokens.TextPrimary,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -948,6 +1026,15 @@ fun SettingsScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         )
+
+        extensionsTab?.let { tab ->
+            HrtfExtensionsOverlay(
+                initialTab = tab,
+                playbackViewModel = playbackViewModel,
+                spatialViewModel = null,
+                onDismiss = { extensionsTab = null }
+            )
+        }
     }
 }
 

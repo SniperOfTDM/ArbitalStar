@@ -52,6 +52,7 @@ import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 fun FirstRunGuideOverlay(
     outputDeviceType: OutputDeviceType,
     onFinish: () -> Unit,
+    onLaunchBlindWizard: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val accent = LocalArtworkPalette.current.accent
@@ -143,7 +144,7 @@ fun FirstRunGuideOverlay(
                         val body = when (current) {
                             0 -> "ArbitalStar renders true MIT KEMAR binaural HRTF audio in real-time C++20. Earbuds or over-ear headphones isolate left and right ear cues so instruments step outside your head."
                             1 -> "Open 8D Audio from the Wheel to drag music anywhere in 360° azimuth, push it closer or farther, lift it overhead with the altitude rail, or launch Orbit, Dome Flyover & Gyro Lock."
-                            else -> "Hold the Stereo A/B pill at any time to hear raw stereo vs. 3D binaural instantly, and run the 30s Ear Test to pick Compact, Balanced, or Wide pinna sizing tuned to your ears."
+                            else -> "Hold Stereo A/B to compare raw stereo vs. 3D binaural anytime, or launch the Blind 5-Head Setup Wizard to audition hidden 256-tap studio & human HRTF extensions and install the ones your ears prefer."
                         }
 
                         Text(
@@ -202,6 +203,23 @@ fun FirstRunGuideOverlay(
                                 .size(width = if (active) 22.dp else 7.dp, height = 7.dp)
                                 .clip(CircleShape)
                                 .background(if (active) accent else Color(0x38FFFFFF))
+                        )
+                    }
+                }
+
+                if (step == 2 && onLaunchBlindWizard != null) {
+                    ClayButton(
+                        onClick = onLaunchBlindWizard,
+                        isHighlighted = true,
+                        cornerRadius = 16.dp,
+                        contentPadding = PaddingValues(vertical = 12.dp, horizontal = 14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Run Blind 5-Head Setup Wizard",
+                            color = accent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold
                         )
                     }
                 }

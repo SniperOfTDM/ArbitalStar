@@ -15,6 +15,9 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,6 +29,8 @@ import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalNavGraph
 import com.sniperoftdm.arbitalstar.ui.permission.AudioPermissionGate
 import com.sniperoftdm.arbitalstar.ui.player.PlayerScreen
 import com.sniperoftdm.arbitalstar.ui.settings.SettingsScreen
+import com.sniperoftdm.arbitalstar.ui.spatial.ExtensionHubTab
+import com.sniperoftdm.arbitalstar.ui.spatial.HrtfExtensionsOverlay
 import com.sniperoftdm.arbitalstar.ui.spatial.SpatialScreen
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
 import com.sniperoftdm.arbitalstar.ui.viewmodel.EqViewModel
@@ -66,6 +71,7 @@ class MainActivity : ComponentActivity() {
             val currentArtwork by playbackViewModel.currentArtwork.collectAsStateWithLifecycle()
             val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
             val outputDeviceType by appContainer.spatialEngine.outputDeviceType.collectAsStateWithLifecycle()
+            var onboardingExtensionTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
 
             GlassClayTheme(artworkPalette = currentArtwork.palette) {
                 AudioPermissionGate(
@@ -146,7 +152,20 @@ class MainActivity : ComponentActivity() {
                     if (!appSettings.hasSeenOnboarding) {
                         FirstRunGuideOverlay(
                             outputDeviceType = outputDeviceType,
-                            onFinish = { appContainer.settingsStore.setHasSeenOnboarding(true) }
+                            onFinish = { appContainer.settingsStore.setHasSeenOnboarding(true) },
+                            onLaunchBlindWizard = {
+                                appContainer.settingsStore.setHasSeenOnboarding(true)
+                                onboardingExtensionTab = ExtensionHubTab.BLIND_WIZARD
+                            }
+                        )
+                    }
+
+                    onboardingExtensionTab?.let { tab ->
+                        HrtfExtensionsOverlay(
+                            initialTab = tab,
+                            playbackViewModel = playbackViewModel,
+                            spatialViewModel = null,
+                            onDismiss = { onboardingExtensionTab = null }
                         )
                     }
                     }
