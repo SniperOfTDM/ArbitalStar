@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,8 +68,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.sniperoftdm.arbitalstar.app.ArtworkLoader
 import com.sniperoftdm.arbitalstar.app.ArtworkResult
+import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityInfo
 import com.sniperoftdm.arbitalstar.queue.QueueItem
 import com.sniperoftdm.arbitalstar.queue.RepeatMode as QueueRepeatMode
@@ -80,7 +85,11 @@ import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
 import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalLiquidGlassNavStyle
+import com.sniperoftdm.arbitalstar.ui.theme.LocalScreenBackdrop
+import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SleepTimerState
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -117,11 +126,23 @@ fun PlayerScreen(
     var showLyrics by remember { mutableStateOf(false) }
     var lyricsExpanded by remember { mutableStateOf(false) }
     val accent = LocalArtworkPalette.current.accent
+    val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+    val hasBottomPillBar = isLiquidGlass && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
+    val playerBackdrop = rememberLayerBackdrop()
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Crossfading blurred album art background
-        PlayerBlurredBackdrop(artwork = currentArtwork)
+        // Crossfading blurred album art background recorded as sibling backdrop for Liquid Glass buttons
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (isLiquidGlass) Modifier.layerBackdrop(playerBackdrop) else Modifier)
+        ) {
+            PlayerBlurredBackdrop(artwork = currentArtwork, isLiquidGlass = isLiquidGlass)
+        }
 
+        CompositionLocalProvider(
+            LocalScreenBackdrop provides if (isLiquidGlass) playerBackdrop else null
+        ) {
         if (queueState.items.isEmpty() || currentItem == null) {
             EmptyQueuePlayerState(
                 isLoading = isLoadingTrack,
@@ -140,7 +161,7 @@ fun PlayerScreen(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(top = 8.dp, bottom = 74.dp),
+                    .padding(top = 8.dp, bottom = if (hasBottomPillBar) 138.dp else 74.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 // TOP BAR: Down-Arrow (-> Library) | NOW PLAYING | Optional Red Audio Badge | ••• (-> Track Details)
@@ -258,8 +279,10 @@ fun PlayerScreen(
                 artworkLoader = playbackViewModel.artworkLoader,
                 onJumpTo = { idx -> playbackViewModel.jumpTo(idx) },
                 onMove = { from, to -> playbackViewModel.move(from, to) },
-                onRemoveAt = { idx -> playbackViewModel.removeAt(idx) }
+                onRemoveAt = { idx -> playbackViewModel.removeAt(idx) },
+                modifier = if (hasBottomPillBar) Modifier.padding(bottom = 68.dp) else Modifier
             )
+        }
         }
 
         // Loading indicator pill
@@ -446,13 +469,20 @@ private fun PlayerTopBar(
 }
 
 @Composable
-private fun PlayerBlurredBackdrop(artwork: ArtworkResult) {
+private fun PlayerBlurredBackdrop(
+    artwork: ArtworkResult,
+    isLiquidGlass: Boolean = false
+) {
     Crossfade(
         targetState = artwork,
         animationSpec = tween(GlassClayTokens.DurationCrossfadeMs),
         label = "playerBgCrossfade"
     ) { art ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (isLiquidGlass) IosGlassTokens.Bg else Color.Transparent)
+        ) {
             if (art.imageBitmap != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Image(
                     bitmap = art.imageBitmap,
@@ -463,21 +493,30 @@ private fun PlayerBlurredBackdrop(artwork: ArtworkResult) {
                         .graphicsLayer {
                             scaleX = 1.18f
                             scaleY = 1.18f
-                            alpha = 0.62f
+                            alpha = if (isLiquidGlass) 0.44f else 0.62f
                         }
-                        .blur(56.dp)
+                        .blur(if (isLiquidGlass) 64.dp else 56.dp)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color(0x73060910),
-                                    0.38f to Color(0x3D060910),
-                                    0.76f to Color(0xA6060910),
-                                    1.0f to Color(0xE005080E)
-                                )
+                                colorStops = if (isLiquidGlass) {
+                                    arrayOf(
+                                        0.0f to Color(0x99000000),
+                                        0.40f to Color(0x55000000),
+                                        0.76f to Color(0xBF000000),
+                                        1.0f to Color(0xF0000000)
+                                    )
+                                } else {
+                                    arrayOf(
+                                        0.0f to Color(0x73060910),
+                                        0.38f to Color(0x3D060910),
+                                        0.76f to Color(0xA6060910),
+                                        1.0f to Color(0xE005080E)
+                                    )
+                                }
                             )
                         )
                 )
@@ -654,6 +693,8 @@ private fun TrackMetadataHeader(
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val wheelHidden = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS &&
+                    LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
                 Text(
                     text = active.track.title,
                     color = GlassClayTokens.TextPrimary,
@@ -667,6 +708,7 @@ private fun TrackMetadataHeader(
                         .weight(1f)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable(
+                            enabled = !wheelHidden,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = onOpenWheel
