@@ -16,6 +16,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.Backdrop
+import com.sniperoftdm.arbitalstar.app.LiquidGlassAccentMode
+import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import kotlin.math.abs
 
 /**
@@ -163,6 +167,35 @@ data class TrackArtworkPalette(
 }
 
 val LocalArtworkPalette = compositionLocalOf { TrackArtworkPalette.Default }
+val LocalUiThemeStyle = compositionLocalOf { UiThemeStyle.GLASS_CLAY }
+val LocalLiquidGlassAccentMode = compositionLocalOf { LiquidGlassAccentMode.IOS_SEMANTIC }
+val LocalLiquidGlassNavStyle = compositionLocalOf { LiquidGlassNavStyle.ROTARY_WHEEL }
+val LocalLiquidGlassIslandEnabled = compositionLocalOf { true }
+val LocalScreenBackdrop = compositionLocalOf<Backdrop?> { null }
+
+/**
+ * iOS 26 Dark Liquid Glass visual design tokens (OLED true black + matte #1C1C1E cards + semantic accents).
+ */
+object IosGlassTokens {
+    val Bg = Color(0xFF000000)
+    val Card = Color(0xFF1C1C1E)
+    val Raised = Color(0xFF2C2C2E)
+    val Selected = Color(0xFF4A474E)
+    val Separator = Color(0xFF38383A)
+    val TextPrimary = Color(0xFFFFFFFF)
+    val TextSecondary = Color(0xFF98989F)
+    val TextSubtitle = Color(0xFFC7C7CC)
+    val Green = Color(0xFF65C466)
+    val Blue = Color(0xFF3E91F7)
+    val Red = Color(0xFFFF453A)
+    val TrackOff = Color(0xFF59595E)
+    val SliderTrack = Color(0xFF3D3C41)
+
+    val CardRadius = 28.dp
+    val SheetRadius = 36.dp
+    val PagePadding = 18.dp
+    val SectionGap = 24.dp
+}
 
 private val ArbitalTypography = Typography(
     headlineLarge = TextStyle(
@@ -217,10 +250,20 @@ private val ArbitalTypography = Typography(
 @Composable
 fun GlassClayTheme(
     artworkPalette: TrackArtworkPalette = TrackArtworkPalette.Default,
+    uiThemeStyle: UiThemeStyle = UiThemeStyle.GLASS_CLAY,
+    liquidGlassAccentMode: LiquidGlassAccentMode = LiquidGlassAccentMode.IOS_SEMANTIC,
+    liquidGlassNavStyle: LiquidGlassNavStyle = LiquidGlassNavStyle.ROTARY_WHEEL,
+    liquidGlassIslandPill: Boolean = true,
     content: @Composable () -> Unit
 ) {
+    val isLiquid = uiThemeStyle == UiThemeStyle.LIQUID_GLASS
+    val targetAccent = if (isLiquid && liquidGlassAccentMode == LiquidGlassAccentMode.IOS_SEMANTIC) {
+        IosGlassTokens.Blue
+    } else {
+        artworkPalette.accent
+    }
     val animAccent by animateColorAsState(
-        targetValue = artworkPalette.accent,
+        targetValue = targetAccent,
         animationSpec = tween(GlassClayTokens.DurationCrossfadeMs),
         label = "accentColor"
     )
@@ -249,16 +292,22 @@ fun GlassClayTheme(
 
     val colorScheme = darkColorScheme(
         primary = animAccent,
-        onPrimary = GlassClayTokens.TextOnAccent,
-        background = GlassClayTokens.BgDeep,
-        onBackground = GlassClayTokens.TextPrimary,
-        surface = GlassClayTokens.BgSurface,
-        onSurface = GlassClayTokens.TextPrimary,
-        onSurfaceVariant = GlassClayTokens.TextSecondary,
-        error = GlassClayTokens.Danger
+        onPrimary = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+        background = if (isLiquid) IosGlassTokens.Bg else GlassClayTokens.BgDeep,
+        onBackground = if (isLiquid) IosGlassTokens.TextPrimary else GlassClayTokens.TextPrimary,
+        surface = if (isLiquid) IosGlassTokens.Card else GlassClayTokens.BgSurface,
+        onSurface = if (isLiquid) IosGlassTokens.TextPrimary else GlassClayTokens.TextPrimary,
+        onSurfaceVariant = if (isLiquid) IosGlassTokens.TextSecondary else GlassClayTokens.TextSecondary,
+        error = if (isLiquid) IosGlassTokens.Red else GlassClayTokens.Danger
     )
 
-    CompositionLocalProvider(LocalArtworkPalette provides animatedPalette) {
+    CompositionLocalProvider(
+        LocalArtworkPalette provides animatedPalette,
+        LocalUiThemeStyle provides uiThemeStyle,
+        LocalLiquidGlassAccentMode provides liquidGlassAccentMode,
+        LocalLiquidGlassNavStyle provides liquidGlassNavStyle,
+        LocalLiquidGlassIslandEnabled provides liquidGlassIslandPill
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = ArbitalTypography,
