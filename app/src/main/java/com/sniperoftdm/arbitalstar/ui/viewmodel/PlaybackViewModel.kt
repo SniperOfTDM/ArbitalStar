@@ -87,6 +87,7 @@ class PlaybackViewModel(
     private val waveformExtractor: WaveformExtractor,
     private val backgroundWaveformParser: BackgroundWaveformParser,
     val settingsStore: AppSettingsStore,
+    val extensionsManager: com.sniperoftdm.arbitalstar.app.ArbitalExtensionsManager,
     val overridesStore: TrackOverridesStore,
     private val mediaSessionController: MediaSessionController,
     private val backgroundScope: CoroutineScope = CoroutineScope(Dispatchers.Main.immediate)
@@ -936,6 +937,50 @@ class PlaybackViewModel(
         spatialEngine.useBuiltInHrtf()
         settingsStore.setActiveExternalHrtf(null, null)
         settingsStore.setHrtfDataset(com.sniperoftdm.arbitalstar.app.HrtfDataset.MIT_KEMAR_DF)
+    }
+
+    /** Temporarily auditions a downloaded .bin pack without overwriting persisted user selection. */
+    fun previewExternalHrtfTemp(path: String): Boolean {
+        return spatialEngine.loadExternalHrtfFile(path)
+    }
+
+    fun applyCommunityAutoEq(profile: com.sniperoftdm.arbitalstar.app.CommunityAutoEqProfile) {
+        spatialEngine.setEqEnabled(true)
+        profile.gainsDb.forEachIndexed { idx, gain ->
+            if (idx in spatialEngine.eqBandFrequenciesHz.indices) {
+                spatialEngine.setEqBandGain(idx, gain)
+            }
+        }
+    }
+
+    fun applySoundstagePreset(preset: com.sniperoftdm.arbitalstar.app.CommunitySoundstagePreset) {
+        spatialEngine.setEnabled(true)
+        setStereoSpreadDeg(preset.spreadDeg)
+        val roomMode = com.sniperoftdm.arbitalstar.app.SpatialRoomMode.entries
+            .firstOrNull { it.nativeIndex == preset.roomMode }
+            ?: com.sniperoftdm.arbitalstar.app.SpatialRoomMode.STUDIO
+        setSpatialRoomMode(roomMode)
+        setRoomSize(preset.roomSize)
+        setRoomDamping(preset.roomDamping)
+        setBassAnchorEnabled(preset.bassAnchor)
+        spatialEngine.setEnhancedElevation(preset.enhancedElevation)
+        setAudioGlazeEnabled(preset.audioGlaze)
+        if (preset.eqGainsDb.any { kotlin.math.abs(it) > 0.05f }) {
+            spatialEngine.setEqEnabled(true)
+            preset.eqGainsDb.forEachIndexed { idx, gain ->
+                if (idx in spatialEngine.eqBandFrequenciesHz.indices) {
+                    spatialEngine.setEqBandGain(idx, gain)
+                }
+            }
+        }
+        // If user has the recommended HRTF pack installed, activate it automatically
+        val installedPath = extensionsManager.installedPackPath(preset.recommendedHrtf)
+        if (installedPath != null) {
+            val installedName = extensionsManager.listInstalledHrtfPacks()
+                .firstOrNull { it.id == preset.recommendedHrtf }?.name
+                ?: preset.recommendedHrtf
+            activateExternalHrtf(installedPath, installedName)
+        }
     }
 
     fun setGaplessPlaybackEnabled(enabled: Boolean) {

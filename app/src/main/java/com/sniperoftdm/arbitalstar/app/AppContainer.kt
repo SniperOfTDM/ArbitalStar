@@ -55,6 +55,7 @@ class AppContainer(context: Context) {
     val artistArtLoader: ArtistArtLoader = ArtistArtLoader(appContext)
     val demoTrackGenerator: DemoTrackGenerator = DemoTrackGenerator(appContext)
     val settingsStore: AppSettingsStore = AppSettingsStore(appContext)
+    val extensionsManager: ArbitalExtensionsManager = ArbitalExtensionsManager(appContext)
     val audioQualityExtractor: AudioQualityExtractor = AudioQualityExtractor(appContext)
     val waveformExtractor: WaveformExtractor = WaveformExtractor(appContext)
     val backgroundWaveformParser: BackgroundWaveformParser = BackgroundWaveformParser(
