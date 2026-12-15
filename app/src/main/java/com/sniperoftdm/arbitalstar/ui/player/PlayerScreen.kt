@@ -17,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,9 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -542,37 +543,63 @@ private fun AlbumCoverCarousel(
         pageCount = { items.size }
     )
 
-    var programmaticTarget by remember { mutableIntStateOf(currentIndex) }
-    var initializedSync by remember { mutableStateOf(false) }
+    val latestCurrentIndex by rememberUpdatedState(currentIndex)
+    val latestItems by rememberUpdatedState(items)
+    val latestOnPageSettledByUser by rememberUpdatedState(onPageSettledByUser)
 
-    LaunchedEffect(currentIndex, items.size) {
+    var userDraggedPager by remember { mutableStateOf(false) }
+    var initializedSync by remember { mutableStateOf(false) }
+    var lastSyncedUid by remember { mutableStateOf(items.getOrNull(currentIndex)?.uid) }
+    val activeTrackUid = items.getOrNull(currentIndex)?.uid
+
+    // Track genuine finger drags so programmatic scrolls or shuffle reorders can never trigger a skip.
+    LaunchedEffect(pagerState) {
+        pagerState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                userDraggedPager = true
+            }
+        }
+    }
+
+    LaunchedEffect(currentIndex, activeTrackUid, items.size) {
         val safeTarget = currentIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
-        if (!initializedSync) {
+        val sameTrackReordered = initializedSync && activeTrackUid != null && activeTrackUid == lastSyncedUid
+        lastSyncedUid = activeTrackUid
+
+        if (!initializedSync || sameTrackReordered) {
             initializedSync = true
-            programmaticTarget = safeTarget
-            if (pagerState.currentPage != safeTarget) {
+            userDraggedPager = false
+            if (pagerState.currentPage != safeTarget || pagerState.currentPageOffsetFraction != 0f) {
                 pagerState.scrollToPage(safeTarget)
             }
             return@LaunchedEffect
         }
-        if (pagerState.currentPage != safeTarget && !pagerState.isScrollInProgress) {
-            programmaticTarget = safeTarget
-            pagerState.animateScrollToPage(
-                page = safeTarget,
-                animationSpec = spring(stiffness = 250f, dampingRatio = 0.85f)
-            )
+
+        if (pagerState.currentPage != safeTarget) {
+            userDraggedPager = false
+            if (abs(safeTarget - pagerState.currentPage) == 1) {
+                pagerState.animateScrollToPage(
+                    page = safeTarget,
+                    animationSpec = spring(stiffness = 250f, dampingRatio = 0.85f)
+                )
+            } else {
+                pagerState.scrollToPage(safeTarget)
+            }
         }
     }
 
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
+        snapshotFlow { pagerState.settledPage to pagerState.isScrollInProgress }
             .distinctUntilChanged()
-            .collect { settled ->
-                if (settled == programmaticTarget) {
-                    programmaticTarget = -1
-                } else if (settled != currentIndex && settled in items.indices) {
-                    programmaticTarget = settled
-                    onPageSettledByUser(settled)
+            .collect { (settled, scrolling) ->
+                if (!scrolling && userDraggedPager) {
+                    userDraggedPager = false
+                    val idxNow = latestCurrentIndex
+                    val queueNow = latestItems
+                    if (settled != idxNow && settled in queueNow.indices) {
+                        lastSyncedUid = queueNow[settled].uid
+                        latestOnPageSettledByUser(settled)
+                    }
                 }
             }
     }
