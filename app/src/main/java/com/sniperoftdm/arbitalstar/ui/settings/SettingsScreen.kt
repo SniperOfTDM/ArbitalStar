@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -48,7 +50,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,18 +62,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.sniperoftdm.arbitalstar.app.AppSettings
+import com.sniperoftdm.arbitalstar.app.AppUpdateState
 import com.sniperoftdm.arbitalstar.app.LiquidGlassAccentMode
 import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
 import com.sniperoftdm.arbitalstar.app.ProgressBarStyle
 import com.sniperoftdm.arbitalstar.app.UiThemeStyle
+import com.sniperoftdm.arbitalstar.app.UpdateCheckInterval
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.AppUpdateSheet
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.IosSegmentedPill
 import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
+import com.sniperoftdm.arbitalstar.ui.common.formatUpdateBytes
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
 import com.sniperoftdm.arbitalstar.ui.spatial.ExtensionHubTab
 import com.sniperoftdm.arbitalstar.ui.spatial.HrtfExtensionsOverlay
@@ -117,16 +125,20 @@ fun SettingsScreen(
     val batchWaveforms by playbackViewModel.batchWaveforms.collectAsStateWithLifecycle()
     val accent = LocalArtworkPalette.current.accent
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val settingsStore = playbackViewModel.settingsStore
+    val updateManager = playbackViewModel.updateManager
+    val updateState by updateManager.state.collectAsStateWithLifecycle()
     var extensionsTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
     val isLiquidGlass = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && settings.liquidGlassNavStyle == LiquidGlassNavStyle.GLASS_PILL_BAR
     val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar
     val settingsBackdrop = rememberLayerBackdrop()
     val onOverlayVisibilityChanged = LocalFullScreenOverlayCallback.current
 
-    androidx.compose.runtime.DisposableEffect(extensionsTab != null) {
-        onOverlayVisibilityChanged(extensionsTab != null)
+    androidx.compose.runtime.DisposableEffect(extensionsTab != null || showUpdateSheet) {
+        onOverlayVisibilityChanged(extensionsTab != null || showUpdateSheet)
         onDispose { onOverlayVisibilityChanged(false) }
     }
 
@@ -1128,6 +1140,335 @@ fun SettingsScreen(
             }
             }
 
+            // In-App GitHub Releases Updater Card (only shown in github flavor; compiled out of fdroid)
+            if (updateManager.isEnabled) {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 22.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "APP UPDATES",
+                                    color = GlassClayTokens.TextMuted,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp
+                                )
+                                Text(
+                                    text = "ArbitalStar v${updateManager.currentVersionName}",
+                                    color = GlassClayTokens.TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                val statusLine = when (val st = updateState) {
+                                    is AppUpdateState.Checking -> "Checking GitHub Releases…"
+                                    is AppUpdateState.UpToDate -> "Up to date · Checked just now"
+                                    is AppUpdateState.Available ->
+                                        if (st.waitingForWifi) "v${st.info.versionName} available · Waiting for Wi-Fi"
+                                        else "v${st.info.versionName} available (${formatUpdateBytes(st.info.apkSizeBytes)})"
+                                    is AppUpdateState.Downloading ->
+                                        "Downloading v${st.info.versionName} · ${(st.progress * 100f).toInt()}%"
+                                    is AppUpdateState.ReadyToInstall ->
+                                        "v${st.info.versionName} verified & ready to install"
+                                    is AppUpdateState.NeedsInstallPermission ->
+                                        "Allow install permission to finish v${st.info.versionName}"
+                                    is AppUpdateState.Installing ->
+                                        "Launching Android installer for v${st.info.versionName}…"
+                                    is AppUpdateState.Error -> st.message
+                                    is AppUpdateState.Idle ->
+                                        if (settings.lastUpdateCheckMs > 0L) "GitHub Releases · Auto-check ${settings.updateCheckInterval.label}"
+                                        else "Check GitHub Releases for new versions"
+                                }
+                                val statusColor = when (updateState) {
+                                    is AppUpdateState.ReadyToInstall, is AppUpdateState.UpToDate -> IosGlassTokens.Green
+                                    is AppUpdateState.Error -> IosGlassTokens.Red
+                                    is AppUpdateState.Available, is AppUpdateState.Downloading -> accent
+                                    else -> GlassClayTokens.TextSecondary
+                                }
+                                Text(
+                                    text = statusLine,
+                                    color = statusColor,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+
+                            when (val st = updateState) {
+                                is AppUpdateState.Checking, is AppUpdateState.Installing -> {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        color = accent,
+                                        strokeWidth = 2.dp
+                                    )
+                                }
+                                is AppUpdateState.ReadyToInstall, is AppUpdateState.NeedsInstallPermission -> {
+                                    ClayButton(
+                                        onClick = { showUpdateSheet = true },
+                                        isAccent = true,
+                                        cornerRadius = 999.dp,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Install",
+                                            color = if (isLiquidGlass) Color.White else GlassClayTokens.TextOnAccent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                is AppUpdateState.Available, is AppUpdateState.Downloading -> {
+                                    ClayButton(
+                                        onClick = { showUpdateSheet = true },
+                                        isAccent = st is AppUpdateState.Available,
+                                        isHighlighted = st is AppUpdateState.Downloading,
+                                        cornerRadius = 999.dp,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (st is AppUpdateState.Available) "View" else "Progress",
+                                            color = if (st is AppUpdateState.Available) {
+                                                if (isLiquidGlass) Color.White else GlassClayTokens.TextOnAccent
+                                            } else accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    ClayButton(
+                                        onClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            updateManager.checkForUpdates(manual = true)
+                                        },
+                                        isHighlighted = true,
+                                        cornerRadius = 999.dp,
+                                        contentPadding = PaddingValues(horizontal = 13.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Check Now",
+                                            color = accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Inline progress bar while downloading
+                        val dl = updateState as? AppUpdateState.Downloading
+                        if (dl != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.12f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(dl.progress.coerceAtLeast(0.02f))
+                                        .fillMaxHeight()
+                                        .clip(CircleShape)
+                                        .background(accent)
+                                )
+                            }
+                        }
+
+                        // Auto-Check toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Auto-Check Updates",
+                                    color = GlassClayTokens.TextPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Check GitHub Releases in the background when online",
+                                    color = GlassClayTokens.TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            ClayToggleSwitch(
+                                checked = settings.autoCheckUpdates,
+                                onCheckedChange = { enabled ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    settingsStore.setAutoCheckUpdates(enabled)
+                                }
+                            )
+                        }
+
+                        // Customizable check interval (1h / 6h / 12h / 24h / 7d)
+                        AnimatedVisibility(
+                            visible = settings.autoCheckUpdates,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "CHECK INTERVAL",
+                                    color = GlassClayTokens.TextMuted,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.9.sp
+                                )
+                                val intervals = UpdateCheckInterval.entries
+                                if (isLiquidGlass) {
+                                    IosSegmentedPill(
+                                        labels = intervals.map { it.label },
+                                        selectedIndex = intervals.indexOf(settings.updateCheckInterval).coerceAtLeast(0),
+                                        onSelect = { idx ->
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            settingsStore.setUpdateCheckInterval(intervals[idx])
+                                        },
+                                        height = 38.dp
+                                    )
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        intervals.forEach { interval ->
+                                            val selected = settings.updateCheckInterval == interval
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(
+                                                        if (selected) accent.copy(alpha = 0.20f)
+                                                        else Color.White.copy(alpha = 0.06f)
+                                                    )
+                                                    .border(
+                                                        width = 1.dp,
+                                                        color = if (selected) accent.copy(alpha = 0.65f)
+                                                        else Color.White.copy(alpha = 0.10f),
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    )
+                                                    .clickable {
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        settingsStore.setUpdateCheckInterval(interval)
+                                                    }
+                                                    .padding(vertical = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = interval.label,
+                                                    color = if (selected) accent else GlassClayTokens.TextSecondary,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    fontFamily = FontFamily.Monospace
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Auto-Download toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Auto-Download APK",
+                                    color = GlassClayTokens.TextPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Fetch & verify new releases automatically when found",
+                                    color = GlassClayTokens.TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            ClayToggleSwitch(
+                                checked = settings.autoDownloadUpdates,
+                                onCheckedChange = { enabled ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    settingsStore.setAutoDownloadUpdates(enabled)
+                                }
+                            )
+                        }
+
+                        // Wi-Fi Only sub-toggle
+                        AnimatedVisibility(
+                            visible = settings.autoDownloadUpdates,
+                            enter = fadeIn() + expandVertically(),
+                            exit = fadeOut() + shrinkVertically()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text(
+                                        text = "Auto-Download on Wi-Fi Only",
+                                        color = GlassClayTokens.TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = "Skip mobile data and wait for an unmetered network",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                ClayToggleSwitch(
+                                    checked = settings.autoDownloadWifiOnly,
+                                    onCheckedChange = { wifiOnly ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        settingsStore.setAutoDownloadWifiOnly(wifiOnly)
+                                    }
+                                )
+                            }
+                        }
+
+                        // Auto-Install Prompt toggle
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Auto-Prompt Install",
+                                    color = GlassClayTokens.TextPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Open Android installer right after download finishes (off = top pill alert)",
+                                    color = GlassClayTokens.TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            ClayToggleSwitch(
+                                checked = settings.autoInstallUpdates,
+                                onCheckedChange = { enabled ->
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    settingsStore.setAutoInstallUpdates(enabled)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             // Quick Guide replay card (handy for first-time listeners & demos)
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -1197,6 +1538,27 @@ fun SettingsScreen(
                 playbackViewModel = playbackViewModel,
                 spatialViewModel = null,
                 onDismiss = { extensionsTab = null }
+            )
+        }
+
+        if (showUpdateSheet && updateManager.isEnabled) {
+            AppUpdateSheet(
+                state = updateState,
+                currentVersionName = updateManager.currentVersionName,
+                onDownload = { updateManager.startDownload(it) },
+                onCancelDownload = { updateManager.cancelDownload() },
+                onInstallNow = { updateManager.installReadyUpdate() },
+                onRequestInstallPermission = {
+                    runCatching {
+                        context.startActivity(updateManager.createUnknownSourcesPermissionIntent())
+                    }
+                },
+                onSkipVersion = {
+                    updateManager.skipVersion(it)
+                    showUpdateSheet = false
+                },
+                onRetryCheck = { updateManager.checkForUpdates(manual = true) },
+                onDismiss = { showUpdateSheet = false }
             )
         }
     }
