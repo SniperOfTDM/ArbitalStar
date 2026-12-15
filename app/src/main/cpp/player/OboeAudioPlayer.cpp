@@ -424,31 +424,6 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         return oboe::DataCallbackResult::Continue;
     }
 
-    // Helper: read stereo frames from active ring buffer, seamlessly flipping to preloaded next track on exact EOS sample
-    auto readGaplessAware = [&](float* dst, size_t count, int32_t ch) -> size_t {
-        size_t got = activeBuf->read(dst, count, ch);
-        if (got < count && activeDecoder->isFinished() && activeBuf->getAvailableFrames() == 0) {
-            if (mGaplessEnabled.load(std::memory_order_relaxed) &&
-                mNextReady.exchange(false, std::memory_order_acq_rel)) {
-                int nextSlot = 1 - activeSlot;
-                mActiveSlot.store(nextSlot, std::memory_order_release);
-                activeSlot = nextSlot;
-                activeDecoder = mDecoders[activeSlot].get();
-                activeBuf = mBuffers[activeSlot].get();
-                mDurationMs.store(mSlotDurationMs[activeSlot].load(std::memory_order_acquire), std::memory_order_release);
-                mDecoderSampleRate.store(mSlotSampleRate[activeSlot].load(std::memory_order_acquire), std::memory_order_release);
-                mBasePositionMs.store(0, std::memory_order_release);
-                mPlayedFrames.store(0, std::memory_order_release);
-                mGaplessSwitched.store(true, std::memory_order_release);
-                if (activeBuf) {
-                    size_t more = activeBuf->read(dst + got * static_cast<size_t>(ch), count - got, ch);
-                    got += more;
-                }
-            }
-        }
-        return got;
-    };
-
     // Sync dynamic decoder sample rate (e.g. HE-AAC / SBR reporting 24 kHz in header then 48 kHz after decode)
     const int liveDecSr = activeDecoder->getSampleRate();
     if (liveDecSr > 0 && liveDecSr != mDecoderSampleRate.load(std::memory_order_relaxed)) {
@@ -462,6 +437,45 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         ? (static_cast<double>(decSr) / static_cast<double>(outSr))
         : 1.0;
     const double effectiveStep = static_cast<double>(speed) * srRatio;
+
+    bool gaplessFlippedInBlock = false;
+    size_t newTrackFramesRead = 0;
+
+    // Helper: read stereo frames from active ring buffer, seamlessly flipping to preloaded next track on exact EOS sample
+    auto readGaplessAware = [&](float* dst, size_t count, int32_t ch, bool allowSameBlockFill) -> size_t {
+        size_t got = activeBuf->read(dst, count, ch);
+        if (got < count && activeDecoder->isFinished() && activeBuf->getAvailableFrames() == 0) {
+            if (mGaplessEnabled.load(std::memory_order_relaxed) &&
+                mNextReady.exchange(false, std::memory_order_acq_rel)) {
+                int nextSlot = 1 - activeSlot;
+                int nextSr = mSlotSampleRate[nextSlot].load(std::memory_order_acquire);
+                if (mDecoders[nextSlot]) {
+                    int liveNextSr = mDecoders[nextSlot]->getSampleRate();
+                    if (liveNextSr > 0) nextSr = liveNextSr;
+                }
+                mActiveSlot.store(nextSlot, std::memory_order_release);
+                activeSlot = nextSlot;
+                activeDecoder = mDecoders[activeSlot].get();
+                activeBuf = mBuffers[activeSlot].get();
+                mDurationMs.store(mSlotDurationMs[activeSlot].load(std::memory_order_acquire), std::memory_order_release);
+                mDecoderSampleRate.store(nextSr > 0 ? nextSr : 48000, std::memory_order_release);
+                mBasePositionMs.store(0, std::memory_order_release);
+                mPlayedFrames.store(0, std::memory_order_release);
+                mGaplessSwitched.store(true, std::memory_order_release);
+                gaplessFlippedInBlock = true;
+                newTrackFramesRead = 0;
+
+                // Only stitch Track 2 samples into this exact block when sample rates match;
+                // if rates differ (e.g. 44.1 kHz -> 48 kHz), let the next callback resample at Track 2's exact ratio.
+                if (allowSameBlockFill && activeBuf && (nextSr <= 0 || nextSr == decSr)) {
+                    size_t more = activeBuf->read(dst + got * static_cast<size_t>(ch), count - got, ch);
+                    newTrackFramesRead = more;
+                    got += more;
+                }
+            }
+        }
+        return got;
+    };
 
     if (std::fabs(effectiveStep - 1.0) < 1e-4 || numChannels != 2) {
         // Fast 1.0x path: flush any leftover cached resample frames first, then read directly
@@ -481,9 +495,13 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
 
         size_t need = static_cast<size_t>(numFrames) - written;
         size_t framesRead = (need > 0)
-            ? readGaplessAware(floatData + written * static_cast<size_t>(numChannels), need, numChannels)
+            ? readGaplessAware(floatData + written * static_cast<size_t>(numChannels), need, numChannels, true)
             : 0;
-        mPlayedFrames.fetch_add(static_cast<int64_t>(framesRead), std::memory_order_relaxed);
+        if (gaplessFlippedInBlock) {
+            mPlayedFrames.store(static_cast<int64_t>(newTrackFramesRead), std::memory_order_release);
+        } else {
+            mPlayedFrames.fetch_add(static_cast<int64_t>(framesRead), std::memory_order_relaxed);
+        }
 
         size_t totalWritten = written + framesRead;
         if (static_cast<int32_t>(totalWritten) < numFrames) {
@@ -501,9 +519,16 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         if (neededFrames > kResampleCapacityFrames) {
             neededFrames = kResampleCapacityFrames;
         }
+        const size_t prevCached = mResampleCachedFrames;
         if (mResampleCachedFrames < neededFrames) {
             size_t toRead = neededFrames - mResampleCachedFrames;
-            size_t got = readGaplessAware(mResampleBuf.data() + mResampleCachedFrames * 2, toRead, 2);
+            // Avoid mixing Track 2 into Track 1's resample cache when sample rates differ
+            size_t got = readGaplessAware(
+                mResampleBuf.data() + mResampleCachedFrames * 2,
+                toRead,
+                2,
+                prevCached == 0
+            );
             mResampleCachedFrames += got;
             if (got < toRead && activeDecoder && !activeDecoder->isFinished()) {
                 mUnderrunCount.fetch_add(1, std::memory_order_relaxed);
@@ -540,7 +565,13 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
             }
             mResampleCachedFrames = remaining;
             mResamplePhase -= static_cast<double>(consumed);
-            mPlayedFrames.fetch_add(static_cast<int64_t>(consumed), std::memory_order_relaxed);
+            if (gaplessFlippedInBlock) {
+                // Only count Track 2 frames consumed, never Track 1's drained tail
+                size_t newConsumed = (consumed > prevCached) ? std::min(consumed - prevCached, newTrackFramesRead) : 0;
+                mPlayedFrames.store(static_cast<int64_t>(newConsumed), std::memory_order_release);
+            } else {
+                mPlayedFrames.fetch_add(static_cast<int64_t>(consumed), std::memory_order_relaxed);
+            }
         }
     }
 
