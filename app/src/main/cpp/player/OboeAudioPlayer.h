@@ -62,7 +62,7 @@ private:
     bool openStream(int sampleRate = 48000);
     void closeStream();
 
-    std::mutex mStreamMutex;
+    mutable std::mutex mStreamMutex;
     std::shared_ptr<oboe::AudioStream> mStream;
     std::atomic<bool> mIsPlaying{false};
     std::atomic<int> mSampleRate{48000};
