@@ -181,9 +181,16 @@ class PlaybackViewModel(
         spatialEngine.setNormalizationEnabled(initialSettings.normalizationEnabled)
         spatialEngine.setAudioGlazeEnabled(initialSettings.audioGlazeEnabled)
         spatialEngine.setHrtfPinnaScale(initialSettings.hrtfEarProfile.pinnaScale)
-        spatialEngine.setHrtfDataset(initialSettings.hrtfDataset.nativeIndex)
-        spatialEngine.setWideStereoEnabled(initialSettings.wideStereoSpatial)
+        if (!initialSettings.activeExternalHrtfPath.isNullOrBlank()) {
+            spatialEngine.loadExternalHrtfFile(initialSettings.activeExternalHrtfPath)
+        } else {
+            spatialEngine.useBuiltInHrtf()
+        }
+        spatialEngine.setStereoSpreadDeg(initialSettings.stereoSpreadDeg)
         spatialEngine.setRoomMode(initialSettings.spatialRoomMode.nativeIndex)
+        spatialEngine.setRoomSize(initialSettings.roomSize)
+        spatialEngine.setRoomDamping(initialSettings.roomDamping)
+        spatialEngine.setBassAnchorEnabled(initialSettings.bassAnchorEnabled)
         spatialEngine.setGaplessEnabled(initialSettings.gaplessPlaybackEnabled)
 
         // Permanently mark this device as having local music once any real track is detected
@@ -892,9 +899,43 @@ class PlaybackViewModel(
         spatialEngine.setWideStereoEnabled(enabled)
     }
 
+    fun setStereoSpreadDeg(spreadDeg: Float) {
+        settingsStore.setStereoSpreadDeg(spreadDeg)
+        spatialEngine.setStereoSpreadDeg(spreadDeg)
+    }
+
     fun setSpatialRoomMode(mode: com.sniperoftdm.arbitalstar.app.SpatialRoomMode) {
         settingsStore.setSpatialRoomMode(mode)
         spatialEngine.setRoomMode(mode.nativeIndex)
+    }
+
+    fun setRoomSize(size: Float) {
+        settingsStore.setRoomSize(size)
+        spatialEngine.setRoomSize(size)
+    }
+
+    fun setRoomDamping(damping: Float) {
+        settingsStore.setRoomDamping(damping)
+        spatialEngine.setRoomDamping(damping)
+    }
+
+    fun setBassAnchorEnabled(enabled: Boolean) {
+        settingsStore.setBassAnchorEnabled(enabled)
+        spatialEngine.setBassAnchorEnabled(enabled)
+    }
+
+    fun activateExternalHrtf(path: String, displayName: String): Boolean {
+        val ok = spatialEngine.loadExternalHrtfFile(path)
+        if (ok) {
+            settingsStore.setActiveExternalHrtf(path, displayName)
+        }
+        return ok
+    }
+
+    fun useBuiltInKemarHrtf() {
+        spatialEngine.useBuiltInHrtf()
+        settingsStore.setActiveExternalHrtf(null, null)
+        settingsStore.setHrtfDataset(com.sniperoftdm.arbitalstar.app.HrtfDataset.MIT_KEMAR_DF)
     }
 
     fun setGaplessPlaybackEnabled(enabled: Boolean) {

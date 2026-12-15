@@ -86,9 +86,15 @@ data class AppSettings(
     val hasVerifiedLocalLibrary: Boolean = false,
     val progressBarStyle: ProgressBarStyle = ProgressBarStyle.ADAPTIVE_WAVEFORM,
     val hrtfEarProfile: HrtfEarProfile = HrtfEarProfile.BALANCED,
-    val hrtfDataset: HrtfDataset = HrtfDataset.NEUMANN_KU100,
+    val hrtfDataset: HrtfDataset = HrtfDataset.MIT_KEMAR_DF,
+    val activeExternalHrtfPath: String? = null,
+    val activeExternalHrtfName: String? = null,
     val wideStereoSpatial: Boolean = true,
+    val stereoSpreadDeg: Float = 30f,
     val spatialRoomMode: SpatialRoomMode = SpatialRoomMode.STUDIO,
+    val roomSize: Float = 1.0f,
+    val roomDamping: Float = 0.34f,
+    val bassAnchorEnabled: Boolean = false,
     val gaplessPlaybackEnabled: Boolean = true,
     val hasSeenOnboarding: Boolean = false
 ) {
@@ -190,13 +196,73 @@ class AppSettingsStore(context: Context) {
     }
 
     fun setWideStereoSpatial(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_WIDE_STEREO_SPATIAL, enabled).apply()
-        _settings.value = _settings.value.copy(wideStereoSpatial = enabled)
+        val spread = if (enabled) 30f else 0f
+        prefs.edit()
+            .putBoolean(KEY_WIDE_STEREO_SPATIAL, enabled)
+            .putFloat(KEY_STEREO_SPREAD_DEG, spread)
+            .apply()
+        _settings.value = _settings.value.copy(wideStereoSpatial = enabled, stereoSpreadDeg = spread)
+    }
+
+    fun setStereoSpreadDeg(spreadDeg: Float) {
+        val clamped = spreadDeg.coerceIn(0f, 60f)
+        val wide = clamped >= 1f
+        prefs.edit()
+            .putFloat(KEY_STEREO_SPREAD_DEG, clamped)
+            .putBoolean(KEY_WIDE_STEREO_SPATIAL, wide)
+            .apply()
+        _settings.value = _settings.value.copy(stereoSpreadDeg = clamped, wideStereoSpatial = wide)
     }
 
     fun setSpatialRoomMode(mode: SpatialRoomMode) {
-        prefs.edit().putString(KEY_SPATIAL_ROOM_MODE, mode.name).apply()
-        _settings.value = _settings.value.copy(spatialRoomMode = mode)
+        val defSize = when (mode) {
+            SpatialRoomMode.DRY -> 0.85f
+            SpatialRoomMode.STUDIO -> 1.00f
+            SpatialRoomMode.HALL -> 1.85f
+        }
+        val defDamp = when (mode) {
+            SpatialRoomMode.DRY -> 0.38f
+            SpatialRoomMode.STUDIO -> 0.34f
+            SpatialRoomMode.HALL -> 0.26f
+        }
+        prefs.edit()
+            .putString(KEY_SPATIAL_ROOM_MODE, mode.name)
+            .putFloat(KEY_ROOM_SIZE, defSize)
+            .putFloat(KEY_ROOM_DAMPING, defDamp)
+            .apply()
+        _settings.value = _settings.value.copy(
+            spatialRoomMode = mode,
+            roomSize = defSize,
+            roomDamping = defDamp
+        )
+    }
+
+    fun setRoomSize(size: Float) {
+        val clamped = size.coerceIn(0.50f, 2.20f)
+        prefs.edit().putFloat(KEY_ROOM_SIZE, clamped).apply()
+        _settings.value = _settings.value.copy(roomSize = clamped)
+    }
+
+    fun setRoomDamping(damping: Float) {
+        val clamped = damping.coerceIn(0.15f, 0.60f)
+        prefs.edit().putFloat(KEY_ROOM_DAMPING, clamped).apply()
+        _settings.value = _settings.value.copy(roomDamping = clamped)
+    }
+
+    fun setBassAnchorEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BASS_ANCHOR, enabled).apply()
+        _settings.value = _settings.value.copy(bassAnchorEnabled = enabled)
+    }
+
+    fun setActiveExternalHrtf(path: String?, name: String?) {
+        prefs.edit()
+            .putString(KEY_EXT_HRTF_PATH, path)
+            .putString(KEY_EXT_HRTF_NAME, name)
+            .apply()
+        _settings.value = _settings.value.copy(
+            activeExternalHrtfPath = path,
+            activeExternalHrtfName = name
+        )
     }
 
     fun setGaplessPlaybackEnabled(enabled: Boolean) {
@@ -259,13 +325,19 @@ class AppSettingsStore(context: Context) {
         val earProfileName = prefs.getString(KEY_HRTF_EAR_PROFILE, HrtfEarProfile.BALANCED.name)
         val earProfile = runCatching { HrtfEarProfile.valueOf(earProfileName ?: "") }
             .getOrDefault(HrtfEarProfile.BALANCED)
-        val datasetName = prefs.getString(KEY_HRTF_DATASET, HrtfDataset.NEUMANN_KU100.name)
+        val datasetName = prefs.getString(KEY_HRTF_DATASET, HrtfDataset.MIT_KEMAR_DF.name)
         val hrtfDataset = runCatching { HrtfDataset.valueOf(datasetName ?: "") }
-            .getOrDefault(HrtfDataset.NEUMANN_KU100)
+            .getOrDefault(HrtfDataset.MIT_KEMAR_DF)
+        val extPath = prefs.getString(KEY_EXT_HRTF_PATH, null)?.takeIf { it.isNotBlank() }
+        val extName = prefs.getString(KEY_EXT_HRTF_NAME, null)?.takeIf { it.isNotBlank() }
         val wideStereoSpatial = prefs.getBoolean(KEY_WIDE_STEREO_SPATIAL, true)
+        val stereoSpreadDeg = prefs.getFloat(KEY_STEREO_SPREAD_DEG, if (wideStereoSpatial) 30f else 0f).coerceIn(0f, 60f)
         val roomModeName = prefs.getString(KEY_SPATIAL_ROOM_MODE, SpatialRoomMode.STUDIO.name)
         val spatialRoomMode = runCatching { SpatialRoomMode.valueOf(roomModeName ?: "") }
             .getOrDefault(SpatialRoomMode.STUDIO)
+        val roomSize = prefs.getFloat(KEY_ROOM_SIZE, 1.0f).coerceIn(0.50f, 2.20f)
+        val roomDamping = prefs.getFloat(KEY_ROOM_DAMPING, 0.34f).coerceIn(0.15f, 0.60f)
+        val bassAnchorEnabled = prefs.getBoolean(KEY_BASS_ANCHOR, false)
         val gaplessEnabled = prefs.getBoolean(KEY_GAPLESS_PLAYBACK, true)
         val hasSeenOnboarding = prefs.getBoolean(KEY_HAS_SEEN_ONBOARDING, false)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
@@ -284,8 +356,14 @@ class AppSettingsStore(context: Context) {
             progressBarStyle = barStyle,
             hrtfEarProfile = earProfile,
             hrtfDataset = hrtfDataset,
+            activeExternalHrtfPath = extPath,
+            activeExternalHrtfName = extName,
             wideStereoSpatial = wideStereoSpatial,
+            stereoSpreadDeg = stereoSpreadDeg,
             spatialRoomMode = spatialRoomMode,
+            roomSize = roomSize,
+            roomDamping = roomDamping,
+            bassAnchorEnabled = bassAnchorEnabled,
             gaplessPlaybackEnabled = gaplessEnabled,
             hasSeenOnboarding = hasSeenOnboarding
         )
@@ -306,8 +384,14 @@ class AppSettingsStore(context: Context) {
         private const val KEY_PROGRESS_BAR_STYLE = "progress_bar_style"
         private const val KEY_HRTF_EAR_PROFILE = "hrtf_ear_profile"
         private const val KEY_HRTF_DATASET = "hrtf_dataset"
+        private const val KEY_EXT_HRTF_PATH = "active_external_hrtf_path"
+        private const val KEY_EXT_HRTF_NAME = "active_external_hrtf_name"
         private const val KEY_WIDE_STEREO_SPATIAL = "wide_stereo_spatial"
+        private const val KEY_STEREO_SPREAD_DEG = "stereo_spread_deg"
         private const val KEY_SPATIAL_ROOM_MODE = "spatial_room_mode"
+        private const val KEY_ROOM_SIZE = "spatial_room_size"
+        private const val KEY_ROOM_DAMPING = "spatial_room_damping"
+        private const val KEY_BASS_ANCHOR = "spatial_bass_anchor"
         private const val KEY_GAPLESS_PLAYBACK = "gapless_playback_enabled"
         private const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
     }
