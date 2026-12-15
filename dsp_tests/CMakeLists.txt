@@ -17,6 +17,7 @@ add_executable(dsp_unit_tests
     "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+    "${CPP_ROOT}/player/RingAudioBuffer.cpp"
 )
 
 target_link_libraries(dsp_unit_tests PRIVATE Threads::Threads)
@@ -27,6 +28,7 @@ target_include_directories(dsp_unit_tests PRIVATE
     "${CPP_ROOT}/dsp/eq"
     "${CPP_ROOT}/dsp/dynamics"
     "${CPP_ROOT}/dsp/spatial"
+    "${CPP_ROOT}/player"
 )
 
 target_compile_definitions(dsp_unit_tests PRIVATE

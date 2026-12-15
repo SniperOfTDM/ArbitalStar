@@ -6,6 +6,7 @@
 #include "dsp/eq/EqualizerNode.h"
 #include "dsp/spatial/HrtfDatabase.h"
 #include "dsp/spatial/SpatializerNode.h"
+#include "player/RingAudioBuffer.h"
 
 #include <algorithm>
 #include <atomic>
@@ -686,6 +687,102 @@ void testDualSourceStereoSeparation() {
     std::cout << "  dual-source front L-only ILD = +" << ildDb << " dB\n";
 }
 
+// -----------------------------------------------------------------------------
+// 11. Low-sample-rate EQ stability (22.05 kHz) & smooth EQ toggle continuity
+// -----------------------------------------------------------------------------
+void testLowSampleRateEqAndToggleContinuity() {
+    std::cout << "Running testLowSampleRateEqAndToggleContinuity...\n";
+    // 14 kHz band exceeds Nyquist at 22,050 Hz and must remain 100% stable (unity passthrough)
+    {
+        arbiter::EqualizerNode eq;
+        eq.configure(22050, 2);
+        for (int b = 0; b < 5; ++b) eq.setBandGain(b, 12.0f);
+        eq.setEnabled(true);
+
+        constexpr int kFrames = 4096;
+        std::vector<float> buf(kFrames * 2);
+        for (int i = 0; i < kFrames; ++i) {
+            float s = 0.25f * std::sin(2.0f * static_cast<float>(kPi) * 1000.0f * static_cast<float>(i) / 22050.0f);
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = -s;
+        }
+        eq.process(buf.data(), kFrames, 2);
+        float maxAbs = 0.0f;
+        for (float v : buf) {
+            expect(std::isfinite(v), "22.05 kHz EQ produced NaN/Inf");
+            maxAbs = std::max(maxAbs, std::abs(v));
+        }
+        expect(maxAbs < 4.0f, "22.05 kHz EQ blew up (maxAbs=" + std::to_string(maxAbs) + ")");
+    }
+
+    // Toggling EQ ON/OFF with +10 dB gain must crossfade cleanly without a hard click
+    {
+        constexpr int kSr = 48000;
+        constexpr int kBlock = 256;
+        arbiter::EqualizerNode eq;
+        eq.setEnabled(true);
+        eq.configure(kSr, 2);
+        eq.setBandGain(2, 10.0f);
+
+        std::vector<float> buf(kBlock * 2);
+        float prevL = 0.0f;
+        float maxStep = 0.0f;
+        int sampleIdx = 0;
+        for (int b = 0; b < 40; ++b) {
+            if (b == 12) eq.setEnabled(false);
+            if (b == 26) eq.setEnabled(true);
+            for (int i = 0; i < kBlock; ++i) {
+                float s = 0.20f * std::sin(2.0f * static_cast<float>(kPi) * 910.0f *
+                                           static_cast<float>(sampleIdx++) / static_cast<float>(kSr));
+                buf[i * 2] = s;
+                buf[i * 2 + 1] = s;
+            }
+            eq.process(buf.data(), kBlock, 2);
+            for (int i = 0; i < kBlock; ++i) {
+                if (b > 1) {
+                    maxStep = std::max(maxStep, std::abs(buf[i * 2] - prevL));
+                }
+                prevL = buf[i * 2];
+            }
+        }
+        expect(maxStep < 0.14f, "EQ toggle produced click (maxStep=" + std::to_string(maxStep) + ")");
+        std::cout << "  EQ toggle maxStep = " << maxStep << "\n";
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 12. RingAudioBuffer 2-chunk memcpy wrap-around integrity
+// -----------------------------------------------------------------------------
+void testRingAudioBufferWrapAround() {
+    std::cout << "Running testRingAudioBufferWrapAround...\n";
+    arbiter::RingAudioBuffer ring(512);
+    std::vector<float> in(200 * 2);
+    std::vector<float> out(200 * 2);
+
+    int writeSeq = 0;
+    int readSeq = 0;
+    for (int iter = 0; iter < 400; ++iter) {
+        size_t nWrite = static_cast<size_t>(37 + (iter * 29) % 140);
+        for (size_t i = 0; i < nWrite; ++i) {
+            in[i * 2] = static_cast<float>(writeSeq);
+            in[i * 2 + 1] = -static_cast<float>(writeSeq);
+            ++writeSeq;
+        }
+        size_t written = ring.write(in.data(), nWrite, 2);
+        // Rewind sequence counter for any frames that didn't fit
+        writeSeq -= static_cast<int>(nWrite - written);
+
+        size_t nRead = static_cast<size_t>(23 + (iter * 41) % 150);
+        size_t got = ring.read(out.data(), nRead, 2);
+        for (size_t i = 0; i < got; ++i) {
+            expect(out[i * 2] == static_cast<float>(readSeq) && out[i * 2 + 1] == -static_cast<float>(readSeq),
+                   "RingAudioBuffer wrap-around mismatch at seq=" + std::to_string(readSeq));
+            ++readSeq;
+        }
+    }
+    expect(readSeq > 20000, "RingAudioBuffer processed fewer frames than expected");
+}
+
 } // namespace
 
 int main() {
@@ -699,6 +796,8 @@ int main() {
     testNormalizerSilenceNoPump();
     testConcurrentLockFreeSafety();
     testDualSourceStereoSeparation();
+    testLowSampleRateEqAndToggleContinuity();
+    testRingAudioBufferWrapAround();
 
     if (gFailures > 0) {
         std::cerr << "\nDSP unit tests FAILED with " << gFailures << " failure(s).\n";
