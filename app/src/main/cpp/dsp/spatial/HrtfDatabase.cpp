@@ -15,7 +15,10 @@ bool HrtfDatabase::parseBuffer(const uint8_t* ptr, size_t len) {
     std::memcpy(&entryCount, ptr, 4); ptr += 4;
     std::memcpy(&irLength, ptr, 4); ptr += 4;
     std::memcpy(&sampleRate, ptr, 4); ptr += 4;
-    (void)sampleRate;
+
+    if (entryCount == 0 || entryCount > 20000 || irLength < 32 || irLength > 512) {
+        return false;
+    }
 
     size_t entryBytes = 8 + static_cast<size_t>(irLength) * sizeof(int16_t) * 2;
     if (12 + static_cast<size_t>(entryCount) * entryBytes > len) {
@@ -149,7 +152,7 @@ void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
 void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
                                        float* outLeftIr, float* outRightIr, int irLength,
                                        int targetSampleRate, float pinnaScale) const {
-    if (mEntries.empty() || irLength <= 0 || irLength > static_cast<int>(mIrLength)) {
+    if (mEntries.empty() || irLength <= 0 || mIrLength == 0) {
         if (irLength > 0) {
             std::memset(outLeftIr, 0, static_cast<size_t>(irLength) * sizeof(float));
             std::memset(outRightIr, 0, static_cast<size_t>(irLength) * sizeof(float));
@@ -167,10 +170,12 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
     // Frequency/time scaling per Middlebrooks (1999) for individual pinna/head sizing
     const float clampedPinna = std::clamp(pinnaScale, 0.80f, 1.25f);
     const float rateRatio = (srcSr / dstSr) * clampedPinna;
-    const int srcMaxIdx = static_cast<int>(mIrLength) - 1;
+    const int srcLen = static_cast<int>(mIrLength);
+    const int srcMaxIdx = srcLen - 1;
 
     if (std::abs(rateRatio - 1.0f) < 0.005f) {
-        for (int i = 0; i < irLength; ++i) {
+        const int copyLen = std::min(irLength, srcLen);
+        for (int i = 0; i < copyLen; ++i) {
             float lSum = 0.0f;
             float rSum = 0.0f;
             for (int j = 0; j < 4; ++j) {
@@ -182,10 +187,14 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
             outLeftIr[i] = lSum;
             outRightIr[i] = rSum;
         }
+        if (copyLen < irLength) {
+            std::memset(outLeftIr + copyLen, 0, static_cast<size_t>(irLength - copyLen) * sizeof(float));
+            std::memset(outRightIr + copyLen, 0, static_cast<size_t>(irLength - copyLen) * sizeof(float));
+        }
         return;
     }
 
-    // Linearly resample 48 kHz KEMAR taps when track plays at 44.1 kHz / 96 kHz
+    // Linearly resample 48 kHz HRIR taps when track plays at 44.1 kHz / 96 kHz or pinna-scaled
     for (int i = 0; i < irLength; ++i) {
         float srcPos = static_cast<float>(i) * rateRatio;
         int idx0 = static_cast<int>(srcPos);

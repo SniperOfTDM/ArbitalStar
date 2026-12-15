@@ -36,6 +36,8 @@ public:
                              float pinnaScale = 1.0f) const;
 
     uint32_t getSampleRate() const { return mSampleRate; }
+    uint32_t getIrLength() const { return mIrLength; }
+    size_t getDirectionCount() const { return mEntries.size(); }
 
 private:
     std::vector<HrirEntry> mEntries;
