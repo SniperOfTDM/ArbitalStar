@@ -55,14 +55,29 @@ class OboeSpatialEngine(
     private val _hrtfPinnaScale = MutableStateFlow(1.0f)
     override val hrtfPinnaScale: StateFlow<Float> = _hrtfPinnaScale.asStateFlow()
 
-    private val _hrtfDatasetIndex = MutableStateFlow(1)
+    private val _hrtfDatasetIndex = MutableStateFlow(0)
     override val hrtfDatasetIndex: StateFlow<Int> = _hrtfDatasetIndex.asStateFlow()
 
     private val _wideStereoEnabled = MutableStateFlow(true)
     override val wideStereoEnabled: StateFlow<Boolean> = _wideStereoEnabled.asStateFlow()
 
+    private val _stereoSpreadDeg = MutableStateFlow(30f)
+    override val stereoSpreadDeg: StateFlow<Float> = _stereoSpreadDeg.asStateFlow()
+
     private val _roomMode = MutableStateFlow(1)
     override val roomMode: StateFlow<Int> = _roomMode.asStateFlow()
+
+    private val _roomSize = MutableStateFlow(1.0f)
+    override val roomSize: StateFlow<Float> = _roomSize.asStateFlow()
+
+    private val _roomDamping = MutableStateFlow(0.34f)
+    override val roomDamping: StateFlow<Float> = _roomDamping.asStateFlow()
+
+    private val _bassAnchorEnabled = MutableStateFlow(false)
+    override val bassAnchorEnabled: StateFlow<Boolean> = _bassAnchorEnabled.asStateFlow()
+
+    @Volatile
+    private var pendingExternalHrtfPath: String? = null
 
     private val _positionMs = MutableStateFlow(0L)
     override val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
@@ -178,9 +193,18 @@ class OboeSpatialEngine(
         bridge.setAudioGlazeEnabled(_audioGlazeEnabled.value)
         bridge.setEnhancedElevationEnabled(_enhancedElevation.value)
         bridge.setHrtfPinnaScale(_hrtfPinnaScale.value)
-        bridge.setHrtfDataset(_hrtfDatasetIndex.value)
-        bridge.setWideStereoEnabled(_wideStereoEnabled.value)
+        val extPath = pendingExternalHrtfPath
+        if (!extPath.isNullOrBlank() && File(extPath).exists() && bridge.loadExternalHrtfFile(extPath)) {
+            _hrtfDatasetIndex.value = 1
+        } else {
+            bridge.useBuiltInHrtf()
+            _hrtfDatasetIndex.value = 0
+        }
+        bridge.setStereoSpreadDeg(_stereoSpreadDeg.value)
         bridge.setRoomMode(_roomMode.value)
+        bridge.setRoomSize(_roomSize.value)
+        bridge.setRoomDamping(_roomDamping.value)
+        bridge.setBassAnchorEnabled(_bassAnchorEnabled.value)
         bridge.setEqEnabled(_eqEnabled.value)
         _eqBandGainsDb.value.forEachIndexed { idx, gain ->
             bridge.setEqBandLevel(idx, gain)
@@ -228,9 +252,11 @@ class OboeSpatialEngine(
             bridge.setNormalizationEnabled(_normalizationEnabled.value)
             bridge.setAudioGlazeEnabled(_audioGlazeEnabled.value)
             bridge.setHrtfPinnaScale(_hrtfPinnaScale.value)
-            bridge.setHrtfDataset(_hrtfDatasetIndex.value)
-            bridge.setWideStereoEnabled(_wideStereoEnabled.value)
+            bridge.setStereoSpreadDeg(_stereoSpreadDeg.value)
             bridge.setRoomMode(_roomMode.value)
+            bridge.setRoomSize(_roomSize.value)
+            bridge.setRoomDamping(_roomDamping.value)
+            bridge.setBassAnchorEnabled(_bassAnchorEnabled.value)
         } else {
             closeCurrentPfd()
             abandonAudioFocus()
@@ -400,13 +426,69 @@ class OboeSpatialEngine(
 
     override fun setWideStereoEnabled(enabled: Boolean) {
         _wideStereoEnabled.value = enabled
-        bridge.setWideStereoEnabled(enabled)
+        val spread = if (enabled) 30f else 0f
+        _stereoSpreadDeg.value = spread
+        bridge.setStereoSpreadDeg(spread)
+    }
+
+    override fun setStereoSpreadDeg(spreadDeg: Float) {
+        val clamped = spreadDeg.coerceIn(0f, 60f)
+        _stereoSpreadDeg.value = clamped
+        _wideStereoEnabled.value = clamped >= 1f
+        bridge.setStereoSpreadDeg(clamped)
     }
 
     override fun setRoomMode(roomMode: Int) {
         val clamped = roomMode.coerceIn(0, 2)
         _roomMode.value = clamped
+        val defaultSize = when (clamped) {
+            0 -> 0.85f
+            1 -> 1.00f
+            else -> 1.85f
+        }
+        val defaultDamp = when (clamped) {
+            0 -> 0.38f
+            1 -> 0.34f
+            else -> 0.26f
+        }
+        _roomSize.value = defaultSize
+        _roomDamping.value = defaultDamp
         bridge.setRoomMode(clamped)
+    }
+
+    override fun setRoomSize(sizeScale: Float) {
+        val clamped = sizeScale.coerceIn(0.50f, 2.20f)
+        _roomSize.value = clamped
+        bridge.setRoomSize(clamped)
+    }
+
+    override fun setRoomDamping(dampingAlpha: Float) {
+        val clamped = dampingAlpha.coerceIn(0.15f, 0.60f)
+        _roomDamping.value = clamped
+        bridge.setRoomDamping(clamped)
+    }
+
+    override fun setBassAnchorEnabled(enabled: Boolean) {
+        _bassAnchorEnabled.value = enabled
+        bridge.setBassAnchorEnabled(enabled)
+    }
+
+    override fun loadExternalHrtfFile(path: String): Boolean {
+        pendingExternalHrtfPath = path
+        if (!initialized) return File(path).exists()
+        val ok = bridge.loadExternalHrtfFile(path)
+        if (ok) {
+            _hrtfDatasetIndex.value = 1
+        }
+        return ok
+    }
+
+    override fun useBuiltInHrtf() {
+        pendingExternalHrtfPath = null
+        _hrtfDatasetIndex.value = 0
+        if (initialized) {
+            bridge.useBuiltInHrtf()
+        }
     }
 
     override fun startAlgorithmicPath(path: SpatialPath) {

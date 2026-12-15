@@ -204,6 +204,53 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomMode(JNIEnv*,
     }
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_loadExternalHrtfFile(JNIEnv* env, jobject, jstring path) {
+    if (!gAudioPlayer || !gAudioPlayer->getSpatializerNode() || !path) {
+        return JNI_FALSE;
+    }
+    const char* utf = env->GetStringUTFChars(path, nullptr);
+    if (!utf) return JNI_FALSE;
+    bool ok = gAudioPlayer->getSpatializerNode()->loadExternalHrtfFile(utf);
+    env->ReleaseStringUTFChars(path, utf);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_useBuiltInHrtf(JNIEnv*, jobject) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->useBuiltInHrtf();
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setStereoSpreadDeg(JNIEnv*, jobject, jfloat spreadDeg) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->setStereoSpreadDeg(spreadDeg);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomSize(JNIEnv*, jobject, jfloat sizeScale) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->setRoomSize(sizeScale);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomDamping(JNIEnv*, jobject, jfloat dampingAlpha) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->setRoomDamping(dampingAlpha);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setBassAnchorEnabled(JNIEnv*, jobject, jboolean enabled) {
+    if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {
+        gAudioPlayer->getSpatializerNode()->setBassAnchorEnabled(enabled == JNI_TRUE);
+    }
+}
+
 JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_notifyOutputDeviceType(JNIEnv*, jobject, jint type) {
     if (gAudioPlayer && gAudioPlayer->getSpatializerNode()) {

@@ -59,6 +59,12 @@ class NativeSpatialEngine {
     external fun setHrtfDataset(datasetIndex: Int)
     external fun setWideStereoEnabled(enabled: Boolean)
     external fun setRoomMode(roomMode: Int)
+    external fun loadExternalHrtfFile(path: String): Boolean
+    external fun useBuiltInHrtf()
+    external fun setStereoSpreadDeg(spreadDeg: Float)
+    external fun setRoomSize(sizeScale: Float)
+    external fun setRoomDamping(dampingAlpha: Float)
+    external fun setBassAnchorEnabled(enabled: Boolean)
     external fun notifyOutputDeviceType(type: Int)
     external fun getVisualizationMetrics(): FloatArray
 }
@@ -99,6 +105,12 @@ interface SpatialBridge {
     fun setHrtfDataset(datasetIndex: Int)
     fun setWideStereoEnabled(enabled: Boolean)
     fun setRoomMode(roomMode: Int)
+    fun loadExternalHrtfFile(path: String): Boolean
+    fun useBuiltInHrtf()
+    fun setStereoSpreadDeg(spreadDeg: Float)
+    fun setRoomSize(sizeScale: Float)
+    fun setRoomDamping(dampingAlpha: Float)
+    fun setBassAnchorEnabled(enabled: Boolean)
     fun notifyOutputDeviceType(type: Int)
     fun getVisualizationMetrics(): FloatArray
 }
@@ -143,6 +155,12 @@ class OboeNativeSpatialBridge(
     override fun setHrtfDataset(datasetIndex: Int) = native.setHrtfDataset(datasetIndex)
     override fun setWideStereoEnabled(enabled: Boolean) = native.setWideStereoEnabled(enabled)
     override fun setRoomMode(roomMode: Int) = native.setRoomMode(roomMode)
+    override fun loadExternalHrtfFile(path: String): Boolean = native.loadExternalHrtfFile(path)
+    override fun useBuiltInHrtf() = native.useBuiltInHrtf()
+    override fun setStereoSpreadDeg(spreadDeg: Float) = native.setStereoSpreadDeg(spreadDeg)
+    override fun setRoomSize(sizeScale: Float) = native.setRoomSize(sizeScale)
+    override fun setRoomDamping(dampingAlpha: Float) = native.setRoomDamping(dampingAlpha)
+    override fun setBassAnchorEnabled(enabled: Boolean) = native.setBassAnchorEnabled(enabled)
     override fun notifyOutputDeviceType(type: Int) = native.notifyOutputDeviceType(type)
     override fun getVisualizationMetrics(): FloatArray = native.getVisualizationMetrics()
 }
@@ -204,6 +222,12 @@ class FakeSpatialBridge : SpatialBridge {
     override fun setHrtfDataset(datasetIndex: Int) = Unit
     override fun setWideStereoEnabled(enabled: Boolean) = Unit
     override fun setRoomMode(roomMode: Int) = Unit
+    override fun loadExternalHrtfFile(path: String): Boolean = true
+    override fun useBuiltInHrtf() = Unit
+    override fun setStereoSpreadDeg(spreadDeg: Float) = Unit
+    override fun setRoomSize(sizeScale: Float) = Unit
+    override fun setRoomDamping(dampingAlpha: Float) = Unit
+    override fun setBassAnchorEnabled(enabled: Boolean) = Unit
     override fun notifyOutputDeviceType(type: Int) { deviceType.set(type) }
     override fun getVisualizationMetrics(): FloatArray {
         val p = position.get()

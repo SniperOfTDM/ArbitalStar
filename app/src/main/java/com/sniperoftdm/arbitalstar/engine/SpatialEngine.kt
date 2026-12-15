@@ -27,7 +27,11 @@ interface SpatialEngine {
     val hrtfPinnaScale: StateFlow<Float>
     val hrtfDatasetIndex: StateFlow<Int>
     val wideStereoEnabled: StateFlow<Boolean>
+    val stereoSpreadDeg: StateFlow<Float>
     val roomMode: StateFlow<Int>
+    val roomSize: StateFlow<Float>
+    val roomDamping: StateFlow<Float>
+    val bassAnchorEnabled: StateFlow<Boolean>
     val positionMs: StateFlow<Long>
     val durationMs: StateFlow<Long>
     val eqEnabled: StateFlow<Boolean>
@@ -65,7 +69,13 @@ interface SpatialEngine {
     fun setHrtfPinnaScale(scale: Float)
     fun setHrtfDataset(datasetIndex: Int)
     fun setWideStereoEnabled(enabled: Boolean)
+    fun setStereoSpreadDeg(spreadDeg: Float)
     fun setRoomMode(roomMode: Int)
+    fun setRoomSize(sizeScale: Float)
+    fun setRoomDamping(dampingAlpha: Float)
+    fun setBassAnchorEnabled(enabled: Boolean)
+    fun loadExternalHrtfFile(path: String): Boolean
+    fun useBuiltInHrtf()
 
     fun startAlgorithmicPath(path: SpatialPath)
     fun stopAlgorithmicPath()
