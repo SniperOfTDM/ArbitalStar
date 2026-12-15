@@ -106,13 +106,19 @@ fun SpatialScreen(
     val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
     val activeEarProfile = appSettings.hrtfEarProfile
     val activeDataset = appSettings.hrtfDataset
+    val activeExternalName = appSettings.activeExternalHrtfName
     val wideStereoSpatial = appSettings.wideStereoSpatial
+    val stereoSpreadDeg = appSettings.stereoSpreadDeg
     val spatialRoomMode = appSettings.spatialRoomMode
+    val roomSize = appSettings.roomSize
+    val roomDamping = appSettings.roomDamping
+    val bassAnchorEnabled = appSettings.bassAnchorEnabled
 
     var earTestSecondsLeft by remember { mutableIntStateOf(0) }
     var earTestJob by remember { mutableStateOf<Job?>(null) }
     var datasetPreviewLabel by remember { mutableStateOf<String?>(null) }
     var datasetPreviewJob by remember { mutableStateOf<Job?>(null) }
+    var acousticTunerExpanded by remember { mutableStateOf(false) }
 
     val accent = LocalArtworkPalette.current.accent
     val scope = rememberCoroutineScope()
@@ -318,7 +324,7 @@ fun SpatialScreen(
                     Text(
                         text = when {
                             !isHrtfEnabled -> "STEREO BYPASS"
-                            outputDeviceType.isHeadphones -> activeDataset.stageTitle
+                            outputDeviceType.isHeadphones -> activeExternalName?.uppercase() ?: "MIT KEMAR DF-EQ"
                             allowSpeakerPreview -> "SPEAKER PREVIEW · HRTF ON"
                             else -> "HRTF PAUSED · CONNECT HEADPHONES"
                         },
@@ -546,6 +552,32 @@ fun SpatialScreen(
                             Text(
                                 text = "Room: ${spatialRoomMode.label}",
                                 color = if (spatialRoomMode.nativeIndex > 0) accent else GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(
+                                    if (bassAnchorEnabled) accent.copy(alpha = 0.20f) else Color(0x14FFFFFF)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (bassAnchorEnabled) accent.copy(alpha = 0.60f) else Color(0x28FFFFFF),
+                                    shape = pillShape
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.setBassAnchorEnabled(!bassAnchorEnabled)
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (bassAnchorEnabled) "Bass Anchor ON" else "Bass Anchor",
+                                color = if (bassAnchorEnabled) accent else GlassClayTokens.TextSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -845,6 +877,128 @@ fun SpatialScreen(
                             snapZeroThreshold = 2.5f
                         )
                     }
+
+                    // Collapsible Pro Acoustic Tuner: Virtual Speaker Width, Room Size, Wall Damping & Bass Anchor
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { acousticTunerExpanded = !acousticTunerExpanded }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "PRO ACOUSTIC TUNER · WIDTH, ROOM & BASS",
+                            color = GlassClayTokens.TextMuted,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.9.sp
+                        )
+                        Text(
+                            text = if (acousticTunerExpanded) "Hide ▲" else "Tune ▼",
+                            color = accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = acousticTunerExpanded,
+                        enter = fadeIn(tween(180)) + expandVertically(),
+                        exit = fadeOut(tween(140)) + shrinkVertically()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Virtual Speaker Width",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = if (stereoSpreadDeg < 1f) "Point 8D (0°)" else "±${stereoSpreadDeg.roundToInt()}°",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                ClaySlider(
+                                    value = stereoSpreadDeg,
+                                    onValueChange = { playbackViewModel.setStereoSpreadDeg(it) },
+                                    valueRange = 0f..60f,
+                                    enabled = isHrtfEnabled,
+                                    accentColor = accent
+                                )
+                            }
+
+                            Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Room Size",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = "%.2fx".format(roomSize),
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                ClaySlider(
+                                    value = roomSize,
+                                    onValueChange = { playbackViewModel.setRoomSize(it) },
+                                    valueRange = 0.50f..2.20f,
+                                    enabled = isHrtfEnabled,
+                                    accentColor = accent
+                                )
+                            }
+
+                            Column {
+                                val wallLabel = when {
+                                    roomDamping < 0.25f -> "Dark Velvet"
+                                    roomDamping < 0.42f -> "Warm Wood"
+                                    else -> "Bright Glass"
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Wall Brightness",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = wallLabel,
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                ClaySlider(
+                                    value = roomDamping,
+                                    onValueChange = { playbackViewModel.setRoomDamping(it) },
+                                    valueRange = 0.15f..0.60f,
+                                    enabled = isHrtfEnabled,
+                                    accentColor = accent
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -924,7 +1078,7 @@ fun SpatialScreen(
                 contentPadding = PaddingValues(14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // Live HRTF Dataset Switcher (Neumann KU100 Studio vs MIT KEMAR DF-EQ)
+                    // Active HRTF Head Model (Built-in MIT KEMAR + external 128/256-tap packs)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -932,40 +1086,36 @@ fun SpatialScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "HRTF HEAD MODEL · DIFFUSE-FIELD EQ",
+                                text = "HRTF HEAD MODEL · 128 / 256-TAP ENGINE",
                                 color = GlassClayTokens.TextMuted,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 letterSpacing = 1.0.sp
                             )
                             Text(
-                                text = datasetPreviewLabel ?: activeDataset.subtitle,
+                                text = datasetPreviewLabel ?: (
+                                    activeExternalName?.let { "$it · External HRTF Extension Active" }
+                                        ?: "MIT KEMAR (DF-EQ) built-in · Extra heads available via arbital-extensions"
+                                    ),
                                 color = if (datasetPreviewLabel != null) accent else GlassClayTokens.TextSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = if (datasetPreviewLabel != null) FontWeight.SemiBold else FontWeight.Normal
                             )
                         }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HrtfDataset.entries.forEach { dataset ->
-                            val selected = activeDataset == dataset
+                        if (activeExternalName != null) {
                             ClayButton(
-                                onClick = { selectDatasetWithPreview(dataset) },
-                                isHighlighted = selected,
-                                cornerRadius = 14.dp,
-                                contentPadding = PaddingValues(vertical = 10.dp, horizontal = 8.dp),
-                                modifier = Modifier.weight(1f)
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    playbackViewModel.useBuiltInKemarHrtf()
+                                },
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = dataset.label,
-                                    color = if (selected) accent else GlassClayTokens.TextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
+                                    text = "Use KEMAR",
+                                    color = GlassClayTokens.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
