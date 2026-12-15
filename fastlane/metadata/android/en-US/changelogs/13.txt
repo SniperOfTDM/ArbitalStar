@@ -1,0 +1,5 @@
+ArbitalStar v1.2.1 — Extensions 8D Connection & Calibration Hotfix:
+- Fixed 8D spatial engine not connecting or moving when opening Extensions Store, Blind 5-Head Wizard, or Ear Calibrate from Settings or Onboarding.
+- Fixed Blind 5-Head Wizard and Calibrate overwriting your music queue with a dry demo track — now keeps your own music playing (or resumes it) with live 3D Dome Orbit and an instant Hold Stereo A/B button right inside the Extensions Hub.
+- Upgraded SONICOM 10-Step Directional Ping Game to fire a crisp 48 kHz broadband 3D pinna-localization ping in pure Point 8D (0° spread, dry acoustic room) without touching your music queue, restoring your track and spatial settings automatically on exit.
+- Added live 8D/Headphone/Speaker status indicator + 1-tap Enable 8D bar at the top of the Extensions Hub, plus a live "Try" preview button on every HUTUBS human KNN match.
