@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
+import com.sniperoftdm.arbitalstar.ui.common.ClaySlider
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
@@ -166,18 +165,14 @@ fun SoundTuningCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
-                Slider(
+                ClaySlider(
                     value = playbackSpeed,
                     onValueChange = { raw ->
                         val snapped = (raw * 20f).roundToInt() / 20f
                         onSpeedChange(snapped.coerceIn(0.5f, 2.0f))
                     },
                     valueRange = 0.5f..2.0f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = accent,
-                        activeTrackColor = accent,
-                        inactiveTrackColor = Color(0x28FFFFFF)
-                    )
+                    accentColor = accent
                 )
             }
 
@@ -211,18 +206,15 @@ fun SoundTuningCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
-                Slider(
+                ClaySlider(
                     value = audioBalance,
                     onValueChange = { raw ->
                         val snapped = if (abs(raw) < 0.04f) 0f else raw
                         onBalanceChange(snapped.coerceIn(-1f, 1f))
                     },
                     valueRange = -1f..1f,
-                    colors = SliderDefaults.colors(
-                        thumbColor = accent,
-                        activeTrackColor = accent,
-                        inactiveTrackColor = Color(0x28FFFFFF)
-                    )
+                    accentColor = accent,
+                    snapZeroThreshold = 0.04f
                 )
             }
 
