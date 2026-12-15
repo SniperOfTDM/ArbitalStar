@@ -1,0 +1,4 @@
+- Critical C++20 SPSC RingAudioBuffer fix: replaced racing dual-index clear() during seek with monotonic 64-bit read/write positions and a producer-only atomic discard mark (eliminates stale/garbage audio repeats after seeking and passes ThreadSanitizer concurrent seek stress tests)
+- Critical OboeAudioPlayer thread-safety fix: replaced asynchronous requestStop() with synchronous stop() before freeing MediaCodecDecoder slots so onAudioReady() can never dereference a destroyed decoder on rapid skip/stop
+- Critical decoder UAF guard: protected seekTo(), isTrackFinished(), load(), and getAudioSessionId() with mStreamMutex against concurrent stop/gapless teardown
+- Added multi-threaded TSan stress test for concurrent RingAudioBuffer seeks and hardened GitLab TSan CI runner
