@@ -1,0 +1,6 @@
+ArbitalStar v1.2.0 — Extensions Store, Blind 5-Head Setup Wizard & Ear Calibrators:
+- In-App Extensions Hub (SniperOfTDM/arbital-extensions + custom repo URL + local .bin import) with SHA-256 verification and user-accepted third-party disclaimer.
+- Blind 5-Head Setup Wizard (re-toggleable from Onboarding, 8D Spatial, or Settings): audition 5 hidden 48 kHz DF-EQ acoustic heads live (KU100, FABIAN Torso, B&K HATS, HUTUBS Human, SONICOM Human), star your favorites, and install multiple picks.
+- SONICOM 10-Step 5-Dot Directional Ping Game: localize binaural sweeps across 5 positions (Left, Front, Overhead, Behind, Right) to match your best perceptual archetype out of 8 real human clusters.
+- HUTUBS Visual KNN Ear Matcher: dial in Head Width, Ear Height, and Pinna Flare to compute your closest anthropometric human HRTF match out of 16 real subjects.
+- Community EQ & 3D Stages tab: browse and apply 36 AutoEQ headphone profiles and 6 curated 3D soundstage presets with one tap.
