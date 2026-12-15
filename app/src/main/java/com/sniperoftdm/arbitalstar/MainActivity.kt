@@ -14,18 +14,33 @@ import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
+import com.sniperoftdm.arbitalstar.ui.common.DynamicIslandPill
 import com.sniperoftdm.arbitalstar.ui.common.FirstRunGuideOverlay
 import com.sniperoftdm.arbitalstar.ui.details.TrackDetailsScreen
 import com.sniperoftdm.arbitalstar.ui.equalizer.EqualizerScreen
 import com.sniperoftdm.arbitalstar.ui.library.LibraryScreen
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalNavGraph
+import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
+import com.sniperoftdm.arbitalstar.ui.navigation.FloatingGlassNavPill
 import com.sniperoftdm.arbitalstar.ui.permission.AudioPermissionGate
 import com.sniperoftdm.arbitalstar.ui.player.PlayerScreen
 import com.sniperoftdm.arbitalstar.ui.settings.SettingsScreen
@@ -33,11 +48,13 @@ import com.sniperoftdm.arbitalstar.ui.spatial.ExtensionHubTab
 import com.sniperoftdm.arbitalstar.ui.spatial.HrtfExtensionsOverlay
 import com.sniperoftdm.arbitalstar.ui.spatial.SpatialScreen
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTheme
+import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
 import com.sniperoftdm.arbitalstar.ui.viewmodel.EqViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.LibraryViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
 import com.sniperoftdm.arbitalstar.ui.wheel.WheelScreen
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -71,14 +88,71 @@ class MainActivity : ComponentActivity() {
             val currentArtwork by playbackViewModel.currentArtwork.collectAsStateWithLifecycle()
             val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
             val outputDeviceType by appContainer.spatialEngine.outputDeviceType.collectAsStateWithLifecycle()
+            val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
             var onboardingExtensionTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
 
-            GlassClayTheme(artworkPalette = currentArtwork.palette) {
+            val isLiquidGlass = appSettings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS
+            val showFloatingPillBar = isLiquidGlass && appSettings.liquidGlassNavStyle == LiquidGlassNavStyle.GLASS_PILL_BAR
+            val rootBackdrop = rememberLayerBackdrop()
+            val navController = rememberNavController()
+            val navBackStackEntry by navController.currentBackStackEntryAsState()
+            val currentRoute = navBackStackEntry?.destination?.route
+
+            // Optional in-app Dynamic Island Pill feedback for Liquid Glass mode
+            var islandText by remember { mutableStateOf("") }
+            var islandColor by remember { mutableStateOf(IosGlassTokens.Green) }
+            var islandVisible by remember { mutableStateOf(false) }
+            var islandBootstrapped by remember { mutableStateOf(false) }
+            var islandTriggerNonce by remember { mutableStateOf(0) }
+
+            LaunchedEffect(
+                isHrtfEnabled,
+                appSettings.activeExternalHrtfName,
+                outputDeviceType,
+                appSettings.uiThemeStyle
+            ) {
+                if (!islandBootstrapped) {
+                    islandBootstrapped = true
+                    return@LaunchedEffect
+                }
+                if (appSettings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS && appSettings.liquidGlassIslandPill) {
+                    val hrtfLabel = appSettings.activeExternalHrtfName ?: "MIT KEMAR"
+                    islandText = when {
+                        isHrtfEnabled -> "8D Live · $hrtfLabel"
+                        outputDeviceType.isHeadphones -> "Headphones · Stereo"
+                        else -> "Stereo Output"
+                    }
+                    islandColor = if (isHrtfEnabled) IosGlassTokens.Green else IosGlassTokens.Blue
+                    islandTriggerNonce++
+                }
+            }
+            LaunchedEffect(islandTriggerNonce) {
+                if (islandTriggerNonce > 0) {
+                    islandVisible = true
+                    delay(2600L)
+                    islandVisible = false
+                }
+            }
+
+            GlassClayTheme(
+                artworkPalette = currentArtwork.palette,
+                uiThemeStyle = appSettings.uiThemeStyle,
+                liquidGlassAccentMode = appSettings.liquidGlassAccentMode,
+                liquidGlassNavStyle = appSettings.liquidGlassNavStyle,
+                liquidGlassIslandPill = appSettings.liquidGlassIslandPill
+            ) {
                 AudioPermissionGate(
                     onPermissionGranted = { playbackViewModel.onPermissionGranted() }
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
+                    // Screen content recorded into rootBackdrop so sibling FloatingGlassNavPill refracts it safely
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (showFloatingPillBar) Modifier.layerBackdrop(rootBackdrop) else Modifier)
+                    ) {
                     ArbitalNavGraph(
+                        navController = navController,
                         playerContent = { onOpenWheel, onOpenLibrary, onOpenSettings, onOpenTrackDetails, onOpenArtist, onOpenAlbum ->
                             PlayerScreen(
                                 playbackViewModel = playbackViewModel,
@@ -148,6 +222,51 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     )
+                    }
+
+                    val pillVisibleOnRoute = showFloatingPillBar &&
+                        onboardingExtensionTab == null &&
+                        appSettings.hasSeenOnboarding &&
+                        currentRoute in setOf(
+                            ArbitalRoutes.PLAYER,
+                            ArbitalRoutes.LIBRARY,
+                            ArbitalRoutes.SPATIAL,
+                            ArbitalRoutes.EQUALIZER,
+                            ArbitalRoutes.SETTINGS
+                        )
+                    if (pillVisibleOnRoute) {
+                        FloatingGlassNavPill(
+                            currentRoute = currentRoute,
+                            backdrop = rootBackdrop,
+                            onSelectRoute = { target ->
+                                if (target == ArbitalRoutes.PLAYER) {
+                                    navController.popBackStack(ArbitalRoutes.PLAYER, inclusive = false)
+                                } else {
+                                    navController.navigate(target) {
+                                        popUpTo(ArbitalRoutes.PLAYER) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+
+                    if (isLiquidGlass && appSettings.liquidGlassIslandPill) {
+                        DynamicIslandPill(
+                            visible = islandVisible,
+                            text = islandText,
+                            accentColor = islandColor,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 6.dp)
+                        )
+                    }
 
                     if (!appSettings.hasSeenOnboarding) {
                         FirstRunGuideOverlay(
