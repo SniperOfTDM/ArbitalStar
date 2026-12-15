@@ -79,9 +79,25 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "true")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"github\"")
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_SELF_UPDATER", "false")
+            buildConfigField("String", "DISTRIBUTION_CHANNEL", "\"fdroid\"")
+        }
+    }
+
     buildFeatures {
         compose = true
         prefab = true
+        buildConfig = true
     }
 
     dependenciesInfo {
