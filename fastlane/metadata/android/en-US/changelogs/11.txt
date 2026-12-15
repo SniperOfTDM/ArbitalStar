@@ -1,0 +1,5 @@
+- Modular 256-tap C++20 HRTF engine: supports dynamic lock-free hot-swapping of external 128-tap and 256-tap 48 kHz .bin HRTF packs (FABIAN torso, B&K HATS, KU100, HUTUBS, SONICOM via SniperOfTDM/arbital-extensions) with zero audio-thread allocations
+- Removed bundled KU100 dataset from core APK (only MIT KEMAR ships inside the APK for a lighter, 100% F-Droid-clean build)
+- Optional Bass Anchor (<100 Hz stereo sub-bass lock, OFF by default) so deep bass stays rock-solid while >100 Hz orbits in 3D
+- Collapsible Pro Acoustic Tuner in Spatial Screen: continuous Virtual Speaker Width (0-60 deg), Room Size (0.50x-2.20x), and Wall Brightness (Dark Velvet to Bright Glass)
+- Expanded C++20 host DSP test suite to 14 tests (256-tap external reload, 128<->256-tap live crossfade, Bass Anchor sub-bass isolation, ASan/UBSan + TSan)
