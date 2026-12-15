@@ -1,0 +1,5 @@
+Hotfix release for Liquid Glass stability and shuffle playback:
+- Fixed a critical album cover carousel bug where toggling Shuffle rapidly triggered a runaway auto-skip loop across the queue.
+- Deduplicated and throttled foreground media notification updates to prevent Android NotificationManager rate-limit shedding.
+- Eliminated nested full-screen backdrop layers and lazy-attached Liquid Glass switch/slider lens shaders to eliminate GPU context timeouts and BLASTBufferQueue frame stalls.
+- Floating Glass Nav Pill now hides cleanly when full-screen overlays (Extensions Hub / Setup Wizard) are open.
