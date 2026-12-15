@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import com.sniperoftdm.arbitalstar.ArbitalStarApp
 import com.sniperoftdm.arbitalstar.MainActivity
 import com.sniperoftdm.arbitalstar.R
@@ -25,8 +26,20 @@ class PlaybackMediaService : Service() {
     private val controller: MediaSessionController
         get() = (application as ArbitalStarApp).container.mediaSessionController
 
+    private data class NotificationSignature(
+        val trackId: Long,
+        val title: String,
+        val artist: String,
+        val album: String,
+        val isPlaying: Boolean,
+        val artIdentity: Int
+    )
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isForeground = false
+    private var lastPostedSignature: NotificationSignature? = null
+    private var lastNotifyElapsedMs: Long = 0L
+    private var pendingRefreshRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -77,10 +90,45 @@ class PlaybackMediaService : Service() {
     private fun refreshNotificationOnMain(isPlaying: Boolean) {
         val track = controller.currentTrack
         if (track == null) {
+            cancelPendingRefresh()
+            lastPostedSignature = null
             stopForegroundCompat(removeNotification = true)
             stopSelf()
             return
         }
+
+        val art = controller.currentArtBitmap
+        val sig = NotificationSignature(
+            trackId = track.id,
+            title = track.title,
+            artist = track.artistName,
+            album = track.albumName,
+            isPlaying = isPlaying,
+            artIdentity = if (art != null && !art.isRecycled) System.identityHashCode(art) else 0
+        )
+
+        val needsForegroundStart = isPlaying && !isForeground
+        if (!needsForegroundStart && sig == lastPostedSignature && isForeground == isPlaying) {
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        val sinceLastMs = now - lastNotifyElapsedMs
+        if (!needsForegroundStart && sinceLastMs < MIN_NOTIFY_INTERVAL_MS) {
+            cancelPendingRefresh()
+            val delayMs = (MIN_NOTIFY_INTERVAL_MS - sinceLastMs).coerceAtLeast(16L)
+            val runnable = Runnable {
+                pendingRefreshRunnable = null
+                refreshNotificationOnMain(controller.currentIsPlaying)
+            }
+            pendingRefreshRunnable = runnable
+            mainHandler.postDelayed(runnable, delayMs)
+            return
+        }
+
+        cancelPendingRefresh()
+        lastPostedSignature = sig
+        lastNotifyElapsedMs = now
 
         val notification = buildMediaNotification(
             title = track.title,
@@ -116,6 +164,11 @@ class PlaybackMediaService : Service() {
         }
     }
 
+    private fun cancelPendingRefresh() {
+        pendingRefreshRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingRefreshRunnable = null
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         runCatching {
@@ -129,6 +182,8 @@ class PlaybackMediaService : Service() {
     }
 
     override fun onDestroy() {
+        cancelPendingRefresh()
+        lastPostedSignature = null
         if (activeInstance === this) {
             activeInstance = null
         }
@@ -250,5 +305,6 @@ class PlaybackMediaService : Service() {
 
         private const val CHANNEL_ID = "arbital_now_playing"
         private const val NOTIFICATION_ID = 4201
+        private const val MIN_NOTIFY_INTERVAL_MS = 220L
     }
 }
