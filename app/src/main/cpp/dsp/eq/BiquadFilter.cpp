@@ -1,4 +1,5 @@
 #include "BiquadFilter.h"
+#include <algorithm>
 #include <cmath>
 
 #ifndef M_PI
@@ -11,9 +12,20 @@ BiquadFilter::BiquadFilter()
     : mB0(1.0f), mB1(0.0f), mB2(0.0f), mA1(0.0f), mA2(0.0f), mZ1(0.0f), mZ2(0.0f) {}
 
 void BiquadFilter::setPeakingEQ(float sampleRate, float centerFreq, float gainDb, float q) {
-    float A = std::pow(10.0f, gainDb / 40.0f);
-    float w0 = 2.0f * static_cast<float>(M_PI) * centerFreq / sampleRate;
-    float alpha = std::sin(w0) / (2.0f * q);
+    float sr = std::max(8000.0f, sampleRate);
+    // Bypass any band at or above 45% Nyquist (e.g. 14 kHz band on 22.05/24 kHz streams) to guarantee IIR stability
+    if (centerFreq >= sr * 0.45f) {
+        setCoefficients(1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
+
+    float fc = std::clamp(centerFreq, 20.0f, sr * 0.45f);
+    float safeQ = std::max(0.1f, q);
+    float safeGain = std::clamp(gainDb, -24.0f, 24.0f);
+
+    float A = std::pow(10.0f, safeGain / 40.0f);
+    float w0 = 2.0f * static_cast<float>(M_PI) * fc / sr;
+    float alpha = std::sin(w0) / (2.0f * safeQ);
     float cosW0 = std::cos(w0);
 
     float a0 = 1.0f + alpha / A;

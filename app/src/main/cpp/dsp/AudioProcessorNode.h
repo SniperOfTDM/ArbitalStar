@@ -18,6 +18,10 @@ public:
     void setEnabled(bool enabled) { mEnabled.store(enabled, std::memory_order_relaxed); }
     bool isEnabled() const { return mEnabled.load(std::memory_order_relaxed); }
 
+    // Nodes that perform click-free bypass crossfades can override this so DspChain
+    // still lets them finish their fade-out after setEnabled(false).
+    virtual bool wantsProcessWhenBypassed() const { return false; }
+
 protected:
     std::atomic<bool> mEnabled{true};
 };

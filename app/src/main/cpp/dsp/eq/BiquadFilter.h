@@ -8,6 +8,7 @@ public:
 
     void setPeakingEQ(float sampleRate, float centerFreq, float gainDb, float q);
     float process(float in);
+    void reset() { mZ1 = 0.0f; mZ2 = 0.0f; }
 
     void setCoefficients(float b0, float b1, float b2, float a1, float a2);
     void getCoefficients(float& b0, float& b1, float& b2, float& a1, float& a2) const;

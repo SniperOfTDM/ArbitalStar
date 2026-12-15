@@ -20,7 +20,7 @@ public:
 
     void process(float* buffer, int32_t numFrames, int32_t numChannels) {
         for (auto& node : mNodes) {
-            if (node->isEnabled()) {
+            if (node->isEnabled() || node->wantsProcessWhenBypassed()) {
                 node->process(buffer, numFrames, numChannels);
             }
         }
