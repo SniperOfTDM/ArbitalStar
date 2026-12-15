@@ -26,9 +26,49 @@
 #ifndef KEMAR_BIN_PATH
 #define KEMAR_BIN_PATH "app/src/main/assets/hrtf/kemar_full.bin"
 #endif
-#ifndef KU100_BIN_PATH
-#define KU100_BIN_PATH "app/src/main/assets/hrtf/ku100_df.bin"
-#endif
+
+namespace {
+// Creates a valid synthetic 256-tap 48 kHz HRTF binary file for host-side external-loader & 256-tap tests.
+std::string createSynthetic256TapHrtf() {
+    const std::string path = "synthetic_256tap_test.bin";
+    constexpr uint32_t kIrLen = 256;
+    constexpr uint32_t kSr = 48000;
+    struct Dir { float el; float az; };
+    const Dir dirs[] = {
+        {0.0f, 0.0f}, {0.0f, 45.0f}, {0.0f, 90.0f}, {0.0f, 135.0f},
+        {0.0f, 180.0f}, {0.0f, 225.0f}, {0.0f, 270.0f}, {0.0f, 315.0f},
+        {60.0f, 0.0f}, {90.0f, 0.0f}, {-60.0f, 0.0f}, {-90.0f, 0.0f}
+    };
+    const uint32_t count = static_cast<uint32_t>(sizeof(dirs) / sizeof(dirs[0]));
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(&count), 4);
+    out.write(reinterpret_cast<const char*>(&kIrLen), 4);
+    out.write(reinterpret_cast<const char*>(&kSr), 4);
+    std::vector<int16_t> irL(kIrLen), irR(kIrLen);
+    for (uint32_t i = 0; i < count; ++i) {
+        std::fill(irL.begin(), irL.end(), int16_t{0});
+        std::fill(irR.begin(), irR.end(), int16_t{0});
+        float azRad = dirs[i].az * 3.14159265f / 180.0f;
+        float elRad = dirs[i].el * 3.14159265f / 180.0f;
+        float lat = std::cos(elRad) * std::sin(azRad); // +1 right, -1 left
+        int delayL = 24 + static_cast<int>(std::round(lat * 14.0f));
+        int delayR = 24 - static_cast<int>(std::round(lat * 14.0f));
+        float gainL = 0.60f - 0.38f * lat;
+        float gainR = 0.60f + 0.38f * lat;
+        irL[delayL] = static_cast<int16_t>(gainL * 24000.0f);
+        irR[delayR] = static_cast<int16_t>(gainR * 24000.0f);
+        // Add a realistic 256-tap torso reflection at tap ~170 to exercise full 256-tap FIR
+        irL[170] = static_cast<int16_t>(gainL * 3200.0f);
+        irR[174] = static_cast<int16_t>(gainR * 3200.0f);
+        out.write(reinterpret_cast<const char*>(&dirs[i].el), 4);
+        out.write(reinterpret_cast<const char*>(&dirs[i].az), 4);
+        out.write(reinterpret_cast<const char*>(irL.data()), kIrLen * sizeof(int16_t));
+        out.write(reinterpret_cast<const char*>(irR.data()), kIrLen * sizeof(int16_t));
+    }
+    out.close();
+    return path;
+}
+} // namespace
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 namespace {
@@ -281,18 +321,22 @@ void testHrtfDatabase() {
     }
     expect(energy(interpL) > 1e-4 && energy(interpR) > 1e-4, "Off-grid resampled HRIR had unexpectedly low energy");
 
-    // Verify secondary Neumann KU100 DF-EQ full-sphere dataset loads & lateralizes accurately
-    arbiter::HrtfDatabase kuDb;
-    bool kuLoaded = kuDb.loadFromFile(KU100_BIN_PATH);
-    expect(kuLoaded, std::string("Failed to load Neumann KU100 dataset from ") + KU100_BIN_PATH);
-    if (kuLoaded) {
-        kuDb.getInterpolatedHrir(90.0f, 0.0f, interpL.data(), interpR.data(), 128, 48000);
-        expect(energy(interpR) > energy(interpL), "KU100: expected right ear louder than left at +90 deg");
-        kuDb.getInterpolatedHrir(270.0f, 0.0f, interpL.data(), interpR.data(), 128, 48000);
-        expect(energy(interpL) > energy(interpR), "KU100: expected left ear louder than right at 270 deg");
-        // Verify full-sphere overhead (+90) and nadir (-90) are finite and non-zero
-        kuDb.getInterpolatedHrir(0.0f, -90.0f, interpL.data(), interpR.data(), 128, 48000);
-        expect(energy(interpL) > 1e-4 && energy(interpR) > 1e-4, "KU100: nadir -90 deg HRIR had unexpectedly low energy");
+    // Verify dynamic 256-tap external dataset loads, zero-pads cleanly, & lateralizes accurately
+    const std::string ext256Path = createSynthetic256TapHrtf();
+    arbiter::HrtfDatabase extDb;
+    bool extLoaded = extDb.loadFromFile(ext256Path.c_str());
+    expect(extLoaded, "Failed to load synthetic 256-tap external HRTF");
+    if (extLoaded) {
+        expect(extDb.getIrLength() == 256, "Expected 256-tap IR length on external HRTF");
+        std::vector<float> extL(256), extR(256);
+        extDb.getInterpolatedHrir(90.0f, 0.0f, extL.data(), extR.data(), 256, 48000);
+        expect(energy(extR) > energy(extL), "256-tap external: expected right ear louder than left at +90 deg");
+        extDb.getInterpolatedHrir(270.0f, 0.0f, extL.data(), extR.data(), 256, 48000);
+        expect(energy(extL) > energy(extR), "256-tap external: expected left ear louder than right at 270 deg");
+        // Verify 256-tap tail reflection (> tap 128) is preserved!
+        double tailEnergy = 0.0;
+        for (int k = 128; k < 256; ++k) tailEnergy += static_cast<double>(extR[k]) * extR[k];
+        expect(tailEnergy > 1e-4, "256-tap external: tail beyond tap 128 was dropped");
     }
 }
 
@@ -311,7 +355,9 @@ void testSpatializerCrossfades() {
     bool ok = node.initFromFile(KEMAR_BIN_PATH, kBlock, kSr);
     expect(ok, "SpatializerNode::initFromFile failed");
     if (!ok) return;
-    expect(node.loadSecondaryFromFile(KU100_BIN_PATH), "SpatializerNode::loadSecondaryFromFile(KU100) failed");
+    const std::string ext256Path = createSynthetic256TapHrtf();
+    expect(node.loadExternalHrtfFile(ext256Path.c_str()), "SpatializerNode::loadExternalHrtfFile(256-tap) failed");
+    node.useBuiltInHrtf();
 
     node.configure(kSr, 2);
     node.setAudioGlazeEnabled(true);
@@ -331,15 +377,21 @@ void testSpatializerCrossfades() {
         if (b == 15) node.setSphericalPosition(90.0f, 0.0f, 1.5f);
         if (b == 24) node.setWideStereoEnabled(false); // switch Wide 3D -> Point 8D
         if (b == 30) node.setSphericalPosition(180.0f, 60.0f, 1.8f);
-        if (b == 36) node.setHrtfDataset(1); // live click-free swap to Neumann KU100
+        if (b == 36) node.setHrtfDataset(1); // live click-free swap 128-tap KEMAR -> 256-tap external
         if (b == 40) node.setRoomMode(2);    // Studio -> Hall externalizer
         if (b == 42) node.setEnhancedElevationEnabled(true);
-        if (b == 48) node.setWideStereoEnabled(true); // switch back Point 8D -> Wide 3D
+        if (b == 45) node.setBassAnchorEnabled(true); // live click-free Bass Anchor ON
+        if (b == 48) node.setStereoSpreadDeg(45.0f);  // continuous spread widening
         if (b == 52) node.setSpatializerEnabled(false); // bypass fade-out
         if (b == 56) node.setRoomMode(0);    // Hall -> Dry
-        if (b == 60) node.setHrtfDataset(0); // swap back to DF-EQ MIT KEMAR
+        if (b == 60) node.useBuiltInHrtf();  // swap back 256-tap -> 128-tap KEMAR
         if (b == 64) node.setSpatializerEnabled(true);  // bypass fade-in
-        if (b == 70) node.setRoomMode(1);    // Dry -> Studio
+        if (b == 70) {
+            node.setRoomMode(1);
+            node.setRoomSize(1.35f);
+            node.setRoomDamping(0.28f);
+            node.setBassAnchorEnabled(false);
+        }
 
         for (int i = 0; i < kBlock; ++i) {
             float s = kAmp * std::sin(2.0f * static_cast<float>(kPi) * kFreq *
@@ -419,8 +471,11 @@ void testZeroAllocAudioCallback() {
         float az = static_cast<float>((b * 7) % 360);
         float el = 60.0f * std::sin(static_cast<float>(b) * 0.08f);
         spatialPtr->setSphericalPosition(az, el, 1.4f);
-        spatialPtr->setWideStereoEnabled((b % 40) < 25);
+        spatialPtr->setStereoSpreadDeg(static_cast<float>((b * 3) % 60));
         spatialPtr->setRoomMode(b % 3);
+        spatialPtr->setRoomSize(0.75f + 0.02f * static_cast<float>(b % 50));
+        spatialPtr->setRoomDamping(0.20f + 0.01f * static_cast<float>(b % 30));
+        spatialPtr->setBassAnchorEnabled((b % 30) < 15);
         gainPtr->setVolume(0.85f);
         for (int i = 0; i < kBlock; ++i) {
             float s = 0.25f * std::sin(2.0f * static_cast<float>(kPi) * 330.0f * static_cast<float>(b * kBlock + i) / static_cast<float>(kSr));
@@ -654,9 +709,9 @@ void testDualSourceStereoSeparation() {
 
     arbiter::SpatializerNode node;
     expect(node.initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "DualStereo: KEMAR load failed");
-    expect(node.loadSecondaryFromFile(KU100_BIN_PATH), "DualStereo: KU100 load failed");
+    const std::string ext256Path = createSynthetic256TapHrtf();
+    expect(node.loadExternalHrtfFile(ext256Path.c_str()), "DualStereo: external 256-tap load failed");
     node.configure(kSr, 2);
-    node.setHrtfDataset(1); // Neumann KU100
     node.setWideStereoEnabled(true);
     node.setRoomMode(0); // Dry so pure +/-30 deg HRIR ILD is measured
     node.setSphericalPosition(0.0f, 0.0f, 1.5f);
@@ -843,6 +898,52 @@ void testRingAudioBufferConcurrentSeekClear() {
               << ", monotonic frames verified = " << totalRead << "\n";
 }
 
+// -----------------------------------------------------------------------------
+// 14. Bass Anchor (<100 Hz sub-bass stays centered while >100 Hz orbits in 3D)
+// -----------------------------------------------------------------------------
+void testBassAnchorSubBassLock() {
+    std::cout << "Running testBassAnchorSubBassLock...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    auto measureIldDb = [&](float freqHz, bool bassAnchor) {
+        arbiter::SpatializerNode node;
+        expect(node.initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "BassAnchor: KEMAR load failed");
+        node.configure(kSr, 2);
+        node.setRoomMode(0);
+        node.setWideStereoEnabled(false); // Point 8D at hard +90 deg Right
+        node.setBassAnchorEnabled(bassAnchor);
+        node.setSphericalPosition(90.0f, 0.0f, 1.4f);
+        node.setSpatializerEnabled(true);
+
+        std::vector<float> buf(kBlock * 2);
+        double eL = 0.0, eR = 0.0;
+        int sampleIndex = 0;
+        for (int b = 0; b < 40; ++b) {
+            for (int i = 0; i < kBlock; ++i) {
+                float s = 0.35f * std::sin(2.0f * static_cast<float>(kPi) * freqHz *
+                                           static_cast<float>(sampleIndex++) / static_cast<float>(kSr));
+                buf[i * 2] = s;
+                buf[i * 2 + 1] = s;
+            }
+            node.process(buf.data(), kBlock, 2);
+            if (b >= 20) {
+                for (int i = 0; i < kBlock; ++i) {
+                    eL += static_cast<double>(buf[i * 2]) * buf[i * 2];
+                    eR += static_cast<double>(buf[i * 2 + 1]) * buf[i * 2 + 1];
+                }
+            }
+        }
+        return 10.0 * std::log10(std::max(eR, 1e-12) / std::max(eL, 1e-12));
+    };
+
+    double subAnchoredIld = measureIldDb(55.0f, true);
+    double hiAnchoredIld = measureIldDb(2000.0f, true);
+    expect(std::abs(subAnchoredIld) < 2.2, "Expected 55 Hz sub-bass anchored near center (|ILD|<2.2 dB), got " + std::to_string(subAnchoredIld));
+    expect(hiAnchoredIld > 5.0, "Expected 2 kHz tone to still lateralize hard-right with Bass Anchor ON, got " + std::to_string(hiAnchoredIld));
+    std::cout << "  Bass Anchor ON @ +90 deg: 55 Hz ILD=" << subAnchoredIld << " dB, 2 kHz ILD=+" << hiAnchoredIld << " dB\n";
+}
+
 } // namespace
 
 int main() {
@@ -859,6 +960,7 @@ int main() {
     testLowSampleRateEqAndToggleContinuity();
     testRingAudioBufferWrapAround();
     testRingAudioBufferConcurrentSeekClear();
+    testBassAnchorSubBassLock();
 
     if (gFailures > 0) {
         std::cerr << "\nDSP unit tests FAILED with " << gFailures << " failure(s).\n";
