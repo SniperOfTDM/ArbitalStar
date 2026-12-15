@@ -69,10 +69,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
 import com.sniperoftdm.arbitalstar.app.ArtworkLoader
+import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.library.model.Track
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
+import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalLiquidGlassNavStyle
+import com.sniperoftdm.arbitalstar.ui.theme.LocalScreenBackdrop
+import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
 import kotlin.math.PI
 import kotlin.math.abs
@@ -88,6 +99,14 @@ fun AmbientGradientBackground(
     palette: TrackArtworkPalette = LocalArtworkPalette.current,
     accentGlow: Boolean = true
 ) {
+    if (LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(IosGlassTokens.Bg)
+        )
+        return
+    }
     val infinite = rememberInfiniteTransition(label = "ambientOrbs")
     val phase by infinite.animateFloat(
         initialValue = 0f,
@@ -199,6 +218,29 @@ fun GlassCard(
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable BoxScope.() -> Unit
 ) {
+    if (LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS) {
+        val iosRadius = if (cornerRadius >= 20.dp) IosGlassTokens.CardRadius else cornerRadius
+        val iosShape = RoundedCornerShape(iosRadius)
+        val iosBg = if (backgroundColor == GlassClayTokens.GlassBg || backgroundColor == GlassClayTokens.GlassBgSubtle) {
+            IosGlassTokens.Card
+        } else {
+            IosGlassTokens.Card
+        }
+        val iosBorder = if (borderColor == GlassClayTokens.GlassBorder) {
+            IosGlassTokens.Separator.copy(alpha = 0.55f)
+        } else {
+            borderColor.copy(alpha = 0.72f)
+        }
+        Box(
+            modifier = modifier
+                .clip(iosShape)
+                .background(iosBg)
+                .border(width = 0.75.dp, color = iosBorder, shape = iosShape)
+                .padding(contentPadding),
+            content = content
+        )
+        return
+    }
     val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
@@ -247,6 +289,48 @@ fun ClayButton(
     val accent = LocalArtworkPalette.current.accent
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+
+    if (LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS) {
+        val iosScale by animateFloatAsState(
+            targetValue = if (pressed && enabled) 1.04f else 1f,
+            animationSpec = spring(dampingRatio = 0.55f, stiffness = 500f),
+            label = "iosBtnScale"
+        )
+        val iosShape = RoundedCornerShape(cornerRadius)
+        val iosBg = when {
+            isAccent -> accent
+            isHighlighted -> IosGlassTokens.Selected
+            pressed -> IosGlassTokens.Selected
+            else -> IosGlassTokens.Raised
+        }
+        Row(
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = iosScale
+                    scaleY = iosScale
+                    alpha = if (enabled) 1f else 0.45f
+                }
+                .clip(iosShape)
+                .background(iosBg)
+                .border(
+                    width = 0.75.dp,
+                    color = if (isAccent) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.08f),
+                    shape = iosShape
+                )
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick
+                )
+                .padding(contentPadding),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
+        return
+    }
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.94f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.65f),
@@ -350,6 +434,20 @@ fun ClayCircleButton(
     contentDescription: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
+    if (LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS) {
+        LiquidGlassCircleButton(
+            onClick = onClick,
+            size = size,
+            backdrop = LocalScreenBackdrop.current,
+            modifier = modifier,
+            isAccent = isAccent,
+            isActive = isActive,
+            enabled = enabled,
+            contentDescription = contentDescription,
+            content = content
+        )
+        return
+    }
     val accent = LocalArtworkPalette.current.accent
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -463,6 +561,16 @@ fun ClayToggleSwitch(
     enabled: Boolean = true,
     contentDescription: String? = null
 ) {
+    if (LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS) {
+        LiquidSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            enabled = enabled,
+            contentDescription = contentDescription
+        )
+        return
+    }
     val accent = LocalArtworkPalette.current.accent
     val haptic = LocalHapticFeedback.current
     val knobOffset by animateDpAsState(
@@ -567,6 +675,19 @@ fun ClaySlider(
     accentColor: Color = LocalArtworkPalette.current.accent,
     snapZeroThreshold: Float = 0f
 ) {
+    if (LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS) {
+        LiquidCapsuleSlider(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            valueRange = valueRange,
+            enabled = enabled,
+            onValueChangeFinished = onValueChangeFinished,
+            accentColor = accentColor,
+            snapZeroThreshold = snapZeroThreshold
+        )
+        return
+    }
     val haptic = LocalHapticFeedback.current
     var trackWidthPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
@@ -807,30 +928,35 @@ fun MiniPlayerBar(
     modifier: Modifier = Modifier
 ) {
     val accent = LocalArtworkPalette.current.accent
+    val isLiquid = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+    val hasBottomPillBar = isLiquid && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
+    val screenBackdrop = LocalScreenBackdrop.current
     val morphProgress by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = tween(180),
         label = "miniPlayMorph"
     )
 
-    GlassCard(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 22.dp,
-        backgroundColor = Color(0xCC0D1324),
-        borderColor = accent.copy(alpha = if (isPlaying) 0.36f else 0.20f),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-    ) {
+    val containerModifier = if (hasBottomPillBar) {
+        modifier.padding(bottom = 72.dp).fillMaxWidth()
+    } else {
+        modifier.fillMaxWidth()
+    }
+
+    val miniContent: @Composable BoxScope.() -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            ClayCircleButton(
-                onClick = onBack,
-                size = 34.dp,
-                contentDescription = "Back"
-            ) {
-                AppIcons.ChevronLeft(color = GlassClayTokens.TextPrimary, size = 16.dp)
+            if (!hasBottomPillBar) {
+                ClayCircleButton(
+                    onClick = onBack,
+                    size = 34.dp,
+                    contentDescription = "Back"
+                ) {
+                    AppIcons.ChevronLeft(color = GlassClayTokens.TextPrimary, size = 16.dp)
+                }
             }
 
             Row(
@@ -899,7 +1025,7 @@ fun MiniPlayerBar(
                 ) {
                     AppIcons.PlayPauseMorph(
                         progress = morphProgress,
-                        color = GlassClayTokens.TextOnAccent,
+                        color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -920,13 +1046,42 @@ fun MiniPlayerBar(
                 ) {
                     Text(
                         text = "Demo",
-                        color = GlassClayTokens.TextOnAccent,
+                        color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
         }
+    }
+
+    if (isLiquid && screenBackdrop != null) {
+        val pillShape = RoundedCornerShape(999.dp)
+        Box(
+            modifier = containerModifier
+                .drawBackdrop(
+                    backdrop = screenBackdrop,
+                    shape = { pillShape },
+                    effects = {
+                        vibrancy()
+                        blur(12.dp.toPx())
+                        lens(14.dp.toPx(), 28.dp.toPx())
+                    },
+                    highlight = { Highlight.Default },
+                    onDrawSurface = { drawRect(IosGlassTokens.Card.copy(alpha = 0.64f)) }
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            content = miniContent
+        )
+    } else {
+        GlassCard(
+            modifier = containerModifier,
+            cornerRadius = if (isLiquid) 999.dp else 22.dp,
+            backgroundColor = if (isLiquid) IosGlassTokens.Card.copy(alpha = 0.92f) else Color(0xCC0D1324),
+            borderColor = if (isLiquid) Color.White.copy(alpha = 0.14f) else accent.copy(alpha = if (isPlaying) 0.36f else 0.20f),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            content = miniContent
+        )
     }
 }
 
