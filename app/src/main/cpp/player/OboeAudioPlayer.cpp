@@ -449,6 +449,12 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         return got;
     };
 
+    // Sync dynamic decoder sample rate (e.g. HE-AAC / SBR reporting 24 kHz in header then 48 kHz after decode)
+    const int liveDecSr = activeDecoder->getSampleRate();
+    if (liveDecSr > 0 && liveDecSr != mDecoderSampleRate.load(std::memory_order_relaxed)) {
+        mDecoderSampleRate.store(liveDecSr, std::memory_order_release);
+    }
+
     const float speed = std::clamp(mPlaybackSpeed.load(std::memory_order_relaxed), 0.5f, 2.0f);
     const int decSr = mDecoderSampleRate.load(std::memory_order_relaxed);
     const int outSr = mSampleRate.load(std::memory_order_relaxed);

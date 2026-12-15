@@ -177,7 +177,9 @@ void MediaCodecDecoder::decodeLoop() {
                     static_cast<uint64_t>(ptsUs < 0 ? 0 : ptsUs),
                     mSawInputEOS ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0
                 );
-                AMediaExtractor_advance(mExtractor);
+                if (!mSawInputEOS) {
+                    AMediaExtractor_advance(mExtractor);
+                }
             } else if (bufIdx < 0 && bufIdx != AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
                 if (++consecutiveErrors >= kMaxConsecutiveErrors) {
                     LOGE("Aborting corrupt input stream after %d codec errors (code=%zd)", consecutiveErrors, bufIdx);
@@ -211,12 +213,12 @@ void MediaCodecDecoder::decodeLoop() {
                                 std::memcpy(&v, ptr + sampleIndex * 4, 4);
                                 return v;
                             }
-                            case 21: { // ENCODING_PCM_24BIT_PACKED (little-endian signed 24-bit)
+                            case 21: { // ENCODING_PCM_24BIT_PACKED (little-endian signed 24-bit, unsigned shift avoids UB)
                                 const uint8_t* p = ptr + sampleIndex * 3;
-                                int32_t s = (static_cast<int32_t>(p[0]) << 8) |
-                                            (static_cast<int32_t>(p[1]) << 16) |
-                                            (static_cast<int32_t>(p[2]) << 24);
-                                return static_cast<float>(s >> 8) / 8388608.0f;
+                                uint32_t u = (static_cast<uint32_t>(p[0]) << 8) |
+                                             (static_cast<uint32_t>(p[1]) << 16) |
+                                             (static_cast<uint32_t>(p[2]) << 24);
+                                return static_cast<float>(static_cast<int32_t>(u) >> 8) / 8388608.0f;
                             }
                             case 22: { // ENCODING_PCM_32BIT
                                 int32_t s = 0;
@@ -274,7 +276,11 @@ void MediaCodecDecoder::decodeLoop() {
                 if (outSr > 0) {
                     mSampleRate.store(outSr, std::memory_order_release);
                 }
-                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &mChannelCount);
+                int32_t outCh = mChannelCount;
+                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &outCh);
+                if (outCh > 0) {
+                    mChannelCount = outCh;
+                }
                 AMediaFormat_getInt32(format, "pcm-encoding", &mPcmEncoding);
                 AMediaFormat_delete(format);
                 LOGI("Decoder output format changed: %d Hz, %d ch, pcm=%d",

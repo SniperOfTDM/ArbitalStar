@@ -13,6 +13,8 @@ namespace arbiter {
  */
 class NormalizerNode : public AudioProcessorNode {
 public:
+    NormalizerNode() { setEnabled(false); }
+
     void configure(int32_t sampleRate, int32_t channels) override {
         (void)channels;
         float sr = static_cast<float>(std::max(8000, sampleRate));
@@ -27,16 +29,10 @@ public:
         mCurrentGain = 1.0f;
     }
 
-    void setEnabled(bool enabled) {
-        mEnabled.store(enabled, std::memory_order_relaxed);
-    }
-
-    bool isEnabled() const {
-        return mEnabled.load(std::memory_order_relaxed);
-    }
+    bool wantsProcessWhenBypassed() const override { return true; }
 
     void process(float* buffer, int32_t numFrames, int32_t numChannels) override {
-        const bool enabled = mEnabled.load(std::memory_order_relaxed);
+        const bool enabled = isEnabled();
         if (!enabled && std::fabs(mCurrentGain - 1.0f) < 1e-4f) {
             return;
         }
@@ -85,7 +81,6 @@ private:
     static constexpr float kMinGain = 0.45f;           // ~ -7 dB
     static constexpr float kMaxGain = 2.15f;           // ~ +6.6 dB
 
-    std::atomic<bool> mEnabled{false};
     float mRmsCoeff = 0.9999f;
     float mGainAttackCoeff = 0.9995f;
     float mGainReleaseCoeff = 0.9999f;
