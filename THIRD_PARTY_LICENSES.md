@@ -1,7 +1,5 @@
 # Third-Party Licenses & Attributions
 
-
-
 ---
 
 ## 1. MIT Media Lab KEMAR HRTF Dataset (Diffuse-Field Equalized)
@@ -13,12 +11,9 @@
 
 ---
 
-## 2. TH Köln Neumann KU100 Spherical HRIR Compilation (Diffuse-Field Equalized)
-- **Bundled asset:** `app/src/main/assets/hrtf/ku100_df.bin` (minimum-phase diffuse-field equalized 128-tap, 16-bit PCM, 48 kHz binary table covering 557 uniform full-sphere directions from `-90°` to `+90°` elevation, extracted from `HRIR_L2702.sofa`)
-- **Author:** Benjamin Bernschütz (Audio Group Cologne, TH Köln — University of Applied Sciences, 2013)
-- **Reference:** *"A Spherical Far Field HRIR/HRTF Compilation of the Neumann KU 100"*, Proceedings of the 40th Italian (AIA) Annual Conference on Acoustics and the 39th German Annual Conference on Acoustics (DAGA), 2013
-- **Source:** https://zenodo.org/records/3928296
-- **License:** Creative Commons Attribution 3.0 Unported (`CC-BY-3.0`)
+## 2. Optional User-Installed Extension Packs
+Additional HRTF head models (Neumann KU100, TU-Berlin FABIAN, B&K HATS, HUTUBS, SONICOM), community AutoEQ profiles, and soundstage presets are **not bundled** inside the ArbitalStar APK. Their upstream licenses, citations, and user-responsibility terms live in the external extension registry:
+- https://github.com/SniperOfTDM/arbital-extensions/blob/main/DISCLAIMER.md
 
 ---
 
