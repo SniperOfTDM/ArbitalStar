@@ -6,6 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -106,6 +110,11 @@ fun HrtfExtensionsOverlay(
     val extensions = playbackViewModel.extensionsManager
     val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
     val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
+    val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
+    val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
+    val outputDeviceType by playbackViewModel.outputDeviceType.collectAsStateWithLifecycle()
+    val allowSpeakerPreview by playbackViewModel.allowSpeakerPreview.collectAsStateWithLifecycle()
+    var isHoldingStereoAB by remember { mutableStateOf(false) }
 
     var activeTab by remember { mutableStateOf(initialTab) }
     var manifest by remember { mutableStateOf<ExtensionManifest?>(null) }
@@ -119,9 +128,12 @@ fun HrtfExtensionsOverlay(
     var customRepoUrl by remember { mutableStateOf(extensions.getRegistryBaseUrl()) }
     var showRepoSettings by remember { mutableStateOf(false) }
 
-    // Clean up any temporary preview packs if user closes overlay without installing
+    // Cleanly restore persisted HRTF, stop any audition orbit / calibration ping, and clear temp files on dismiss
     DisposableEffect(Unit) {
         onDispose {
+            playbackViewModel.stopCalibrationPingSession()
+            playbackViewModel.stopAuditionSweep()
+            playbackViewModel.restorePersistedHrtf()
             extensions.clearTempPreviews()
         }
     }
@@ -244,6 +256,129 @@ fun HrtfExtensionsOverlay(
                 }
             }
 
+            // Live 8D Audio Engine Status + Instant Play/Pause + Hold Stereo A/B Bar
+            val isSpeakerLocked = !outputDeviceType.isHeadphones && !allowSpeakerPreview
+            val is8dActiveNow = isHrtfEnabled && !isSpeakerLocked && !isHoldingStereoAB
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 16.dp,
+                borderColor = if (is8dActiveNow) accent.copy(alpha = 0.50f) else Color(0x55FFB020),
+                backgroundColor = if (is8dActiveNow) accent.copy(alpha = 0.10f) else Color(0x1AFFB020),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = when {
+                                    isHoldingStereoAB -> "STEREO A/B · DRY BYPASS HELD"
+                                    isSpeakerLocked -> "SPEAKER OUTPUT · 8D BYPASSED"
+                                    isHrtfEnabled -> "8D HRTF LIVE · ${if (outputDeviceType.isHeadphones) "HEADPHONES" else "SPEAKER PREVIEW"}"
+                                    else -> "8D HRTF OFF · TAP TO CONNECT"
+                                },
+                                color = if (is8dActiveNow) accent else Color(0xFFFFD070),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.7.sp
+                            )
+                            Text(
+                                text = currentItem?.track?.title ?: "No track loaded (tap Play to start audition)",
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (isPlaying) {
+                                        playbackViewModel.togglePlay()
+                                    } else {
+                                        playbackViewModel.ensureAudioPlayingForAudition()
+                                    }
+                                },
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (isPlaying) "Pause" else "Play",
+                                    color = GlassClayTokens.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (isSpeakerLocked) {
+                                ClayButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        playbackViewModel.setAllowSpeakerPreview(true)
+                                        playbackViewModel.setSpatialEnabled(true)
+                                    },
+                                    isAccent = true,
+                                    cornerRadius = 999.dp,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "Enable 8D",
+                                        color = GlassClayTokens.TextOnAccent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else if (!isHrtfEnabled) {
+                                ClayButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        playbackViewModel.setSpatialEnabled(true)
+                                    },
+                                    isAccent = true,
+                                    cornerRadius = 999.dp,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "Turn 8D ON",
+                                        color = GlassClayTokens.TextOnAccent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (isHoldingStereoAB) accent else Color(0x22FFFFFF))
+                                        .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                                        .pointerInput(Unit) {
+                                            awaitEachGesture {
+                                                awaitFirstDown(requireUnconsumed = false)
+                                                isHoldingStereoAB = true
+                                                playbackViewModel.setSpatialEnabled(false)
+                                                waitForUpOrCancellation()
+                                                isHoldingStereoAB = false
+                                                playbackViewModel.setSpatialEnabled(true)
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isHoldingStereoAB) "Stereo" else "Hold A/B",
+                                        color = if (isHoldingStereoAB) GlassClayTokens.TextOnAccent else accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             statusBanner?.let { msg ->
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -296,11 +431,12 @@ fun HrtfExtensionsOverlay(
                             onImportLocal = { localBinPicker.launch(arrayOf("application/octet-stream", "*/*")) },
                             onUseBuiltIn = {
                                 playbackViewModel.useBuiltInKemarHrtf()
-                                statusBanner = "Switched to built-in MIT KEMAR (DF-EQ)"
+                                playbackViewModel.setSpatialEnabled(true)
+                                statusBanner = "8D LIVE · Switched to built-in MIT KEMAR (128-tap DF-EQ)"
                             },
                             onActivateInstalled = { pack ->
                                 val ok = playbackViewModel.activateExternalHrtf(pack.filePath, pack.name)
-                                statusBanner = if (ok) "Activated ${pack.name}" else "Failed to load ${pack.name}"
+                                statusBanner = if (ok) "8D LIVE · Activated ${pack.name} (${pack.taps}-tap)" else "Failed to load ${pack.name}"
                             },
                             onUninstall = { pack ->
                                 if (appSettings.activeExternalHrtfPath == pack.filePath) {
@@ -694,10 +830,17 @@ private fun BlindWizardTabContent(
     val extensions = playbackViewModel.extensionsManager
 
     var hideBrandNames by remember { mutableStateOf(true) }
+    var orbitAuditionEnabled by remember { mutableStateOf(true) }
     var isDownloadingAll by remember { mutableStateOf(false) }
     var downloadStatus by remember { mutableStateOf<String?>(null) }
     var auditionReady by remember { mutableStateOf(false) }
     var revealed by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            playbackViewModel.stopAuditionSweep()
+        }
+    }
 
     val shuffledCandidates = remember { mutableStateListOf<RemoteHrtfPack>() }
     val tempPaths = remember { mutableStateMapOf<String, String>() }
@@ -776,13 +919,15 @@ private fun BlindWizardTabContent(
                             if (shuffledCandidates.isNotEmpty()) {
                                 auditionReady = true
                                 downloadStatus = null
-                                spatialViewModel?.setHrtfEnabled(true)
-                                if (!isPlaying) {
-                                    playbackViewModel.playDemoShowcase()
-                                }
+                                playbackViewModel.setSpatialEnabled(true)
+                                playbackViewModel.setSpatialEnhancedElevation(true)
+                                playbackViewModel.ensureAudioPlayingForAudition()
                                 val first = shuffledCandidates.first()
                                 auditioningId = first.id
                                 tempPaths[first.id]?.let { playbackViewModel.previewExternalHrtfTemp(it) }
+                                if (orbitAuditionEnabled) {
+                                    playbackViewModel.startAuditionDomeSweep()
+                                }
                             } else {
                                 downloadStatus = "Failed to fetch previews — check internet connection."
                             }
@@ -809,6 +954,38 @@ private fun BlindWizardTabContent(
     }
 
     if (auditionReady) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (orbitAuditionEnabled) "3D Dome Orbit running — tap Models A–E to compare" else "Stationary stage — toggle Orbit to sweep 360° + overhead",
+                color = GlassClayTokens.TextSecondary,
+                fontSize = 11.sp,
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            )
+            ClayButton(
+                onClick = {
+                    orbitAuditionEnabled = !orbitAuditionEnabled
+                    if (orbitAuditionEnabled) {
+                        playbackViewModel.startAuditionDomeSweep()
+                    } else {
+                        playbackViewModel.stopAuditionSweep()
+                    }
+                },
+                isAccent = orbitAuditionEnabled,
+                cornerRadius = 999.dp,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = if (orbitAuditionEnabled) "3D Orbit ON" else "3D Orbit OFF",
+                    color = if (orbitAuditionEnabled) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
         val codeNames = listOf("Model A", "Model B", "Model C", "Model D", "Model E")
         shuffledCandidates.forEachIndexed { idx, pack ->
             val isListening = auditioningId == pack.id
@@ -826,17 +1003,11 @@ private fun BlindWizardTabContent(
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         auditioningId = pack.id
-                        spatialViewModel?.setHrtfEnabled(true)
+                        playbackViewModel.setSpatialEnabled(true)
+                        playbackViewModel.ensureAudioPlayingForAudition()
                         tempPaths[pack.id]?.let { playbackViewModel.previewExternalHrtfTemp(it) }
-                        // Gentle 3D audition sweep so user immediately hears width + height
-                        scope.launch {
-                            spatialViewModel?.setSourceSpherical(305f, 15f, 1.5f)
-                            delay(320L)
-                            spatialViewModel?.setSourceSpherical(0f, 68f, 1.4f)
-                            delay(340L)
-                            spatialViewModel?.setSourceSpherical(55f, 15f, 1.5f)
-                            delay(320L)
-                            spatialViewModel?.setSourceSpherical(0f, 0f, 1.5f)
+                        if (orbitAuditionEnabled) {
+                            playbackViewModel.startAuditionDomeSweep()
                         }
                     },
                 cornerRadius = 16.dp,
@@ -940,6 +1111,7 @@ private fun BlindWizardTabContent(
                         }
                     }
                     extensions.clearTempPreviews()
+                    playbackViewModel.stopAuditionSweep()
                     activePack?.let { playbackViewModel.activateExternalHrtf(it.filePath, it.name) }
                     auditionReady = false
                     revealed = false
@@ -983,17 +1155,26 @@ private fun CalibrateTabContent(
     var currentTargetDot by remember { mutableStateOf(PingDot.FRONT) }
     var currentCandidateIdx by remember { mutableIntStateOf(0) }
     var correctHits by remember { mutableIntStateOf(0) }
+    var lastRoundFeedback by remember { mutableStateOf<String?>(null) }
+    var useOwnMusicForPing by remember { mutableStateOf(false) }
     val archScores = remember { mutableStateMapOf<Int, Int>() }
     val archPaths = remember { mutableStateMapOf<Int, String>() }
     var winningArchetype by remember { mutableStateOf<SonicomArchetype?>(null) }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            playbackViewModel.stopCalibrationPingSession()
+        }
+    }
+
     fun triggerPingRound(roundNum: Int) {
         if (archetypes.isEmpty()) return
         val candIdx = (roundNum - 1) % archetypes.size
-        // Prioritize front/behind/overhead tests since those expose HRTF ear mismatches fastest!
+        // Start with crystal-clear Left / Right so user immediately confirms 3D ping is active,
+        // then test Overhead, Behind & Front where ear-specific pinna cues matter most!
         val dotOrder = listOf(
-            PingDot.BEHIND, PingDot.OVERHEAD, PingDot.FRONT, PingDot.LEFT, PingDot.RIGHT,
-            PingDot.OVERHEAD, PingDot.BEHIND, PingDot.FRONT, PingDot.LEFT, PingDot.OVERHEAD
+            PingDot.LEFT, PingDot.RIGHT, PingDot.OVERHEAD, PingDot.BEHIND, PingDot.FRONT,
+            PingDot.OVERHEAD, PingDot.LEFT, PingDot.BEHIND, PingDot.RIGHT, PingDot.OVERHEAD
         )
         val target = dotOrder[(roundNum - 1) % dotOrder.size]
         currentCandidateIdx = candIdx
@@ -1001,9 +1182,29 @@ private fun CalibrateTabContent(
         pingRound = roundNum
 
         archPaths[candIdx]?.let { playbackViewModel.previewExternalHrtfTemp(it) }
-        spatialViewModel?.setHrtfEnabled(true)
-        spatialViewModel?.setEnhancedElevation(true)
-        spatialViewModel?.setSourceSpherical(target.azimuthDeg, target.elevationDeg, 1.35f)
+        playbackViewModel.setSpatialEnabled(true)
+        playbackViewModel.setSpatialEnhancedElevation(true)
+        playbackViewModel.setSpatialSourceSpherical(target.azimuthDeg, target.elevationDeg, 1.15f)
+    }
+
+    fun handlePingGuess(chosen: PingDot) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val hit = chosen == currentTargetDot
+        if (hit) {
+            correctHits++
+            archScores[currentCandidateIdx] = (archScores[currentCandidateIdx] ?: 0) + 2
+            lastRoundFeedback = "✓ Exact! (${currentTargetDot.label})"
+        } else {
+            lastRoundFeedback = "That ping was ${currentTargetDot.label} (you tapped ${chosen.label})"
+        }
+        if (pingRound < 10) {
+            triggerPingRound(pingRound + 1)
+        } else {
+            playbackViewModel.stopCalibrationPingSession()
+            val bestIdx = archScores.maxByOrNull { it.value }?.key ?: 0
+            winningArchetype = archetypes.getOrNull(bestIdx)
+            pingRound = 11
+        }
     }
 
     GlassCard(
@@ -1019,19 +1220,38 @@ private fun CalibrateTabContent(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Listen with headphones and tap which of the 5 directions you hear. We score front/back & overhead accuracy across 8 real human SONICOM archetypes to lock onto your ears.",
+                text = "Fires a pinpoint 3D broadband ping (Point 8D, dry acoustic room) from Left, Right, Front, Overhead, or Behind across 8 real human SONICOM archetypes to lock onto your ears.",
                 color = GlassClayTokens.TextSecondary,
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp
             )
 
             if (pingRound == 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (useOwnMusicForPing) "Stimulus: Your current track" else "Stimulus: 3D Broadband Pinna Ping (Best)",
+                        color = GlassClayTokens.TextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    ClayToggleSwitch(
+                        checked = !useOwnMusicForPing,
+                        onCheckedChange = { useOwnMusicForPing = !it },
+                        contentDescription = "Use broadband 3D pinna ping stimulus"
+                    )
+                }
                 ClayButton(
                     onClick = {
                         if (!disclaimerAccepted) onAcceptDisclaimer()
                         scope.launch {
                             pingLoading = true
                             winningArchetype = null
+                            lastRoundFeedback = null
                             archScores.clear()
                             archPaths.clear()
                             correctHits = 0
@@ -1055,7 +1275,7 @@ private fun CalibrateTabContent(
                                 pingLoading = false
                                 pingStatus = null
                                 if (archPaths.isNotEmpty()) {
-                                    if (!isPlaying) playbackViewModel.playDemoShowcase()
+                                    playbackViewModel.startCalibrationPingSession(useOwnMusic = useOwnMusicForPing)
                                     triggerPingRound(1)
                                 } else {
                                     pingStatus = "Could not download SONICOM archetypes."
@@ -1081,11 +1301,42 @@ private fun CalibrateTabContent(
                 }
                 pingStatus?.let { Text(it, color = accent, fontSize = 11.sp) }
             } else if (pingRound in 1..10) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Step $pingRound / 10 · Score: $correctHits",
+                        color = accent,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    ClayButton(
+                        onClick = {
+                            playbackViewModel.stopCalibrationPingSession()
+                            playbackViewModel.restorePersistedHrtf()
+                            pingRound = 0
+                            lastRoundFeedback = null
+                        },
+                        cornerRadius = 999.dp,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text("Stop", color = GlassClayTokens.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                lastRoundFeedback?.let { fb ->
+                    Text(
+                        text = fb,
+                        color = if (fb.startsWith("✓")) Color(0xFF10F5A0) else GlassClayTokens.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
                 Text(
-                    text = "Step $pingRound / 10 · Where is the sound coming from?",
-                    color = accent,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold
+                    text = "Tap where the ping is coming from around your head:",
+                    color = GlassClayTokens.TextMuted,
+                    fontSize = 11.sp
                 )
                 // Interactive 5-Dot Spatial Layout (Top=Front, Center=Overhead, Left/Right, Bottom=Behind)
                 Column(
@@ -1093,56 +1344,17 @@ private fun CalibrateTabContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    PingDotButton(PingDot.FRONT, accent) { chosen ->
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val hit = chosen == currentTargetDot
-                        if (hit) {
-                            correctHits++
-                            archScores[currentCandidateIdx] = (archScores[currentCandidateIdx] ?: 0) + 2
-                        }
-                        if (pingRound < 10) triggerPingRound(pingRound + 1)
-                        else {
-                            val bestIdx = archScores.maxByOrNull { it.value }?.key ?: 0
-                            winningArchetype = archetypes.getOrNull(bestIdx)
-                            pingRound = 11
-                        }
-                    }
+                    PingDotButton(PingDot.FRONT, accent) { handlePingGuess(it) }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         listOf(PingDot.LEFT, PingDot.OVERHEAD, PingDot.RIGHT).forEach { dot ->
-                            PingDotButton(dot, accent) { chosen ->
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                val hit = chosen == currentTargetDot
-                                if (hit) {
-                                    correctHits++
-                                    archScores[currentCandidateIdx] = (archScores[currentCandidateIdx] ?: 0) + 2
-                                }
-                                if (pingRound < 10) triggerPingRound(pingRound + 1)
-                                else {
-                                    val bestIdx = archScores.maxByOrNull { it.value }?.key ?: 0
-                                    winningArchetype = archetypes.getOrNull(bestIdx)
-                                    pingRound = 11
-                                }
-                            }
+                            PingDotButton(dot, accent) { handlePingGuess(it) }
                         }
                     }
-                    PingDotButton(PingDot.BEHIND, accent) { chosen ->
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        val hit = chosen == currentTargetDot
-                        if (hit) {
-                            correctHits++
-                            archScores[currentCandidateIdx] = (archScores[currentCandidateIdx] ?: 0) + 2
-                        }
-                        if (pingRound < 10) triggerPingRound(pingRound + 1)
-                        else {
-                            val bestIdx = archScores.maxByOrNull { it.value }?.key ?: 0
-                            winningArchetype = archetypes.getOrNull(bestIdx)
-                            pingRound = 11
-                        }
-                    }
+                    PingDotButton(PingDot.BEHIND, accent) { handlePingGuess(it) }
                 }
             } else {
                 // Results card
@@ -1205,6 +1417,7 @@ private fun CalibrateTabContent(
     var earSizeNorm by remember { mutableFloatStateOf(0.5f) }
     var earFlareNorm by remember { mutableFloatStateOf(0.5f) }
     var hutubsBusyId by remember { mutableStateOf<String?>(null) }
+    var hutubsPreviewingId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         extensions.fetchHutubsTable().onSuccess { hutubsTable = it }
@@ -1223,7 +1436,7 @@ private fun CalibrateTabContent(
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Adjust your head & outer ear proportions — Euclidean KNN matches you against real measured HUTUBS human subjects (CC-BY-4.0) and downloads only your exact match (~450 KB).",
+                text = "Adjust your head & outer ear proportions — Euclidean KNN matches you against real measured HUTUBS human subjects (CC-BY-4.0). Tap Preview to audition live in 3D before installing.",
                 color = GlassClayTokens.TextSecondary,
                 fontSize = 11.5.sp,
                 lineHeight = 16.sp
@@ -1253,19 +1466,25 @@ private fun CalibrateTabContent(
                     letterSpacing = 0.8.sp
                 )
                 topMatches.forEach { (subject, pct) ->
+                    val isPreviewing = hutubsPreviewingId == subject.id
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x14FFFFFF))
+                            .background(if (isPreviewing) accent.copy(alpha = 0.16f) else Color(0x14FFFFFF))
+                            .border(
+                                1.dp,
+                                if (isPreviewing) accent.copy(alpha = 0.65f) else Color.Transparent,
+                                RoundedCornerShape(12.dp)
+                            )
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                             Text(
                                 text = "HUTUBS ${subject.subjectId.uppercase()} · $pct% Match",
-                                color = GlassClayTokens.TextPrimary,
+                                color = if (isPreviewing) accent else GlassClayTokens.TextPrimary,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -1276,36 +1495,72 @@ private fun CalibrateTabContent(
                                 fontSize = 10.5.sp
                             )
                         }
-                        ClayButton(
-                            onClick = {
-                                if (!disclaimerAccepted) onAcceptDisclaimer()
-                                scope.launch {
-                                    hutubsBusyId = subject.id
-                                    extensions.downloadHrtfFile(
-                                        id = subject.id,
-                                        displayName = "HUTUBS ${subject.subjectId.uppercase()}",
-                                        license = "CC-BY-4.0",
-                                        relativePath = subject.path,
-                                        expectedSha256 = subject.sha256,
-                                        toTempCache = false
-                                    ).onSuccess { pack ->
-                                        playbackViewModel.activateExternalHrtf(pack.filePath, pack.name)
-                                        onInstalledAndActivated("Calibrated & activated ${pack.name} ($pct% match)")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ClayButton(
+                                onClick = {
+                                    if (!disclaimerAccepted) onAcceptDisclaimer()
+                                    scope.launch {
+                                        hutubsBusyId = subject.id
+                                        extensions.downloadHrtfFile(
+                                            id = subject.id,
+                                            displayName = "HUTUBS ${subject.subjectId.uppercase()}",
+                                            license = "CC-BY-4.0",
+                                            relativePath = subject.path,
+                                            expectedSha256 = subject.sha256,
+                                            toTempCache = true
+                                        ).onSuccess { pack ->
+                                            hutubsPreviewingId = subject.id
+                                            playbackViewModel.previewExternalHrtfTemp(pack.filePath)
+                                            playbackViewModel.ensureAudioPlayingForAudition()
+                                            playbackViewModel.startAuditionDomeSweep()
+                                        }
+                                        hutubsBusyId = null
                                     }
-                                    hutubsBusyId = null
-                                }
-                            },
-                            enabled = hutubsBusyId == null,
-                            isAccent = true,
-                            cornerRadius = 999.dp,
-                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (hutubsBusyId == subject.id) "..." else "Install",
-                                color = GlassClayTokens.TextOnAccent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                                },
+                                enabled = hutubsBusyId == null,
+                                isHighlighted = isPreviewing,
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (isPreviewing) "Live" else "Try",
+                                    color = if (isPreviewing) accent else GlassClayTokens.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            ClayButton(
+                                onClick = {
+                                    if (!disclaimerAccepted) onAcceptDisclaimer()
+                                    scope.launch {
+                                        hutubsBusyId = subject.id
+                                        extensions.downloadHrtfFile(
+                                            id = subject.id,
+                                            displayName = "HUTUBS ${subject.subjectId.uppercase()}",
+                                            license = "CC-BY-4.0",
+                                            relativePath = subject.path,
+                                            expectedSha256 = subject.sha256,
+                                            toTempCache = false
+                                        ).onSuccess { pack ->
+                                            playbackViewModel.stopAuditionSweep()
+                                            playbackViewModel.activateExternalHrtf(pack.filePath, pack.name)
+                                            onInstalledAndActivated("Calibrated & activated ${pack.name} ($pct% match)")
+                                        }
+                                        hutubsBusyId = null
+                                    }
+                                },
+                                enabled = hutubsBusyId == null,
+                                isAccent = true,
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (hutubsBusyId == subject.id) "..." else "Install",
+                                    color = GlassClayTokens.TextOnAccent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
