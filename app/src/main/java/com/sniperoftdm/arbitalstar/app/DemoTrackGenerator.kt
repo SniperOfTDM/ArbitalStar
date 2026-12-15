@@ -192,6 +192,68 @@ class DemoTrackGenerator(private val context: Context) {
         writeWav16Stereo(file, sampleRate, pcm)
     }
 
+    /**
+     * Generates a 16-second 48 kHz broadband 3D pinna-localization ping WAV designed
+     * specifically for the SONICOM 10-step directional ping game.
+     * Rich 1-14 kHz transient energy exposes front/back & overhead pinna notches clearly.
+     */
+    suspend fun ensureCalibrationPingTrack(): File = withContext(Dispatchers.IO) {
+        val dir = File(context.cacheDir, "demo_audio").apply { mkdirs() }
+        val pingFile = File(dir, "calibration_ping_3d_v1.wav")
+        if (!pingFile.exists() || pingFile.length() < 44_100L) {
+            generateCalibrationPingWav(pingFile, durationSec = 16)
+        }
+        pingFile
+    }
+
+    private fun generateCalibrationPingWav(file: File, durationSec: Int) {
+        val sampleRate = 48_000
+        val totalFrames = sampleRate * durationSec
+        val pcm = ShortArray(totalFrames * 2)
+        val pulsePeriod = 0.80 // crisp ping every 800 ms
+        var noiseState = 0x51A7F3B1L
+        var prevNoise = 0.0
+
+        for (i in 0 until totalFrames) {
+            val t = i.toDouble() / sampleRate
+            val localT = t % pulsePeriod
+
+            noiseState = (noiseState * 1664525L + 1013904223L) and 0xFFFFFFFFL
+            val white = (noiseState.toDouble() / 0xFFFFFFFFL.toDouble()) * 2.0 - 1.0
+            // Slight high-pass tilt emphasizes 4-14 kHz pinna elevation/front-back cues
+            val brightNoise = white - 0.35 * prevNoise
+            prevNoise = white
+
+            // Primary broadband click + woody resonant ping at t=0s, subtle echo tap at t=0.14s
+            val burst1Env = exp(-localT * 42.0) * (localT / 0.0025).coerceAtMost(1.0)
+            val tap2T = (localT - 0.14).coerceAtLeast(0.0)
+            val burst2Env = if (localT >= 0.14) exp(-tap2T * 55.0) * (tap2T / 0.002).coerceAtMost(1.0) * 0.55 else 0.0
+
+            val tone1 = (
+                sin(2.0 * PI * 784.0 * localT) * 0.45 +
+                    sin(2.0 * PI * 1568.0 * localT) * 0.25 +
+                    sin(2.0 * PI * 3136.0 * localT) * 0.15
+                ) * exp(-localT * 18.0) * (localT / 0.002).coerceAtMost(1.0)
+
+            val tone2 = if (localT >= 0.14) {
+                (sin(2.0 * PI * 1046.5 * tap2T) * 0.35 + sin(2.0 * PI * 2093.0 * tap2T) * 0.18) *
+                    exp(-tap2T * 24.0) * (tap2T / 0.002).coerceAtMost(1.0) * 0.55
+            } else {
+                0.0
+            }
+
+            // Broadband burst is equal L=R so Point 8D HRTF supplies 100% pure directional ITD/ILD/pinna cues
+            val noiseBurst = brightNoise * (burst1Env * 0.42 + burst2Env * 0.34)
+            val edgeEnv = (t / 0.02).coerceAtMost(1.0) * ((durationSec - t) / 0.05).coerceAtMost(1.0)
+            val sample = ((noiseBurst + tone1 * 0.40 + tone2 * 0.32) * edgeEnv).coerceIn(-0.92, 0.92)
+            val s16 = (sample * 32767.0).toInt().toShort()
+            pcm[i * 2] = s16
+            pcm[i * 2 + 1] = s16
+        }
+
+        writeWav16Stereo(file, sampleRate, pcm)
+    }
+
     private fun writeWav16Stereo(file: File, sampleRate: Int, pcm: ShortArray) {
         val dataBytes = pcm.size * 2
         val byteRate = sampleRate * 2 * 2

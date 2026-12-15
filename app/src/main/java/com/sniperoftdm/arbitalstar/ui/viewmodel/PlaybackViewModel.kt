@@ -99,6 +99,8 @@ class PlaybackViewModel(
     val positionMs: StateFlow<Long> = spatialEngine.positionMs
     val durationMs: StateFlow<Long> = spatialEngine.durationMs
     val isHrtfEnabled: StateFlow<Boolean> = spatialEngine.isEnabled
+    val outputDeviceType: StateFlow<com.sniperoftdm.arbitalstar.engine.OutputDeviceType> = spatialEngine.outputDeviceType
+    val allowSpeakerPreview: StateFlow<Boolean> = spatialEngine.allowSpeakerPreview
     val eqEnabled: StateFlow<Boolean> = spatialEngine.eqEnabled
     val audioBalance: StateFlow<Float> = spatialEngine.balance
     val playbackSpeed: StateFlow<Float> = spatialEngine.playbackSpeed
@@ -168,6 +170,13 @@ class PlaybackViewModel(
     private var preloadedNextTrackId: Long = Long.MIN_VALUE
     @Volatile
     private var preloadedGaplessUid: String? = null
+    @Volatile
+    private var isCalibrationPingActive: Boolean = false
+    private var savedBeforePingSpreadDeg: Float = 30f
+    private var savedBeforePingRoomMode: Int = 1
+    private var savedBeforePingEnhancedElev: Boolean = false
+    private var savedBeforePingPosMs: Long = 0L
+    private var savedBeforePingWasPlaying: Boolean = false
     private var consecutiveLoadFailures = 0
     @Volatile
     private var isRestoringSession = false
@@ -282,6 +291,13 @@ class PlaybackViewModel(
 
         spatialEngine.setOnTrackCompletedListener {
             backgroundScope.launch {
+                if (isCalibrationPingActive) {
+                    engineMutex.withLock {
+                        spatialEngine.seekTo(0L)
+                        spatialEngine.start()
+                    }
+                    return@launch
+                }
                 if (_sleepTimer.value.stopAfterCurrentTrack) {
                     _sleepTimer.value = _sleepTimer.value.copy(stopAfterCurrentTrack = false)
                     spatialEngine.pause()
@@ -929,6 +945,7 @@ class PlaybackViewModel(
         val ok = spatialEngine.loadExternalHrtfFile(path)
         if (ok) {
             settingsStore.setActiveExternalHrtf(path, displayName)
+            spatialEngine.setEnabled(true)
         }
         return ok
     }
@@ -941,7 +958,157 @@ class PlaybackViewModel(
 
     /** Temporarily auditions a downloaded .bin pack without overwriting persisted user selection. */
     fun previewExternalHrtfTemp(path: String): Boolean {
-        return spatialEngine.loadExternalHrtfFile(path)
+        val ok = spatialEngine.loadExternalHrtfFile(path)
+        if (ok) {
+            spatialEngine.setEnabled(true)
+        }
+        return ok
+    }
+
+    /** Restores whatever HRTF pack the user permanently selected (or built-in MIT KEMAR) after closing temp previews. */
+    fun restorePersistedHrtf() {
+        val savedPath = settingsStore.settings.value.activeExternalHrtfPath
+        if (!savedPath.isNullOrBlank() && java.io.File(savedPath).exists()) {
+            spatialEngine.loadExternalHrtfFile(savedPath)
+        } else {
+            spatialEngine.useBuiltInHrtf()
+        }
+    }
+
+    fun setSpatialEnabled(enabled: Boolean) {
+        spatialEngine.setEnabled(enabled)
+    }
+
+    fun setAllowSpeakerPreview(allow: Boolean) {
+        spatialEngine.setAllowSpeakerPreview(allow)
+    }
+
+    fun setSpatialEnhancedElevation(enhanced: Boolean) {
+        spatialEngine.setEnhancedElevation(enhanced)
+    }
+
+    fun setSpatialSourceSpherical(azimuthDeg: Float, elevationDeg: Float, distanceM: Float) {
+        spatialEngine.setSourcePosition(azimuthDeg, elevationDeg, distanceM)
+    }
+
+    /**
+     * Smooth 3D Dome Orbit directly on spatialEngine (works from Spatial, Settings & Onboarding)
+     * so users immediately hear azimuth width, front/back depth, AND overhead height during blind audition.
+     */
+    fun startAuditionDomeSweep() {
+        spatialEngine.setEnabled(true)
+        val steps = 36
+        val keyframes = (0 until steps).map { idx ->
+            val frac = idx.toFloat() / steps.toFloat()
+            val az = frac * 360f
+            val el = (kotlin.math.sin(frac * 2.0 * kotlin.math.PI) * 52.0 + 18.0).toFloat()
+            SpatialKeyframe(
+                position = SphericalPosition(az, el, 1.45f).toCartesian(),
+                durationMs = 240L,
+                transitionProfile = TransitionProfile.GLIDE
+            )
+        }
+        spatialEngine.startAlgorithmicPath(
+            SpatialPath(
+                keyframes = keyframes,
+                loopBehavior = LoopBehavior.LOOP,
+                name = "Blind Audition 3D Dome",
+                config = GeneratorConfig(
+                    seed = 120L,
+                    stepCount = steps,
+                    positionMode = PositionMode.FREE_RANGE,
+                    transitionProfile = TransitionProfile.GLIDE,
+                    speedMultiplier = 1.0f
+                )
+            )
+        )
+    }
+
+    fun stopAuditionSweep() {
+        spatialEngine.stopAlgorithmicPath()
+        spatialEngine.setSourcePosition(0f, 0f, 1.5f)
+    }
+
+    /**
+     * Ensures audio is playing for live HRTF audition without destroying the user's real music queue.
+     * - Already playing: keep playing their track
+     * - Paused with a loaded track: resume their track
+     * - Empty queue: fall back to the built-in 8D demo track
+     */
+    fun ensureAudioPlayingForAudition() {
+        spatialEngine.setEnabled(true)
+        if (spatialEngine.isPlaying.value) return
+        if (queueManager.currentItem.value != null) {
+            togglePlay()
+        } else {
+            playDemoShowcase()
+        }
+    }
+
+    /**
+     * Enters pinpoint Point-8D calibration mode with a crisp 48 kHz broadband 3D pinna-localization
+     * ping stimulus WITHOUT modifying the user's queue.
+     */
+    fun startCalibrationPingSession(useOwnMusic: Boolean = false) {
+        if (!isCalibrationPingActive) {
+            savedBeforePingSpreadDeg = spatialEngine.stereoSpreadDeg.value
+            savedBeforePingRoomMode = spatialEngine.roomMode.value
+            savedBeforePingEnhancedElev = spatialEngine.enhancedElevation.value
+            savedBeforePingPosMs = spatialEngine.getPositionMs()
+            savedBeforePingWasPlaying = spatialEngine.isPlaying.value
+        }
+        spatialEngine.stopAlgorithmicPath()
+        spatialEngine.setEnabled(true)
+        spatialEngine.setStereoSpreadDeg(0f) // Pure Point 8D for razor-sharp Left/Front/Overhead/Behind/Right
+        spatialEngine.setRoomMode(0)         // Dry acoustic room so reflections never blur direction
+        spatialEngine.setEnhancedElevation(true)
+
+        if (useOwnMusic && queueManager.currentItem.value != null) {
+            isCalibrationPingActive = false
+            if (!spatialEngine.isPlaying.value) togglePlay()
+            return
+        }
+
+        isCalibrationPingActive = true
+        viewModelScope.launch {
+            val pingFile = runCatching { demoTrackGenerator.ensureCalibrationPingTrack() }.getOrNull()
+                ?: return@launch
+            engineMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    spatialEngine.loadTrack(
+                        uri = "file://${pingFile.absolutePath}",
+                        startPositionMs = 0L,
+                        autoPlay = true
+                    )
+                }
+            }
+        }
+    }
+
+    /** Exits calibration ping mode cleanly, restoring spread, room, elevation, and the user's previous song. */
+    fun stopCalibrationPingSession() {
+        val wasPing = isCalibrationPingActive
+        isCalibrationPingActive = false
+        spatialEngine.setStereoSpreadDeg(savedBeforePingSpreadDeg)
+        spatialEngine.setRoomMode(savedBeforePingRoomMode)
+        spatialEngine.setEnhancedElevation(savedBeforePingEnhancedElev)
+        spatialEngine.setSourcePosition(0f, 0f, 1.5f)
+        if (wasPing) {
+            val prevItem = queueManager.currentItem.value
+            viewModelScope.launch {
+                if (prevItem != null) {
+                    loadTrackIntoEngine(
+                        item = prevItem,
+                        startPositionMs = savedBeforePingPosMs.coerceAtLeast(0L),
+                        autoPlay = savedBeforePingWasPlaying
+                    )
+                } else {
+                    engineMutex.withLock {
+                        withContext(Dispatchers.IO) { spatialEngine.stop() }
+                    }
+                }
+            }
+        }
     }
 
     fun applyCommunityAutoEq(profile: com.sniperoftdm.arbitalstar.app.CommunityAutoEqProfile) {

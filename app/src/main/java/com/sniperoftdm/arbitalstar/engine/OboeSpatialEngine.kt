@@ -257,6 +257,7 @@ class OboeSpatialEngine(
             bridge.setRoomSize(_roomSize.value)
             bridge.setRoomDamping(_roomDamping.value)
             bridge.setBassAnchorEnabled(_bassAnchorEnabled.value)
+            syncNativeSpatialEnabled()
         } else {
             closeCurrentPfd()
             abandonAudioFocus()
@@ -474,10 +475,13 @@ class OboeSpatialEngine(
     }
 
     override fun loadExternalHrtfFile(path: String): Boolean {
-        pendingExternalHrtfPath = path
-        if (!initialized) return File(path).exists()
+        if (!initialized) {
+            pendingExternalHrtfPath = path
+            return File(path).exists()
+        }
         val ok = bridge.loadExternalHrtfFile(path)
         if (ok) {
+            pendingExternalHrtfPath = path
             _hrtfDatasetIndex.value = 1
         }
         return ok
@@ -675,12 +679,18 @@ class OboeSpatialEngine(
                 AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
                 AudioDeviceInfo.TYPE_WIRED_HEADSET,
                 AudioDeviceInfo.TYPE_USB_HEADSET,
-                AudioDeviceInfo.TYPE_USB_DEVICE -> {
+                AudioDeviceInfo.TYPE_USB_DEVICE,
+                AudioDeviceInfo.TYPE_USB_ACCESSORY,
+                AudioDeviceInfo.TYPE_LINE_ANALOG,
+                AudioDeviceInfo.TYPE_LINE_DIGITAL,
+                AudioDeviceInfo.TYPE_AUX_LINE -> {
                     detected = OutputDeviceType.WIRED_HEADPHONES
                     break
                 }
                 AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
                 AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_BLE_BROADCAST,
                 AudioDeviceInfo.TYPE_HEARING_AID -> {
                     hasBluetooth = true
                 }
