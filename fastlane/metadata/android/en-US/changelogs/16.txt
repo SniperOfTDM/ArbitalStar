@@ -1,0 +1,5 @@
+ArbitalStar v1.4.0 — In-App Self-Updater & Clean F-Droid / GitHub Flavors:
+- Split build flavors into `github` (with in-app GitHub Releases updater) and `fdroid` (zero REQUEST_INSTALL_PACKAGES or self-updater code for 100% F-Droid compliance).
+- Added In-App Updater in Settings (GitHub flavor): manual Check Now, Auto-Check with customizable interval (1h / 6h / 12h / 24h / 7d), Auto-Download with Wi-Fi Only toggle, and optional Auto-Prompt Install.
+- Added network-validated checks, signing-certificate SHA-256 verification before install, native Android PackageInstaller sessions with automatic permission-return resume, and automatic stale APK cache cleanup.
+- Added dual-themed Update Status Banner (Dynamic Island pill in Liquid Glass / frosted neon pill in Glass-Clay) and full App Update Modal with release notes, live download progress, Skip Version, and Install Now.
