@@ -44,13 +44,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +67,7 @@ import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.PlayingBarsIndicator
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
 import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
+import com.sniperoftdm.arbitalstar.ui.common.segmentedRowShape
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import kotlinx.coroutines.launch
@@ -127,7 +131,7 @@ fun QueuePeekSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progress }
-                    .background(Color(0x9403060C))
+                    .background(Color(0xBD05060B))
                     .then(
                         if (isOpen) {
                             Modifier.clickable(
@@ -142,7 +146,7 @@ fun QueuePeekSheet(
         }
 
         val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        val glassAlpha = (progress * 1.35f).coerceIn(0f, 1f)
+        val glassAlpha = (progress * 1.45f).coerceIn(0f, 1f)
         val bodyAlpha = ((progress - 0.08f) / 0.92f).coerceIn(0f, 1f)
 
         Box(
@@ -155,13 +159,17 @@ fun QueuePeekSheet(
                 }
                 .clip(sheetShape)
         ) {
-            // Frosted glass surface stays transparent at rest and fades in as sheet is dragged up
+            // Near-opaque smoked surface fades in as sheet opens so album art & controls never bleed through
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = glassAlpha }
-                    .background(Color(0xD90B101A))
-                    .border(1.dp, GlassClayTokens.GlassBorderStrong, sheetShape)
+                    .background(Color(0xF50E0F16))
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(listOf(Color(0x30FFFFFF), Color(0x10FFFFFF))),
+                        shape = sheetShape
+                    )
             )
 
             Column(
@@ -298,13 +306,13 @@ fun QueuePeekSheet(
                                 top = 12.dp,
                                 bottom = 24.dp
                             ),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             item(key = "header") {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                        .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 9.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -336,6 +344,7 @@ fun QueuePeekSheet(
                                     isPlaying = isPlaying,
                                     isLifted = isBeingDragged,
                                     dragOffsetY = if (isBeingDragged) dragDeltaY else 0f,
+                                    rowShape = segmentedRowShape(index, queueState.items.size),
                                     artworkLoader = artworkLoader,
                                     onTap = { onJumpTo(index) },
                                     onRemove = { onRemoveAt(index) },
@@ -380,6 +389,7 @@ private fun QueueTrackRow(
     isPlaying: Boolean,
     isLifted: Boolean,
     dragOffsetY: Float,
+    rowShape: Shape,
     artworkLoader: ArtworkLoader,
     onTap: () -> Unit,
     onRemove: () -> Unit,
@@ -393,8 +403,6 @@ private fun QueueTrackRow(
     val swipeThresholdPx = with(density) { 88.dp.toPx() }
     val maxSwipePx = with(density) { 150.dp.toPx() }
     val swipeOffsetX = remember(item.uid) { Animatable(0f) }
-
-    val rowShape = RoundedCornerShape(18.dp)
 
     val latestOnRemove by rememberUpdatedState(onRemove)
     val latestOnDragStart by rememberUpdatedState(onDragHandleStart)
@@ -440,25 +448,20 @@ private fun QueueTrackRow(
             }
         }
 
-        // Foreground row
+        // Foreground row matching Library SegmentedStack style
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer { translationX = swipeOffsetX.value }
                 .clip(rowShape)
-                .background(
-                    when {
-                        isLifted -> Color(0xFF252E4A)
-                        isCurrent -> accent.copy(alpha = 0.13f)
-                        else -> Color(0xFF141A2E)
-                    }
-                )
+                .background(if (isLifted) Color(0xFF242736) else Color(0xEB181922))
+                .background(if (isCurrent && !isLifted) Color(0x1FEAB884) else Color.Transparent)
                 .border(
                     width = 1.dp,
                     color = when {
-                        isLifted -> accent.copy(alpha = 0.55f)
-                        isCurrent -> accent.copy(alpha = 0.36f)
-                        else -> Color(0x18FFFFFF)
+                        isLifted -> Color(0x88EAB884)
+                        isCurrent -> Color(0x66EAB884)
+                        else -> Color(0x10FFFFFF)
                     },
                     shape = rowShape
                 )
@@ -512,15 +515,15 @@ private fun QueueTrackRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.track.title,
-                    color = if (isCurrent) accent else GlassClayTokens.TextPrimary,
-                    fontSize = 14.sp,
+                    color = if (isCurrent) Color(0xFFF4D8B8) else GlassClayTokens.TextPrimary,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = item.track.artistName,
-                    color = GlassClayTokens.TextSecondary,
+                    color = Color(0xFFA6A3B4),
                     fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -529,9 +532,11 @@ private fun QueueTrackRow(
 
             Text(
                 text = formatDurationMs(item.track.durationMs),
-                color = GlassClayTokens.TextMuted,
+                color = Color(0xFF7C798C),
                 fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                fontFamily = FontFamily.Monospace,
+                style = TextStyle(fontFeatureSettings = "tnum")
             )
 
             // Drag handle for reordering
