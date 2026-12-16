@@ -1,0 +1,7 @@
+ArbitalStar v1.4.5 — Smoked Glass-Clay UI Overhaul & Orion Settings Hub:
+- Fixed Album, Artist, Playlist, and Folder detail screens so the Library no longer bleeds through behind them, and made the floating mini-player solid with a bottom fade scrim and proper scroll clearance.
+- Reworked the Navigation Wheel so the active slot glow never clips at container edges, removed muddy drop shadows under translucent tiles, masked orbital lines behind the focused slot, and cleaned up left-panel clutter.
+- Redesigned Settings into a 2x3 shape-morphing Quick Toggles grid plus 4 smoked-glass Bento hub cards (Sound & DSP, 3D HRTF & Ears, Look & Wheel, Library & Cache) with focused sub-screens.
+- Unified switches, horizontal sliders, vertical studio EQ faders, and primary/secondary/ghost buttons app-wide, and added smooth edge-fading horizontal scroll to every chip row.
+- Fixed Now Playing next-track title truncation, swapped the hard cover drop ledge for a soft ambient glow, deduplicated folder/playlist mosaics, and moved Library lists to segmented stacks.
+- Moved EQ reset into the response curve header, tucked redundant 8D Distance/Elevation sliders into the Pro Acoustic Tuner drawer, and brightened bypassed spatial controls for readability.
