@@ -26,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -70,11 +73,20 @@ fun LibraryDetailOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xF50E1326), Color(0xFC080B16))
+            // Fully opaque base so the Library underneath can never ghost through
+            .background(Color(0xFF090A0F))
+            .drawBehind {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(accent.copy(alpha = 0.24f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.36f
+                    ),
+                    size = androidx.compose.ui.geometry.Size(size.width, size.height * 0.36f)
                 )
-            )
+            }
+            // swallow taps so nothing falls through to the Library route
+            .pointerInput(Unit) { detectTapGestures { } }
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -123,7 +135,7 @@ fun LibraryDetailOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item(key = "hero") {

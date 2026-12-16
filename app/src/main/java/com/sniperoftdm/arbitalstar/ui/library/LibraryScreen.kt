@@ -756,7 +756,8 @@ fun LibrarySongRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(rowShape)
-            .background(if (isCurrent) accent.copy(alpha = 0.10f) else Color(0x0CFFFFFF))
+            .background(Color(0xEB181922))
+            .background(if (isCurrent) accent.copy(alpha = 0.10f) else Color.Transparent)
             .border(
                 width = 1.dp,
                 color = if (isCurrent) accent.copy(alpha = 0.36f) else Color(0x14FFFFFF),
