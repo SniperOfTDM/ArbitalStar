@@ -272,6 +272,7 @@ fun ClayButton(
     enabled: Boolean = true,
     isAccent: Boolean = false,
     isHighlighted: Boolean = false,
+    isGhost: Boolean = false,
     cornerRadius: Dp = 18.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     content: @Composable RowScope.() -> Unit
@@ -291,6 +292,7 @@ fun ClayButton(
             isAccent -> accent
             isHighlighted -> IosGlassTokens.Selected
             pressed -> IosGlassTokens.Selected
+            isGhost -> Color.Transparent
             else -> IosGlassTokens.Raised
         }
         Row(
@@ -322,35 +324,25 @@ fun ClayButton(
         return
     }
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.94f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.65f),
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.7f),
         label = "clayBtnScale"
     )
     val shape = RoundedCornerShape(cornerRadius)
 
-    val fillBrush = when {
-        isAccent -> Brush.linearGradient(
-            colors = listOf(
-                Color(0xFFB8FCFF),
-                accent,
-                accent.copy(alpha = 0.78f)
-            )
-        )
-        pressed -> Brush.linearGradient(
-            colors = listOf(GlassClayTokens.ClayPressedTop, GlassClayTokens.ClayPressedBottom)
-        )
-        isHighlighted -> Brush.linearGradient(
-            colors = listOf(GlassClayTokens.ClayFocusedTop, GlassClayTokens.ClayFocusedBottom)
-        )
-        else -> Brush.linearGradient(
-            colors = listOf(GlassClayTokens.ClayTop, GlassClayTokens.ClayBottom)
-        )
+    // Three tiers only: matte ivory primary, smoked glass secondary, ghost outline
+    val fillBrush: Brush = when {
+        isAccent -> Brush.linearGradient(listOf(Color(0xFFF4D8B8), Color(0xFFD29E6E)))
+        isGhost -> androidx.compose.ui.graphics.SolidColor(Color.Transparent)
+        pressed -> androidx.compose.ui.graphics.SolidColor(Color(0xF0171923))
+        isHighlighted -> androidx.compose.ui.graphics.SolidColor(Color(0xF02A2D3E))
+        else -> androidx.compose.ui.graphics.SolidColor(Color(0xF01E202C))
     }
-
-    val borderColor = when {
-        isAccent -> Color(0x99FFFFFF)
-        isHighlighted -> accent.copy(alpha = 0.48f)
-        else -> GlassClayTokens.GlassBorder
+    val borderBrush: Brush = when {
+        isAccent -> Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x14FFFFFF)))
+        isGhost -> androidx.compose.ui.graphics.SolidColor(Color(0x57EAB884))
+        isHighlighted -> androidx.compose.ui.graphics.SolidColor(Color(0x8CEAB884))
+        else -> Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF)))
     }
 
     Row(
@@ -360,42 +352,9 @@ fun ClayButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.45f
             }
-            .drawBehind {
-                val r = cornerRadius.toPx()
-                val shadowOffsetY = if (pressed) 2.dp.toPx() else 7.dp.toPx()
-                drawRoundRect(
-                    color = Color(0x75000000),
-                    topLeft = Offset(0f, shadowOffsetY),
-                    size = size,
-                    cornerRadius = CornerRadius(r, r)
-                )
-                if (isAccent || isHighlighted) {
-                    drawRoundRect(
-                        color = accent.copy(alpha = if (isAccent) 0.28f else 0.16f),
-                        topLeft = Offset(-2.dp.toPx(), 2.dp.toPx()),
-                        size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
-                        cornerRadius = CornerRadius(r + 2.dp.toPx(), r + 2.dp.toPx())
-                    )
-                }
-            }
             .clip(shape)
             .background(fillBrush)
-            .drawBehind {
-                // Inner clay top specular highlight & bottom shade
-                val r = cornerRadius.toPx()
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(if (isAccent) 0x80FFFFFF else 0x33FFFFFF),
-                            0.28f to Color.Transparent,
-                            0.74f to Color.Transparent,
-                            1.0f to Color(0x66000000)
-                        )
-                    ),
-                    cornerRadius = CornerRadius(r, r)
-                )
-            }
-            .border(1.dp, borderColor, shape)
+            .border(1.dp, borderBrush, shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -447,22 +406,16 @@ fun ClayCircleButton(
         label = "clayCircleScale"
     )
 
-    val bgBrush = when {
-        isAccent -> Brush.linearGradient(
-            colors = listOf(Color(0xF0DCFDFF), accent, accent.copy(alpha = 0.72f))
-        )
-        pressed -> Brush.linearGradient(
-            colors = listOf(Color(0x18FFFFFF), Color(0x0AFFFFFF))
-        )
-        else -> Brush.linearGradient(
-            colors = listOf(GlassClayTokens.ClayLightTop, GlassClayTokens.ClayLightBottom)
-        )
+    val bgBrush: Brush = when {
+        isAccent -> Brush.linearGradient(listOf(Color(0xFFF4D8B8), Color(0xFFD29E6E)))
+        pressed -> androidx.compose.ui.graphics.SolidColor(Color(0xF0171923))
+        else -> androidx.compose.ui.graphics.SolidColor(Color(0xF01E202C))
     }
 
-    val borderColor = when {
-        isAccent -> Color(0x73FFFFFF)
-        isActive -> accent.copy(alpha = 0.45f)
-        else -> GlassClayTokens.GlassBorder
+    val borderBrush: Brush = when {
+        isAccent -> Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x14FFFFFF)))
+        isActive -> androidx.compose.ui.graphics.SolidColor(Color(0x8CEAB884))
+        else -> Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF)))
     }
 
     Box(
@@ -478,45 +431,9 @@ fun ClayCircleButton(
                 scaleY = scale
                 alpha = if (enabled) 1f else 0.45f
             }
-            .drawBehind {
-                val radius = this.size.minDimension / 2f
-                val shadowDy = if (pressed) 2.dp.toPx() else 8.dp.toPx()
-                drawCircle(
-                    color = Color(0x78000000),
-                    radius = radius,
-                    center = Offset(center.x, center.y + shadowDy)
-                )
-                if (isAccent || isActive) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                accent.copy(alpha = if (isAccent) 0.48f else 0.24f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = radius * 1.45f
-                        ),
-                        radius = radius * 1.45f,
-                        center = center
-                    )
-                }
-            }
             .clip(CircleShape)
-            .background(Color(0x99161D30))
             .background(bgBrush)
-            .drawBehind {
-                drawCircle(
-                    brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(if (isAccent) 0x8CFFFFFF else 0x40FFFFFF),
-                            0.32f to Color.Transparent,
-                            0.72f to Color.Transparent,
-                            1.0f to Color(0x66000000)
-                        )
-                    )
-                )
-            }
-            .border(1.dp, borderColor, CircleShape)
+            .border(1.dp, borderBrush, CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -561,41 +478,28 @@ fun ClayToggleSwitch(
         )
         return
     }
-    val accent = LocalArtworkPalette.current.accent
     val haptic = LocalHapticFeedback.current
     val knobOffset by animateDpAsState(
-        targetValue = if (checked) 28.dp else 3.dp,
-        animationSpec = spring(stiffness = 380f, dampingRatio = 0.65f),
+        targetValue = if (checked) 29.dp else 5.dp,
+        animationSpec = spring(stiffness = 380f, dampingRatio = 0.72f),
         label = "switchKnobOffset"
     )
     val trackShape = RoundedCornerShape(999.dp)
 
     Box(
         modifier = modifier
-            .size(width = 60.dp, height = 34.dp)
+            .size(width = 56.dp, height = 32.dp)
             .semantics {
                 if (contentDescription != null) {
                     this.contentDescription = contentDescription
                 }
             }
             .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .drawBehind {
-                if (checked) {
-                    drawRoundRect(
-                        color = accent.copy(alpha = 0.24f),
-                        topLeft = Offset(-2.dp.toPx(), -2.dp.toPx()),
-                        size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
-                        cornerRadius = CornerRadius(size.height, size.height)
-                    )
-                }
-            }
             .clip(trackShape)
-            .background(
-                if (checked) accent.copy(alpha = 0.22f) else Color(0x99080E1C)
-            )
+            .background(if (checked) Color(0x47EAB884) else Color(0xFF222430))
             .border(
-                1.dp,
-                if (checked) accent.copy(alpha = 0.52f) else GlassClayTokens.GlassBorder,
+                1.5.dp,
+                if (checked) Color(0xFFEAB884) else Color(0x28FFFFFF),
                 trackShape
             )
             .clickable(
@@ -611,41 +515,24 @@ fun ClayToggleSwitch(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .graphicsLayer {
-                    translationX = knobOffset.toPx()
-                }
-                .size(26.dp)
-                .drawBehind {
-                    if (checked) {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(accent.copy(alpha = 0.55f), Color.Transparent),
-                                radius = size.width * 0.9f
-                            ),
-                            radius = size.width * 0.9f
-                        )
-                    }
-                    drawCircle(
-                        color = Color(0x70000000),
-                        radius = size.width / 2f,
-                        center = Offset(center.x, center.y + 2.dp.toPx())
-                    )
-                }
+                .graphicsLayer { translationX = knobOffset.toPx() }
+                .size(22.dp)
                 .clip(CircleShape)
-                .background(
-                    if (checked) {
-                        Brush.radialGradient(
-                            colors = listOf(Color(0xFFF2FFFF), Color(0xFF8FF8FF), accent),
-                            center = Offset(8f, 8f)
-                        )
-                    } else {
-                        Brush.radialGradient(
-                            colors = listOf(Color(0xFFFFFFFF), GlassClayTokens.ClayThumbMid, GlassClayTokens.ClayThumbBottom),
-                            center = Offset(8f, 8f)
-                        )
-                    }
-                )
-        )
+                .background(if (checked) Color(0xFFF4D8B8) else Color(0xFF6A697B)),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(10.dp)) {
+                val ink = if (checked) Color(0xFF1A130D) else Color(0xFF1B1C26)
+                val sw = 1.8.dp.toPx()
+                if (checked) {
+                    drawLine(ink, Offset(size.width * 0.08f, size.height * 0.55f), Offset(size.width * 0.38f, size.height * 0.85f), sw, androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(ink, Offset(size.width * 0.38f, size.height * 0.85f), Offset(size.width * 0.92f, size.height * 0.15f), sw, androidx.compose.ui.graphics.StrokeCap.Round)
+                } else {
+                    drawLine(ink, Offset(size.width * 0.12f, size.height * 0.12f), Offset(size.width * 0.88f, size.height * 0.88f), sw, androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(ink, Offset(size.width * 0.88f, size.height * 0.12f), Offset(size.width * 0.12f, size.height * 0.88f), sw, androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+            }
+        }
     }
 }
 
@@ -661,7 +548,7 @@ fun ClaySlider(
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
     trackHeight: Dp = 8.dp,
-    thumbSize: Dp = 24.dp,
+    thumbSize: Dp = 20.dp,
     accentColor: Color = LocalArtworkPalette.current.accent,
     snapZeroThreshold: Float = 0f
 ) {
@@ -748,73 +635,62 @@ fun ClaySlider(
             val railY = (size.height - railH) / 2f
             val corner = CornerRadius(railH / 2f, railH / 2f)
 
-            // Recessed glass groove
+            // Dark rail
             drawRoundRect(
-                color = GlassClayTokens.GrooveBg,
+                color = Color(0xFF252634),
                 topLeft = Offset(thumbR, railY),
                 size = Size(usableW, railH),
                 cornerRadius = corner
             )
-            drawRoundRect(
-                color = GlassClayTokens.GlassBorder,
-                topLeft = Offset(thumbR, railY),
-                size = Size(usableW, railH),
-                cornerRadius = corner,
-                style = Stroke(width = 1.dp.toPx())
-            )
 
-            // Neon fill
-            val fillW = usableW * fraction
+            val knobCx = thumbR + usableW * fraction
+            val knobCy = size.height / 2f
+            val detentFraction = if (valueRange.start < 0f && valueRange.endInclusive > 0f) {
+                (0f - valueRange.start) / span
+            } else null
+
+            // Warm ivory-amber active fill (from the detent for bipolar controls)
+            val fillStartX = thumbR + usableW * (detentFraction ?: 0f)
+            val fillLeft = minOf(fillStartX, knobCx)
+            val fillW = kotlin.math.abs(knobCx - fillStartX)
             if (fillW > 0.5f) {
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(accentColor.copy(alpha = 0.55f), accentColor),
-                        startX = thumbR,
-                        endX = thumbR + fillW
+                        colors = listOf(Color(0xFFC78C59), Color(0xFFF3D5B3)),
+                        startX = fillLeft,
+                        endX = fillLeft + fillW
                     ),
-                    topLeft = Offset(thumbR, railY),
+                    topLeft = Offset(fillLeft, railY),
                     size = Size(fillW, railH),
                     cornerRadius = corner
                 )
             }
 
-            // Clay thumb
-            val knobCx = thumbR + usableW * fraction
-            val knobCy = size.height / 2f
-            val scaledR = thumbR * thumbScale
+            // Center detent mark
+            if (detentFraction != null) {
+                val dx = thumbR + usableW * detentFraction
+                drawRoundRect(
+                    color = Color(0x8CF3D5B3),
+                    topLeft = Offset(dx - 1.dp.toPx(), size.height / 2f - 7.dp.toPx()),
+                    size = Size(2.dp.toPx(), 14.dp.toPx()),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                )
+            }
 
-            // Outer glow
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(accentColor.copy(alpha = if (isDragging) 0.55f else 0.35f), Color.Transparent),
-                    center = Offset(knobCx, knobCy),
-                    radius = scaledR * 1.9f
-                ),
-                radius = scaledR * 1.9f,
-                center = Offset(knobCx, knobCy)
+            // Matte ivory pill thumb with a dark cutout border
+            val pillW = 16.dp.toPx() * (if (isDragging) 1.08f else 1f)
+            val pillH = 26.dp.toPx() * (if (isDragging) 1.08f else 1f)
+            drawRoundRect(
+                color = Color(0xFF14151D),
+                topLeft = Offset(knobCx - pillW / 2f - 2.dp.toPx(), knobCy - pillH / 2f - 2.dp.toPx()),
+                size = Size(pillW + 4.dp.toPx(), pillH + 4.dp.toPx()),
+                cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
             )
-            // Drop shadow
-            drawCircle(
-                color = Color(0x7A000000),
-                radius = scaledR,
-                center = Offset(knobCx, knobCy + 3.dp.toPx())
-            )
-            // Clay body
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFFFFFF), Color(0xFFC8FBFF), accentColor),
-                    center = Offset(knobCx - scaledR * 0.32f, knobCy - scaledR * 0.32f),
-                    radius = scaledR * 1.6f
-                ),
-                radius = scaledR,
-                center = Offset(knobCx, knobCy)
-            )
-            // Subtle white rim
-            drawCircle(
-                color = Color(0xB3FFFFFF),
-                radius = scaledR - 0.5.dp.toPx(),
-                center = Offset(knobCx, knobCy),
-                style = Stroke(width = 1.dp.toPx())
+            drawRoundRect(
+                color = Color(0xFFF6E2C8),
+                topLeft = Offset(knobCx - pillW / 2f, knobCy - pillH / 2f),
+                size = Size(pillW, pillH),
+                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
             )
         }
     }

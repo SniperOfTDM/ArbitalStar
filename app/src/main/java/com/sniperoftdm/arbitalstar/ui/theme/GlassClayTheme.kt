@@ -72,7 +72,7 @@ object GlassClayTokens {
     val TextPrimary = Color(0xF5F4F7FF)
     val TextSecondary = Color(0xADE2EAFF)
     val TextMuted = Color(0x70C8D4F0)
-    val TextOnAccent = Color(0xFF03171F)
+    val TextOnAccent = Color(0xFF1A130D)
 
     // Radii
     val RadiusXs = 10.dp
