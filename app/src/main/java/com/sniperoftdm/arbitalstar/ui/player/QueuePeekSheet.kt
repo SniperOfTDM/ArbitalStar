@@ -49,7 +49,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -217,27 +220,22 @@ fun QueuePeekSheet(
                     ) {
                         if (nextItem != null && nextItem.uid != queueState.currentItem?.uid) {
                             Text(
-                                text = "Next:",
-                                color = accent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = nextItem.track.title,
-                                color = GlassClayTokens.TextPrimary,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                text = buildAnnotatedString {
+                                    withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold, fontSize = 12.sp)) {
+                                        append("Next: ")
+                                    }
+                                    withStyle(SpanStyle(color = GlassClayTokens.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)) {
+                                        append(nextItem.track.title)
+                                    }
+                                    if (nextItem.track.artistName.isNotBlank()) {
+                                        withStyle(SpanStyle(color = GlassClayTokens.TextMuted, fontWeight = FontWeight.Normal, fontSize = 12.sp)) {
+                                            append(" · ${nextItem.track.artistName}")
+                                        }
+                                    }
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            Text(
-                                text = " · ${nextItem.track.artistName}",
-                                color = GlassClayTokens.TextMuted,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier.padding(horizontal = 8.dp)
                             )
                         } else {
                             Text(
