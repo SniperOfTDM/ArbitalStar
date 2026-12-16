@@ -813,15 +813,21 @@ fun MiniPlayerBar(
         label = "miniPlayMorph"
     )
 
-    // Soft fade so scrolled content dissolves before reaching the dock
+    // Strong fade scrim behind the dock so scrolled rows vanish cleanly underneath
     val dockScrim = Modifier.drawBehind {
-        val scrimHeight = 96.dp.toPx()
-        val top = size.height - scrimHeight + 44.dp.toPx()
+        val scrimHeight = 124.dp.toPx()
+        val bottomExtend = 56.dp.toPx()
+        val top = size.height + bottomExtend - scrimHeight
         drawRect(
             brush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color(0xEB090A0F)),
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    0.48f to Color(0xEA090A0F),
+                    0.82f to Color(0xFF090A0F),
+                    1.0f to Color(0xFF090A0F)
+                ),
                 startY = top,
-                endY = size.height + 44.dp.toPx()
+                endY = size.height + bottomExtend
             ),
             topLeft = Offset(-64.dp.toPx(), top),
             size = androidx.compose.ui.geometry.Size(size.width + 128.dp.toPx(), scrimHeight)
@@ -954,22 +960,34 @@ fun MiniPlayerBar(
                     shape = { pillShape },
                     effects = {
                         vibrancy()
-                        blur(12.dp.toPx())
-                        lens(14.dp.toPx(), 28.dp.toPx())
+                        blur(16.dp.toPx())
+                        lens(12.dp.toPx(), 24.dp.toPx())
                     },
                     highlight = { Highlight.Default },
-                    onDrawSurface = { drawRect(IosGlassTokens.Card.copy(alpha = 0.64f)) }
+                    onDrawSurface = { drawRect(Color(0xEB0D0E14)) }
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(listOf(Color(0x36FFFFFF), Color(0x12FFFFFF))),
+                    shape = pillShape
                 )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             content = miniContent
         )
     } else {
-        GlassCard(
-            modifier = containerModifier,
-            cornerRadius = if (isLiquid) 999.dp else 22.dp,
-            backgroundColor = if (isLiquid) IosGlassTokens.Card.copy(alpha = 0.95f) else Color(0xF2101118),
-            borderColor = if (isLiquid) Color(0x1CFFFFFF) else accent.copy(alpha = if (isPlaying) 0.36f else 0.20f),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        val dockShape = RoundedCornerShape(if (isLiquid) 999.dp else 22.dp)
+        val topRim = if (isPlaying && !isLiquid) Color(0x42F4D8B8) else Color(0x36FFFFFF)
+        val bottomRim = if (isPlaying && !isLiquid) Color(0x1CEAB884) else Color(0x14FFFFFF)
+        Box(
+            modifier = containerModifier
+                .clip(dockShape)
+                .background(if (isLiquid) Color(0xFA14151C) else Color(0xFA0D0E14))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(listOf(topRim, bottomRim)),
+                    shape = dockShape
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             content = miniContent
         )
     }
