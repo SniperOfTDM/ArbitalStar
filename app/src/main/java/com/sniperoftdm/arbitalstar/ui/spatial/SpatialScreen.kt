@@ -172,7 +172,7 @@ fun SpatialScreen(
 
     val hrtfVisualActive = isHrtfEnabled || isComparingStereo
     val controlsAlpha by animateFloatAsState(
-        targetValue = if (hrtfVisualActive) 1f else 0.42f,
+        targetValue = if (hrtfVisualActive) 1f else 0.52f,
         animationSpec = tween(260),
         label = "spatialControlsAlpha"
     )
@@ -317,7 +317,7 @@ fun SpatialScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (hasBottomPillBar) 168.dp else 92.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (hasBottomPillBar) 168.dp else 116.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // TOP BAR: Title + Stereo | HRTF Segmented Toggle
@@ -342,9 +342,9 @@ fun SpatialScreen(
                         Text(
                             text = "8D Audio",
                             color = GlassClayTokens.TextPrimary,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.4).sp
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.5).sp
                         )
                     }
                     val isEffectivelyActive = isHrtfEnabled && (outputDeviceType.isHeadphones || allowSpeakerPreview)
@@ -724,6 +724,21 @@ fun SpatialScreen(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            if (!hrtfVisualActive) {
+                                val hintShape = RoundedCornerShape(999.dp)
+                                Text(
+                                    text = "Enable HRTF to activate",
+                                    color = Color(0xFFF2CFA7),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .padding(vertical = 2.dp)
+                                        .clip(hintShape)
+                                        .background(Color(0x24EAB884))
+                                        .border(1.dp, Color(0x57EAB884), hintShape)
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
                             Text(
                                 text = when (activeChoreography) {
                                     SpatialChoreography.GYRO_LOCK -> "Rotate phone · Sound stays locked in room"
@@ -776,20 +791,21 @@ fun SpatialScreen(
                             val chipEnabled = hrtfVisualActive && (mode != SpatialChoreography.GYRO_LOCK || spatialViewModel.isGyroAvailable)
                             ClayButton(
                                 onClick = {
+                                    if (!chipEnabled) return@ClayButton
                                     snapAnimJob?.cancel()
                                     datasetPreviewJob?.cancel()
                                     datasetPreviewLabel = null
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     spatialViewModel.selectChoreography(mode)
                                 },
-                                enabled = chipEnabled,
-                                isAccent = isSelected,
-                                cornerRadius = 999.dp,
+                                enabled = mode != SpatialChoreography.GYRO_LOCK || spatialViewModel.isGyroAvailable,
+                                isAccent = isSelected && hrtfVisualActive,
+                                cornerRadius = if (isSelected && hrtfVisualActive) 13.dp else 999.dp,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
                             ) {
                                 Text(
                                     text = mode.label,
-                                    color = if (isSelected) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
+                                    color = if (isSelected && hrtfVisualActive) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -801,7 +817,7 @@ fun SpatialScreen(
                         activeChoreography != SpatialChoreography.MANUAL &&
                         activeChoreography != SpatialChoreography.GYRO_LOCK
                     Column(
-                        modifier = Modifier.graphicsLayer { alpha = if (speedActive) 1f else 0.48f }
+                        modifier = Modifier.graphicsLayer { alpha = if (speedActive || !hrtfVisualActive) 1f else 0.6f }
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -823,9 +839,9 @@ fun SpatialScreen(
                         }
                         ClaySlider(
                             value = orbitSpeed,
-                            onValueChange = { spatialViewModel.setOrbitSpeed(it) },
+                            onValueChange = { if (hrtfVisualActive) spatialViewModel.setOrbitSpeed(it) },
                             valueRange = SpatialViewModel.MIN_SPEED..SpatialViewModel.MAX_SPEED,
-                            enabled = hrtfVisualActive,
+                            enabled = true,
                             accentColor = accent
                         )
                     }
@@ -841,6 +857,37 @@ fun SpatialScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Collapsible Pro Acoustic Tuner: Virtual Speaker Width, Room Size, Wall Damping & Bass Anchor
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { acousticTunerExpanded = !acousticTunerExpanded }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "PRO ACOUSTIC TUNER · WIDTH, ROOM, BASS & FINE COORDS",
+                            color = GlassClayTokens.TextMuted,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.9.sp
+                        )
+                        Text(
+                            text = if (acousticTunerExpanded) "Hide ▲" else "Tune ▼",
+                            color = accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = acousticTunerExpanded,
+                        enter = fadeIn(tween(180)) + expandVertically(),
+                        exit = fadeOut(tween(140)) + shrinkVertically()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -905,37 +952,6 @@ fun SpatialScreen(
                         )
                     }
 
-                    // Collapsible Pro Acoustic Tuner: Virtual Speaker Width, Room Size, Wall Damping & Bass Anchor
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { acousticTunerExpanded = !acousticTunerExpanded }
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "PRO ACOUSTIC TUNER · WIDTH, ROOM & BASS",
-                            color = GlassClayTokens.TextMuted,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.9.sp
-                        )
-                        Text(
-                            text = if (acousticTunerExpanded) "Hide ▲" else "Tune ▼",
-                            color = accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = acousticTunerExpanded,
-                        enter = fadeIn(tween(180)) + expandVertically(),
-                        exit = fadeOut(tween(140)) + shrinkVertically()
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Column {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1161,58 +1177,12 @@ fun SpatialScreen(
                             },
                             isAccent = true,
                             cornerRadius = 999.dp,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Text(
-                                text = "Extensions Store",
+                                text = "Manage heads & ear tests",
                                 color = GlassClayTokens.TextOnAccent,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                        ClayButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                extensionsTab = ExtensionHubTab.BLIND_WIZARD
-                            },
-                            isHighlighted = true,
-                            cornerRadius = 999.dp,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = "Blind 5-Head Test",
-                                color = accent,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        ClayButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                extensionsTab = ExtensionHubTab.CALIBRATE
-                            },
-                            cornerRadius = 999.dp,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = "Ping & Ear Match",
-                                color = GlassClayTokens.TextPrimary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        ClayButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                extensionsTab = ExtensionHubTab.PRESETS
-                            },
-                            cornerRadius = 999.dp,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = "AutoEQ & Stages",
-                                color = GlassClayTokens.TextPrimary,
-                                fontSize = 11.5.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
