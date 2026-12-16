@@ -244,16 +244,6 @@ fun GlassCard(
     val shape = RoundedCornerShape(cornerRadius)
     Box(
         modifier = modifier
-            .drawBehind {
-                val r = cornerRadius.toPx()
-                // Soft ambient drop shadow
-                drawRoundRect(
-                    color = Color(0x47000000),
-                    topLeft = Offset(0f, 6.dp.toPx()),
-                    size = size,
-                    cornerRadius = CornerRadius(r, r)
-                )
-            }
             .clip(shape)
             .background(backgroundColor)
             .background(
