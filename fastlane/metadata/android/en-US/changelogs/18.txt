@@ -1,0 +1,5 @@
+ArbitalStar v1.4.6 — Final Smoked Glass-Clay UI Polish:
+- Made the floating mini-player dock near-opaque with a single crisp top rim highlight and a stronger bottom fade scrim so scrolled text never ghosts underneath.
+- Made the Up Next & Queue sheet backdrop opaque smoked glass and switched queue rows to 22dp/6dp/3dp segmented stacks matching the Library.
+- Added leading icons to the Settings Hub Quick Toggles, gave UI Style a live mode pill indicator so Glass-Clay never looks off, and softened Bento card watermarks.
+- Bundled Plus Jakarta Sans (SIL OFL) for crisp sans-serif body copy, subtitles, and descriptions while keeping condensed display strictly on major screen headings.

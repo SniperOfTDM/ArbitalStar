@@ -38,8 +38,8 @@ android {
         applicationId = "com.sniperoftdm.arbitalstar"
         minSdk = 26
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.4.5"
+        versionCode = 18
+        versionName = "1.4.6"
 
         externalNativeBuild {
             cmake {
