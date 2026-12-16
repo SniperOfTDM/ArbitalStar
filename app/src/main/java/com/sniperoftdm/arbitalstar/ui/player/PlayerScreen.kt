@@ -452,6 +452,8 @@ private fun PlayerTopBar(
                         color = if (isRed) Color(0xFFFFD8DF) else GlassClayTokens.TextSecondary,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

@@ -183,7 +183,7 @@ fun TrackDetailsScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 92.dp),
+                                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 116.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 // HERO CARD: Music Name + Artist underneath on LEFT, Album/Music Cover on RIGHT
