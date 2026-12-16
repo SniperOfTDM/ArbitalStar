@@ -180,6 +180,27 @@ val LocalScreenBackdrop = compositionLocalOf<Backdrop?> { null }
 val LocalFullScreenOverlayCallback = compositionLocalOf<(Boolean) -> Unit> { {} }
 
 /**
+ * Returns crisp dark ink (#121216) when a dynamic accent is bright (perceived luminance > 0.55),
+ * and pure white on dark accents so icons and labels never wash out on yellow, lime, or cyan.
+ */
+fun Color.onAccentContentColor(): Color {
+    val perceivedLuminance = 0.2126f * red + 0.7152f * green + 0.0722f * blue
+    return if (perceivedLuminance > 0.55f) Color(0xFF121216) else Color.White
+}
+
+/**
+ * Foreground ink color for solid primary/accent buttons across both themes.
+ */
+@Composable
+fun adaptiveOnAccentColor(accent: Color = LocalArtworkPalette.current.accent): Color {
+    return if (LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS) {
+        accent.onAccentContentColor()
+    } else {
+        GlassClayTokens.TextOnAccent
+    }
+}
+
+/**
  * iOS 26 Dark Liquid Glass visual design tokens (OLED true black + matte #1C1C1E cards + semantic accents).
  */
 object IosGlassTokens {
@@ -390,7 +411,7 @@ fun GlassClayTheme(
 
     val colorScheme = darkColorScheme(
         primary = animAccent,
-        onPrimary = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+        onPrimary = if (isLiquid) animAccent.onAccentContentColor() else GlassClayTokens.TextOnAccent,
         background = if (isLiquid) IosGlassTokens.Bg else GlassClayTokens.BgDeep,
         onBackground = if (isLiquid) IosGlassTokens.TextPrimary else GlassClayTokens.TextPrimary,
         surface = if (isLiquid) IosGlassTokens.Card else GlassClayTokens.BgSurface,

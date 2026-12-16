@@ -934,8 +934,8 @@ private fun PlaybackControlsRow(
             AppIcons.Previous(color = GlassClayTokens.TextPrimary, size = 23.dp)
         }
 
-        // Warm-glow center Play / Pause button
-        val isLiquid = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+        // Warm-glow center Play / Pause button with auto-contrast on dynamic accents
+        val playIconColor = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent)
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.drawBehind {
@@ -964,7 +964,7 @@ private fun PlaybackControlsRow(
             ) {
                 AppIcons.PlayPauseMorph(
                     progress = morphProgress,
-                    color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+                    color = playIconColor,
                     modifier = Modifier.size(30.dp)
                 )
             }
