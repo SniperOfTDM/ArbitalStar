@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -344,24 +347,21 @@ fun WheelScreen(
             AmbientGradientBackground(palette = wheelPalette)
 
             // Curved half-circle frosted arc track behind the right-side wheel
+            val insetTopPx = WindowInsets.statusBars.getTop(density).toFloat()
+            val insetBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
             WheelArcRailCanvas(
                 accent = accent,
                 arcRadiusPx = sharedArcRadiusPx,
                 isLiquidGlass = isLiquidGlass,
+                glowStrength = when {
+                    dockPulse.value > 0.01f -> (0.9f + dockPulse.value * 0.5f)
+                    isFastScrolling -> 0.35f
+                    else -> 0.9f
+                },
+                centerYOffsetPx = (insetTopPx - insetBottomPx) / 2f,
                 modifier = Modifier.fillMaxSize()
             )
         }
-
-        // Small tilted pop-out micro-animations sprinkled around the focused screen name
-        WheelMicroAnimationsOverlay(
-            route = focusedItem.route,
-            isFastScrolling = isFastScrolling,
-            accent = accent,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        )
 
         // Top "Now Playing" glass mini-bar (tapping returns to Player)
         WheelNowPlayingBar(
@@ -375,7 +375,7 @@ fun WheelScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .padding(horizontal = 18.dp, vertical = 10.dp)
                 .zIndex(20f)
         )
 
@@ -547,8 +547,8 @@ fun WheelScreen(
             label = "wheelHintAlpha"
         )
         Text(
-            text = "Drag wheel · Tap focused item",
-            color = GlassClayTokens.TextMuted.copy(alpha = hintAlpha),
+            text = "Drag wheel · Tap active slot to open",
+            color = Color(0xFF7E7B8E).copy(alpha = (hintAlpha + 0.25f).coerceAtMost(1f)),
             fontSize = 11.5.sp,
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -578,7 +578,9 @@ private fun WheelNowPlayingBar(
                 onClick = onClick
             ),
         cornerRadius = 22.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+        backgroundColor = Color(0xE01A1C28),
+        borderColor = Color(0x1FFFFFFF),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -691,7 +693,7 @@ private fun WheelInfoPanel(
         // Accent pill bar
         Box(
             modifier = Modifier
-                .width(28.dp)
+                .width(24.dp)
                 .height(3.dp)
                 .graphicsLayer {
                     scaleX = accentLineScale
@@ -720,18 +722,18 @@ private fun WheelInfoPanel(
                     Text(
                         text = current.name,
                         color = GlassClayTokens.TextPrimary,
-                        fontSize = 31.sp,
+                        fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.7).sp,
-                        lineHeight = 34.sp,
+                        lineHeight = 35.sp,
                         modifier = Modifier.graphicsLayer { alpha = titleAlpha }
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = current.description,
-                        color = GlassClayTokens.TextSecondary,
-                        fontSize = 14.5.sp,
-                        lineHeight = 20.sp,
+                        color = Color(0xFFA6A3B4),
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp,
                         modifier = Modifier.graphicsLayer {
                             alpha = fastAlpha
                             translationY = (1f - fastAlpha) * 14f
@@ -741,26 +743,6 @@ private fun WheelInfoPanel(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-
-        // Tap prompt cue (hidden while fast scrolling)
-        Row(
-            modifier = Modifier.graphicsLayer {
-                alpha = fastAlpha * 0.85f
-                translationY = (1f - fastAlpha) * 12f
-            },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = "Tap slot to open",
-                color = accent.copy(alpha = 0.85f),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.4.sp
-            )
-            AppIcons.ArrowRight(color = accent.copy(alpha = 0.85f), size = 13.dp)
-        }
     }
 }
 
@@ -773,7 +755,6 @@ private fun FocusParkingSlot(
     backdrop: Backdrop? = null
 ) {
     val slotShape = RoundedCornerShape(if (isLiquidGlass) 36.dp else 34.dp)
-    val outerShape = RoundedCornerShape(40.dp)
     val slotScale = 1f + dockPulse * 0.045f
 
     if (isLiquidGlass && backdrop != null) {
@@ -807,11 +788,6 @@ private fun FocusParkingSlot(
         isFastScrolling -> 0.16f
         else -> 0.38f
     }
-    val glowAlpha = when {
-        dockPulse > 0.01f -> 0.18f + dockPulse * 0.44f
-        isFastScrolling -> 0.05f
-        else -> 0.18f
-    }
 
     Box(
         modifier = Modifier
@@ -820,24 +796,14 @@ private fun FocusParkingSlot(
                 scaleX = slotScale
                 scaleY = slotScale
             }
-            .border(1.dp, Color(0x1AFFFFFF), outerShape)
             .padding(7.dp)
-            .drawBehind {
-                val r = 34.dp.toPx()
-                drawRoundRect(
-                    color = accent.copy(alpha = glowAlpha),
-                    topLeft = Offset(-6.dp.toPx(), -6.dp.toPx()),
-                    size = Size(size.width + 12.dp.toPx(), size.height + 12.dp.toPx()),
-                    cornerRadius = CornerRadius(r + 6.dp.toPx(), r + 6.dp.toPx())
-                )
-            }
             .clip(slotShape)
             .background(
-                Brush.radialGradient(
+                Brush.verticalGradient(
                     colors = listOf(
-                        accent.copy(alpha = 0.14f),
-                        Color(0x0FFFFFFF),
-                        Color(0x6B080C18)
+                        accent.copy(alpha = 0.10f),
+                        Color(0xF2262B3E),
+                        Color(0xF21E2232)
                     )
                 )
             )
@@ -925,51 +891,16 @@ private fun WheelClayItem(
     Box(
         modifier = modifier
             .size(WheelPhysics.ITEM_SIZE_DP)
-            .drawBehind {
-                val r = 26.dp.toPx()
-                drawRoundRect(
-                    color = Color(0x78000000),
-                    topLeft = Offset(0f, 10.dp.toPx()),
-                    size = size,
-                    cornerRadius = CornerRadius(r, r)
-                )
-                if (isFocused) {
-                    drawRoundRect(
-                        color = accent.copy(alpha = 0.24f),
-                        topLeft = Offset(-3.dp.toPx(), -3.dp.toPx()),
-                        size = Size(size.width + 6.dp.toPx(), size.height + 6.dp.toPx()),
-                        cornerRadius = CornerRadius(r + 3.dp.toPx(), r + 3.dp.toPx())
-                    )
-                }
-            }
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = if (isFocused) {
-                        listOf(GlassClayTokens.ClayFocusedTop, GlassClayTokens.ClayFocusedBottom)
-                    } else {
-                        listOf(GlassClayTokens.ClayTop, GlassClayTokens.ClayBottom)
-                    }
-                )
-            )
-            .drawBehind {
-                // Top specular clay sheen
-                val r = 26.dp.toPx()
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(if (isFocused) 0x45FFFFFF else 0x2EFFFFFF),
-                            0.30f to Color.Transparent,
-                            0.74f to Color.Transparent,
-                            1.0f to Color(0x7A000000)
-                        )
-                    ),
-                    cornerRadius = CornerRadius(r, r)
-                )
-            }
+            .background(if (isFocused) Color(0xF2262B3E) else Color(0xE01A1C28))
             .border(
-                width = 1.dp,
-                color = if (isFocused) accent.copy(alpha = 0.55f) else GlassClayTokens.GlassBorder,
+                width = if (isFocused) 1.5.dp else 1.dp,
+                brush = if (isFocused) {
+                    Brush.verticalGradient(listOf(accent, accent.copy(alpha = 0.7f)))
+                } else {
+                    // crisp top specular rim fading to a quiet side rim
+                    Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF)))
+                },
                 shape = shape
             ),
         contentAlignment = Alignment.Center
@@ -1005,10 +936,12 @@ private fun WheelArcRailCanvas(
     accent: Color,
     arcRadiusPx: Float,
     isLiquidGlass: Boolean = false,
+    glowStrength: Float = 0.9f,
+    centerYOffsetPx: Float = 0f,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
-        val cy = size.height * 0.5f
+    Canvas(modifier = modifier.graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)) {
+        val cy = size.height * 0.5f + centerYOffsetPx
         val wheelCenterX = size.width - 98.dp.toPx()
         val arcRadius = arcRadiusPx
         val circleCenterX = wheelCenterX + arcRadius
@@ -1045,6 +978,8 @@ private fun WheelArcRailCanvas(
             return@Canvas
         }
 
+        val focalCenter = Offset(wheelCenterX, cy)
+
         // Soft tinted translucent curved track band framing the half-circle path
         drawCircle(
             brush = Brush.radialGradient(
@@ -1073,6 +1008,39 @@ private fun WheelArcRailCanvas(
             radius = arcRadius - railThickness * 0.46f,
             center = Offset(circleCenterX, cy),
             style = Stroke(width = 1.15.dp.toPx())
+        )
+
+        // Let the orbital guide lines dissolve as they enter the focal slot
+        val fadeRadius = 118.dp.toPx()
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Black,
+                    0.55f to Color.Black,
+                    1.0f to Color.Transparent
+                ),
+                center = focalCenter,
+                radius = fadeRadius
+            ),
+            radius = fadeRadius,
+            center = focalCenter,
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstOut
+        )
+
+        // Feathered ambient glow, drawn on the parent layer so nothing can clip it
+        val glowRadius = 140.dp.toPx()
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to accent.copy(alpha = 0.34f * glowStrength),
+                    0.45f to accent.copy(alpha = 0.12f * glowStrength),
+                    0.72f to Color.Transparent
+                ),
+                center = focalCenter,
+                radius = glowRadius
+            ),
+            radius = glowRadius,
+            center = focalCenter
         )
     }
 }
