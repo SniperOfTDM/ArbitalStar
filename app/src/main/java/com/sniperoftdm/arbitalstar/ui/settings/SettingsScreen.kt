@@ -228,7 +228,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .weight(1f)
                     .verticalScroll(pageScroll)
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (hasBottomPillBar) 168.dp else 116.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (hasBottomPillBar) 196.dp else 116.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
 
@@ -1380,7 +1380,7 @@ fun SettingsScreen(
                                     ) {
                                         Text(
                                             text = "Install",
-                                            color = if (isLiquidGlass) Color.White else GlassClayTokens.TextOnAccent,
+                                            color = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent),
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -1397,7 +1397,7 @@ fun SettingsScreen(
                                         Text(
                                             text = if (st is AppUpdateState.Available) "View" else "Progress",
                                             color = if (st is AppUpdateState.Available) {
-                                                if (isLiquidGlass) Color.White else GlassClayTokens.TextOnAccent
+                                                com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent)
                                             } else accent,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold

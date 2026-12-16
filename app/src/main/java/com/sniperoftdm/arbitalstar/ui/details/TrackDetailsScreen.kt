@@ -183,7 +183,7 @@ fun TrackDetailsScreen(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 116.dp),
+                                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle.current == com.sniperoftdm.arbitalstar.app.UiThemeStyle.LIQUID_GLASS && com.sniperoftdm.arbitalstar.ui.theme.LocalLiquidGlassNavStyle.current == com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle.GLASS_PILL_BAR) 196.dp else 116.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 // HERO CARD: Music Name + Artist underneath on LEFT, Album/Music Cover on RIGHT

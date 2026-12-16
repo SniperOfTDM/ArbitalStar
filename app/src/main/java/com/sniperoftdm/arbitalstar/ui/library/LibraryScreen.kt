@@ -246,8 +246,8 @@ fun LibraryScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Swipeable Tab Content Pager (scroll lists pad bottom >= 116dp for Mini-Player clearance)
-            val listBottomPadding = if (hasBottomPillBar) 168.dp else 116.dp
+            // Swipeable Tab Content Pager (scroll lists pad bottom >= 196dp in dual dock, >= 116dp single dock)
+            val listBottomPadding = if (hasBottomPillBar) 196.dp else 116.dp
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
@@ -699,6 +699,7 @@ private fun SongsTabPane(
                         .padding(top = 2.dp, bottom = 11.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
+                    val onAccentInk = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor()
                     LibrarySortChip.entries.forEach { chip ->
                         val active = chip == selectedSort
                         ClayButton(
@@ -709,7 +710,7 @@ private fun SongsTabPane(
                         ) {
                             Text(
                                 text = chip.label,
-                                color = if (active) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
+                                color = if (active) onAccentInk else GlassClayTokens.TextSecondary,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )

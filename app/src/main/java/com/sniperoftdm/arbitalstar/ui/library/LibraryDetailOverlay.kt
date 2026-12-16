@@ -72,6 +72,10 @@ fun LibraryDetailOverlay(
 
     val accent = LocalArtworkPalette.current.accent
 
+    val isLiquid = com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle.current == com.sniperoftdm.arbitalstar.app.UiThemeStyle.LIQUID_GLASS
+    val hasBottomPillBar = isLiquid && com.sniperoftdm.arbitalstar.ui.theme.LocalLiquidGlassNavStyle.current == com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle.GLASS_PILL_BAR
+    val onAccentInk = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -137,7 +141,7 @@ fun LibraryDetailOverlay(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 116.dp),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = if (hasBottomPillBar) 196.dp else 116.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             item(key = "hero") {
@@ -190,11 +194,11 @@ fun LibraryDetailOverlay(
                             cornerRadius = 999.dp,
                             contentPadding = PaddingValues(vertical = 13.dp)
                         ) {
-                            AppIcons.PlaySolid(color = GlassClayTokens.TextOnAccent, size = 18.dp)
+                            AppIcons.PlaySolid(color = onAccentInk, size = 18.dp)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "Play all",
-                                color = GlassClayTokens.TextOnAccent,
+                                color = onAccentInk,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             )

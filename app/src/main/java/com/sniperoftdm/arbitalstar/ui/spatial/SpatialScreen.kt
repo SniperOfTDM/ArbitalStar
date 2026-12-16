@@ -317,7 +317,7 @@ fun SpatialScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (hasBottomPillBar) 168.dp else 116.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (hasBottomPillBar) 196.dp else 116.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // TOP BAR: Title + Stereo | HRTF Segmented Toggle
@@ -806,7 +806,7 @@ fun SpatialScreen(
                             ) {
                                 Text(
                                     text = mode.label,
-                                    color = if (isSelected && hrtfVisualActive) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
+                                    color = if (isSelected && hrtfVisualActive) com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent) else GlassClayTokens.TextSecondary,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1182,7 +1182,7 @@ fun SpatialScreen(
                         ) {
                             Text(
                                 text = "Manage heads & ear tests",
-                                color = GlassClayTokens.TextOnAccent,
+                                color = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
