@@ -244,29 +244,60 @@ fun SettingsScreen(
                 }
                 SettingsHubContent(
                     quickToggles = listOf(
-                        QuickToggleModel("UI Style", settings.uiThemeStyle.label, isLiquidGlass) {
+                        QuickToggleModel(
+                            label = "UI Style",
+                            status = settings.uiThemeStyle.label,
+                            active = isLiquidGlass,
+                            glyph = QuickToggleGlyph.THEME_STYLE,
+                            isModeSwitch = true
+                        ) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             settingsStore.setUiThemeStyle(
                                 if (isLiquidGlass) UiThemeStyle.GLASS_CLAY else UiThemeStyle.LIQUID_GLASS
                             )
                         },
-                        QuickToggleModel("Gapless", if (settings.gaplessPlaybackEnabled) "Active" else "Off", settings.gaplessPlaybackEnabled) {
+                        QuickToggleModel(
+                            label = "Gapless",
+                            status = if (settings.gaplessPlaybackEnabled) "Active" else "Off",
+                            active = settings.gaplessPlaybackEnabled,
+                            glyph = QuickToggleGlyph.GAPLESS
+                        ) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             playbackViewModel.setGaplessPlaybackEnabled(!settings.gaplessPlaybackEnabled)
                         },
-                        QuickToggleModel("Normalize", if (normalizationEnabled) "On" else "Off", normalizationEnabled) {
+                        QuickToggleModel(
+                            label = "Normalize",
+                            status = if (normalizationEnabled) "On" else "Off",
+                            active = normalizationEnabled,
+                            glyph = QuickToggleGlyph.NORMALIZE
+                        ) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             playbackViewModel.setNormalizationEnabled(!normalizationEnabled)
                         },
-                        QuickToggleModel("Glaze Smooth", if (audioGlazeEnabled) "On" else "Off", audioGlazeEnabled) {
+                        QuickToggleModel(
+                            label = "Glaze Smooth",
+                            status = if (audioGlazeEnabled) "On" else "Off",
+                            active = audioGlazeEnabled,
+                            glyph = QuickToggleGlyph.GLAZE
+                        ) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             playbackViewModel.setAudioGlazeEnabled(!audioGlazeEnabled)
                         },
-                        QuickToggleModel("Quality Badge", if (settings.showAudioQualityBadge) "AAC / FLAC" else "Off", settings.showAudioQualityBadge) {
+                        QuickToggleModel(
+                            label = "Quality Badge",
+                            status = if (settings.showAudioQualityBadge) "AAC / FLAC" else "Off",
+                            active = settings.showAudioQualityBadge,
+                            glyph = QuickToggleGlyph.QUALITY_BADGE
+                        ) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             settingsStore.setShowAudioQualityBadge(!settings.showAudioQualityBadge)
                         },
-                        QuickToggleModel("Sleep Timer", sleepStatus, sleepTimer.isActive) {
+                        QuickToggleModel(
+                            label = "Sleep Timer",
+                            status = sleepStatus,
+                            active = sleepTimer.isActive,
+                            glyph = QuickToggleGlyph.SLEEP_TIMER
+                        ) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             page = SettingsPage.SLEEP
                         }

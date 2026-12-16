@@ -2,6 +2,7 @@ package com.sniperoftdm.arbitalstar.ui.settings
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,13 +11,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,16 +25,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 
 /** Every Settings sub-screen. The hub is the landing page. */
 internal enum class SettingsPage(val title: String, val subtitle: String) {
@@ -46,10 +51,21 @@ internal enum class SettingsPage(val title: String, val subtitle: String) {
     UPDATES("Updates & Guide", "App updates and the spatial quick guide")
 }
 
+internal enum class QuickToggleGlyph {
+    THEME_STYLE,
+    GAPLESS,
+    NORMALIZE,
+    GLAZE,
+    QUALITY_BADGE,
+    SLEEP_TIMER
+}
+
 internal data class QuickToggleModel(
     val label: String,
     val status: String,
     val active: Boolean,
+    val glyph: QuickToggleGlyph,
+    val isModeSwitch: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -80,23 +96,54 @@ internal fun QuickToggleTile(
     model: QuickToggleModel,
     modifier: Modifier = Modifier
 ) {
+    val isPill = model.active || model.isModeSwitch
     val radius by animateDpAsState(
-        targetValue = if (model.active) 32.dp else 18.dp,
+        targetValue = if (isPill) 32.dp else 18.dp,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
         label = "quickToggleRadius"
     )
     val shape = RoundedCornerShape(radius)
-    val fill = if (model.active) {
-        Brush.linearGradient(listOf(Color(0xFFF4D8B8), Color(0xFFD29E6E)))
-    } else {
-        Brush.linearGradient(listOf(Color(0xE01C1C26), Color(0xE01C1C26)))
+
+    val fill: Brush
+    val rim: Brush
+    val titleColor: Color
+    val statusColor: Color
+    val iconColor: Color
+
+    when {
+        model.isModeSwitch && !model.active -> {
+            // Active neutral-warm mode indicator for Glass-Clay (never reads like an "Off" toggle)
+            fill = Brush.linearGradient(listOf(Color(0xEB2A2422), Color(0xEB1D1A1E)))
+            rim = Brush.verticalGradient(listOf(Color(0x66F4D8B8), Color(0x24EAB884)))
+            titleColor = Color(0xFFF4F2FA)
+            statusColor = Color(0xFFF2CFA7)
+            iconColor = Color(0xFFF4D8B8)
+        }
+        model.isModeSwitch && model.active -> {
+            // Active cool glass mode indicator for Liquid Glass
+            fill = Brush.linearGradient(listOf(Color(0xEB1F2B3E), Color(0xEB151D2B)))
+            rim = Brush.verticalGradient(listOf(Color(0x709CCBFF), Color(0x285FA2FF)))
+            titleColor = Color(0xFFF4F2FA)
+            statusColor = Color(0xFFAAD2FF)
+            iconColor = Color(0xFFAAD2FF)
+        }
+        model.active -> {
+            fill = Brush.linearGradient(listOf(Color(0xFFF4D8B8), Color(0xFFD29E6E)))
+            rim = Brush.verticalGradient(listOf(Color(0x80FFFFFF), Color(0x1AFFFFFF)))
+            titleColor = HubInk
+            statusColor = HubInk.copy(alpha = 0.72f)
+            iconColor = HubInk
+        }
+        else -> {
+            fill = Brush.linearGradient(listOf(Color(0xE01C1C26), Color(0xE01C1C26)))
+            rim = Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF)))
+            titleColor = Color(0xFFF4F2FA)
+            statusColor = Color(0xFFA6A3B4)
+            iconColor = Color(0xFFA6A3B4)
+        }
     }
-    val rim = if (model.active) {
-        Brush.verticalGradient(listOf(Color(0x80FFFFFF), Color(0x1AFFFFFF)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF)))
-    }
-    Column(
+
+    Row(
         modifier = modifier
             .height(64.dp)
             .clip(shape)
@@ -107,24 +154,127 @@ internal fun QuickToggleTile(
                 indication = null,
                 onClick = model.onClick
             )
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.Center
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = model.label,
-            color = if (model.active) HubInk else Color(0xFFF4F2FA),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+        QuickToggleIcon(
+            glyph = model.glyph,
+            color = iconColor,
+            modifier = Modifier.size(19.dp)
         )
-        Text(
-            text = model.status,
-            color = if (model.active) HubInk.copy(alpha = 0.72f) else Color(0xFFA6A3B4),
-            fontSize = 11.5.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = model.label,
+                color = titleColor,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (model.isModeSwitch) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(statusColor)
+                    )
+                }
+                Text(
+                    text = model.status,
+                    color = statusColor,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickToggleIcon(
+    glyph: QuickToggleGlyph,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = 1.65.dp.toPx()
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        when (glyph) {
+            QuickToggleGlyph.THEME_STYLE -> {
+                // 4-point sparkle representing visual material style
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.10f)
+                    quadraticTo(w * 0.54f, h * 0.46f, w * 0.90f, h * 0.50f)
+                    quadraticTo(w * 0.54f, h * 0.54f, w * 0.50f, h * 0.90f)
+                    quadraticTo(w * 0.46f, h * 0.54f, w * 0.10f, h * 0.50f)
+                    quadraticTo(w * 0.46f, h * 0.46f, w * 0.50f, h * 0.10f)
+                    close()
+                }
+                drawPath(path, color = color, style = stroke)
+            }
+
+            QuickToggleGlyph.GAPLESS -> {
+                // Infinity loop for seamless gapless playback
+                val r = h * 0.21f
+                drawCircle(color = color, radius = r, center = Offset(w * 0.30f, h * 0.50f), style = stroke)
+                drawCircle(color = color, radius = r, center = Offset(w * 0.70f, h * 0.50f), style = stroke)
+            }
+
+            QuickToggleGlyph.NORMALIZE -> {
+                // Smooth sine wave for audio normalization / leveling
+                val path = Path().apply {
+                    moveTo(w * 0.10f, h * 0.54f)
+                    cubicTo(w * 0.28f, h * 0.14f, w * 0.42f, h * 0.14f, w * 0.50f, h * 0.50f)
+                    cubicTo(w * 0.58f, h * 0.86f, w * 0.72f, h * 0.86f, w * 0.90f, h * 0.46f)
+                }
+                drawPath(path, color = color, style = stroke)
+            }
+
+            QuickToggleGlyph.GLAZE -> {
+                // Soft diamond for transient glaze smoothing
+                val path = Path().apply {
+                    moveTo(w * 0.50f, h * 0.14f)
+                    lineTo(w * 0.86f, h * 0.50f)
+                    lineTo(w * 0.50f, h * 0.86f)
+                    lineTo(w * 0.14f, h * 0.50f)
+                    close()
+                }
+                drawPath(path, color = color, style = stroke)
+                drawCircle(color = color, radius = w * 0.08f, center = Offset(w * 0.50f, h * 0.50f))
+            }
+
+            QuickToggleGlyph.QUALITY_BADGE -> {
+                // Hi-Res badge frame with live dot inside
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.12f, h * 0.24f),
+                    size = Size(w * 0.76f, h * 0.52f),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                    style = stroke
+                )
+                drawCircle(color = color, radius = w * 0.10f, center = Offset(w * 0.35f, h * 0.50f))
+                drawLine(color, Offset(w * 0.54f, h * 0.50f), Offset(w * 0.74f, h * 0.50f), sw, StrokeCap.Round)
+            }
+
+            QuickToggleGlyph.SLEEP_TIMER -> {
+                // Minimal clock face with hands
+                drawCircle(color = color, radius = w * 0.38f, center = Offset(w * 0.50f, h * 0.52f), style = stroke)
+                drawLine(color, Offset(w * 0.50f, h * 0.52f), Offset(w * 0.50f, h * 0.32f), sw, StrokeCap.Round)
+                drawLine(color, Offset(w * 0.50f, h * 0.52f), Offset(w * 0.66f, h * 0.58f), sw, StrokeCap.Round)
+            }
+        }
     }
 }
 
@@ -152,9 +302,9 @@ internal fun BentoHubCard(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .offset(x = 16.dp, y = 16.dp)
-                .size(92.dp)
-                .alpha(0.14f)
+                .offset(x = 18.dp, y = 18.dp)
+                .size(88.dp)
+                .alpha(0.10f)
         ) {
             model.watermark(Color.White)
         }
