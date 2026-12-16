@@ -242,20 +242,30 @@ fun GlassCard(
         return
     }
     val shape = RoundedCornerShape(cornerRadius)
+    val resolvedBg = if (backgroundColor == GlassClayTokens.GlassBg || backgroundColor == GlassClayTokens.GlassBgSubtle) {
+        Color(0xE8161720)
+    } else {
+        backgroundColor
+    }
+    val rimBrush: Brush = if (borderColor == GlassClayTokens.GlassBorder) {
+        Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF)))
+    } else {
+        androidx.compose.ui.graphics.SolidColor(borderColor)
+    }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(backgroundColor)
+            .background(resolvedBg)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0x18FFFFFF),
-                        Color.Transparent,
-                        Color(0x14000000)
+                    colorStops = arrayOf(
+                        0.0f to Color.Transparent,
+                        0.82f to Color.Transparent,
+                        1.0f to Color(0x40000000)
                     )
                 )
             )
-            .border(width = 1.dp, color = borderColor, shape = shape)
+            .border(width = 1.dp, brush = rimBrush, shape = shape)
             .padding(contentPadding),
         content = content
     )
