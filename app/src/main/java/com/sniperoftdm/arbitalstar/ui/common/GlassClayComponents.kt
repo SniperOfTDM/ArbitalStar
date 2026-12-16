@@ -937,10 +937,24 @@ fun MiniPlayerBar(
         label = "miniPlayMorph"
     )
 
+    // Soft fade so scrolled content dissolves before reaching the dock
+    val dockScrim = Modifier.drawBehind {
+        val scrimHeight = 96.dp.toPx()
+        val top = size.height - scrimHeight + 44.dp.toPx()
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color(0xEB090A0F)),
+                startY = top,
+                endY = size.height + 44.dp.toPx()
+            ),
+            topLeft = Offset(-64.dp.toPx(), top),
+            size = androidx.compose.ui.geometry.Size(size.width + 128.dp.toPx(), scrimHeight)
+        )
+    }
     val containerModifier = if (hasBottomPillBar) {
-        modifier.padding(bottom = 72.dp).fillMaxWidth()
+        modifier.padding(bottom = 72.dp).fillMaxWidth().then(dockScrim)
     } else {
-        modifier.fillMaxWidth()
+        modifier.fillMaxWidth().then(dockScrim)
     }
 
     val miniContent: @Composable BoxScope.() -> Unit = {
@@ -1077,8 +1091,8 @@ fun MiniPlayerBar(
         GlassCard(
             modifier = containerModifier,
             cornerRadius = if (isLiquid) 999.dp else 22.dp,
-            backgroundColor = if (isLiquid) IosGlassTokens.Card.copy(alpha = 0.92f) else Color(0xCC0D1324),
-            borderColor = if (isLiquid) Color.White.copy(alpha = 0.14f) else accent.copy(alpha = if (isPlaying) 0.36f else 0.20f),
+            backgroundColor = if (isLiquid) IosGlassTokens.Card.copy(alpha = 0.95f) else Color(0xF2101118),
+            borderColor = if (isLiquid) Color(0x1CFFFFFF) else accent.copy(alpha = if (isPlaying) 0.36f else 0.20f),
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
             content = miniContent
         )
