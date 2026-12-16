@@ -197,6 +197,7 @@ fun SettingsScreen(
                     Text(
                         text = page.title,
                         color = GlassClayTokens.TextPrimary,
+                        fontFamily = com.sniperoftdm.arbitalstar.ui.theme.ArbitalDisplayFont,
                         fontSize = 30.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.6).sp

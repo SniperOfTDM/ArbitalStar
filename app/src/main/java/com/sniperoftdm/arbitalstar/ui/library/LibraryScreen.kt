@@ -494,6 +494,7 @@ private fun LibraryTopHeader(
         Text(
             text = "Library",
             color = GlassClayTokens.TextPrimary,
+            fontFamily = com.sniperoftdm.arbitalstar.ui.theme.ArbitalDisplayFont,
             fontSize = 30.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.8).sp,

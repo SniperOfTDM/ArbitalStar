@@ -233,6 +233,7 @@ fun EqualizerScreen(
                     Text(
                         text = "Equalizer",
                         color = GlassClayTokens.TextPrimary,
+                        fontFamily = com.sniperoftdm.arbitalstar.ui.theme.ArbitalDisplayFont,
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp

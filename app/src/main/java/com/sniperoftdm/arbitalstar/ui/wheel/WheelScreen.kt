@@ -722,6 +722,7 @@ private fun WheelInfoPanel(
                     Text(
                         text = current.name,
                         color = GlassClayTokens.TextPrimary,
+                        fontFamily = com.sniperoftdm.arbitalstar.ui.theme.ArbitalDisplayFont,
                         fontSize = 32.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.7).sp,

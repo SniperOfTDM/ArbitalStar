@@ -2,6 +2,7 @@ package com.sniperoftdm.arbitalstar.ui.theme
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -11,12 +12,16 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
+import com.sniperoftdm.arbitalstar.R
 import com.sniperoftdm.arbitalstar.app.LiquidGlassAccentMode
 import com.sniperoftdm.arbitalstar.app.LiquidGlassNavStyle
 import com.sniperoftdm.arbitalstar.app.UiThemeStyle
@@ -198,52 +203,144 @@ object IosGlassTokens {
     val SectionGap = 24.dp
 }
 
+/**
+ * Display font strictly for major screen titles, hero album/artist names, and wheel focal title.
+ */
+val ArbitalDisplayFont: FontFamily = FontFamily(
+    android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+)
+
+/**
+ * Clean geometric sans-serif (Plus Jakarta Sans, SIL OFL) used for all rows, subtitles,
+ * multi-line descriptions, chips, and buttons regardless of system condensed font overrides.
+ */
+@OptIn(ExperimentalTextApi::class)
+val ArbitalBodyFont: FontFamily = FontFamily(
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    ),
+    Font(
+        resId = R.font.plus_jakarta_sans,
+        weight = FontWeight.ExtraBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(800))
+    )
+)
+
 private val ArbitalTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = ArbitalDisplayFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 36.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.6).sp
+    ),
+    displayMedium = TextStyle(
+        fontFamily = ArbitalDisplayFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.6).sp
+    ),
+    displaySmall = TextStyle(
+        fontFamily = ArbitalDisplayFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.5).sp
+    ),
     headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ArbitalDisplayFont,
         fontWeight = FontWeight.Bold,
         fontSize = 30.sp,
         lineHeight = 34.sp,
         letterSpacing = (-0.6).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ArbitalDisplayFont,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 29.sp,
         letterSpacing = (-0.4).sp
     ),
+    headlineSmall = TextStyle(
+        fontFamily = ArbitalDisplayFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 27.sp,
+        letterSpacing = (-0.3).sp
+    ),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ArbitalBodyFont,
         fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
         lineHeight = 25.sp,
         letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ArbitalBodyFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 20.sp
     ),
-    bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+    titleSmall = TextStyle(
+        fontFamily = ArbitalBodyFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.5.sp,
+        lineHeight = 18.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = ArbitalBodyFont,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp
     ),
+    bodyMedium = TextStyle(
+        fontFamily = ArbitalBodyFont,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = ArbitalBodyFont,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 17.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = ArbitalBodyFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        lineHeight = 17.sp
+    ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ArbitalBodyFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.2.sp
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ArbitalBodyFont,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
-        lineHeight = 13.sp,
+        fontSize = 10.5.sp,
+        lineHeight = 14.sp,
         letterSpacing = 0.8.sp
     )
 )
@@ -311,8 +408,13 @@ fun GlassClayTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = ArbitalTypography,
-            content = content
-        )
+            typography = ArbitalTypography
+        ) {
+            CompositionLocalProvider(
+                LocalTextStyle provides ArbitalTypography.bodyLarge
+            ) {
+                content()
+            }
+        }
     }
 }

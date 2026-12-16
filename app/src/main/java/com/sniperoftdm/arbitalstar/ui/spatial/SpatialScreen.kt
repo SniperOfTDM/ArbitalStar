@@ -342,6 +342,7 @@ fun SpatialScreen(
                         Text(
                             text = "8D Audio",
                             color = GlassClayTokens.TextPrimary,
+                            fontFamily = com.sniperoftdm.arbitalstar.ui.theme.ArbitalDisplayFont,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.5).sp
