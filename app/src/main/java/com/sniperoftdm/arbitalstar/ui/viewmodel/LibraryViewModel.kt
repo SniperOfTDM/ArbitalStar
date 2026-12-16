@@ -210,7 +210,9 @@ class LibraryViewModel(
             is LibraryDetailTarget.AlbumDetail ->
                 albumList.firstOrNull { it.id == target.albumId }?.let { ResolvedLibraryDetail.AlbumView(it) }
             is LibraryDetailTarget.ArtistDetail ->
-                artistList.firstOrNull { it.id == target.artistId }?.let { ResolvedLibraryDetail.ArtistView(it) }
+                artistList.firstOrNull { artist ->
+                    artist.id == target.artistId || artist.tracks.any { it.artistId == target.artistId }
+                }?.let { ResolvedLibraryDetail.ArtistView(it) }
             is LibraryDetailTarget.PlaylistDetail ->
                 playlistList.firstOrNull { it.id == target.playlistId }?.let { ResolvedLibraryDetail.PlaylistView(it) }
             is LibraryDetailTarget.FolderDetail ->

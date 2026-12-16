@@ -100,6 +100,22 @@ object CollectionExtractors {
         }
     }
 
+    /**
+     * Normalizes artist tags for display grouping without touching audio file metadata.
+     * Collapses minor duplicates like "2Pac, Outlawz" vs "2Pac, The Outlawz" or differing case/spaces.
+     */
+    fun normalizeArtistGroupKey(name: String): String {
+        val cleaned = name.trim().lowercase()
+        if (cleaned.isEmpty()) return cleaned
+        return cleaned
+            .split(Regex("\\s*(?:,|&|feat\\.?|ft\\.?)\\s*"))
+            .filter { it.isNotBlank() }
+            .joinToString(", ") { part ->
+                val p = part.trim()
+                if (p.startsWith("the ") && p.length > 4) p.removePrefix("the ") else p
+            }
+    }
+
     fun extractArtists(
         tracks: List<Track>,
         byAlbumArtist: Boolean = false,
@@ -109,10 +125,13 @@ object CollectionExtractors {
     ): List<Artist> {
         val grouped: List<Artist> = if (byAlbumArtist) {
             tracks
-                .groupBy { it.effectiveAlbumArtist.trim().lowercase() }
+                .groupBy { normalizeArtistGroupKey(it.effectiveAlbumArtist) }
                 .values
                 .map { artistTracks ->
-                    val displayName = artistTracks.first().effectiveAlbumArtist.trim()
+                    val displayName = artistTracks
+                        .groupingBy { it.effectiveAlbumArtist.trim() }
+                        .eachCount()
+                        .maxByOrNull { it.value }?.key ?: artistTracks.first().effectiveAlbumArtist.trim()
                     val artistAlbums = extractAlbums(artistTracks, AlbumSort.YEAR, SortDirection.DESCENDING, ignoreLeadingArticles)
                     Artist(
                         id = displayName.lowercase().hashCode().toLong(),
@@ -124,12 +143,17 @@ object CollectionExtractors {
                 }
         } else {
             tracks
-                .groupBy { it.artistId }
-                .map { (artistId, artistTracks) ->
-                    val displayName = artistTracks.first().artistName
+                .groupBy { normalizeArtistGroupKey(it.artistName).ifEmpty { it.artistId.toString() } }
+                .values
+                .map { artistTracks ->
+                    val primary = artistTracks.first()
+                    val displayName = artistTracks
+                        .groupingBy { it.artistName.trim() }
+                        .eachCount()
+                        .maxByOrNull { it.value }?.key ?: primary.artistName
                     val artistAlbums = extractAlbums(artistTracks, AlbumSort.YEAR, SortDirection.DESCENDING, ignoreLeadingArticles)
                     Artist(
-                        id = artistId,
+                        id = primary.artistId,
                         name = displayName,
                         isAlbumArtist = false,
                         albums = artistAlbums,
