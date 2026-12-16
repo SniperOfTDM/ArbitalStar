@@ -26,6 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -39,6 +43,7 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.directionalGlassRim
 import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 
@@ -70,28 +75,66 @@ fun FloatingGlassNavPill(
     val haptic = LocalHapticFeedback.current
     val selectedIdx = GLASS_NAV_TABS.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
 
+    val glassRim = directionalGlassRim(
+        topLeft = Color(0x42FFFFFF),
+        mid = Color(0x10FFFFFF),
+        bottomRight = Color(0x26FFFFFF)
+    )
     val containerSurface = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { CircleShape },
-            effects = {
-                vibrancy()
-                blur(10.dp.toPx())
-                lens(14.dp.toPx(), 28.dp.toPx())
-            },
-            highlight = { Highlight.Default },
-            onDrawSurface = { drawRect(IosGlassTokens.Card.copy(alpha = 0.62f)) }
-        )
+        Modifier
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { CircleShape },
+                effects = {
+                    vibrancy()
+                    blur(14.dp.toPx())
+                    lens(14.dp.toPx(), 28.dp.toPx())
+                },
+                highlight = { Highlight.Default },
+                onDrawSurface = { drawRect(Color(0xB812131A)) }
+            )
+            .border(1.dp, glassRim, CircleShape)
     } else {
         Modifier
             .clip(CircleShape)
-            .background(IosGlassTokens.Card.copy(alpha = 0.94f))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+            .background(Color(0xE814151D))
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0x16FFFFFF),
+                        0.36f to Color.Transparent
+                    )
+                )
+            )
+            .border(1.dp, glassRim, CircleShape)
+    }
+
+    // Bottom edge fade extending under the nav bar and behind the system gesture bar
+    val bottomEdgeScrim = Modifier.drawBehind {
+        val topLead = 26.dp.toPx()
+        val bottomExtend = 64.dp.toPx()
+        val scrimTop = -topLead
+        val scrimH = size.height + topLead + bottomExtend
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.Transparent,
+                    0.38f to Color(0xD8000000),
+                    0.75f to Color(0xF5000000),
+                    1.0f to Color(0xFF000000)
+                ),
+                startY = scrimTop,
+                endY = scrimTop + scrimH
+            ),
+            topLeft = Offset(-64.dp.toPx(), scrimTop),
+            size = Size(size.width + 128.dp.toPx(), scrimH)
+        )
     }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            .then(bottomEdgeScrim)
             .height(60.dp)
             .then(containerSurface)
             .padding(4.dp)

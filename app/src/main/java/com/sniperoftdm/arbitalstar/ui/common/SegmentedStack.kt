@@ -58,11 +58,19 @@ fun SegmentedStackRow(
 ) {
     val isLiquid = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
     val shape = segmentedRowShape(index, count)
-    val baseFill = if (isLiquid) IosGlassTokens.Card else Color(0xE8161720)
-    val rimColor = when {
-        highlighted -> accent.copy(alpha = 0.42f)
-        isLiquid -> IosGlassTokens.Separator.copy(alpha = 0.55f)
-        else -> Color(0x10FFFFFF)
+    val baseFill = if (isLiquid) Color(0xD815161D) else Color(0xE2161822)
+    val rimBrush = if (highlighted) {
+        directionalGlassRim(
+            topLeft = accent.copy(alpha = 0.65f),
+            mid = accent.copy(alpha = 0.22f),
+            bottomRight = accent.copy(alpha = 0.38f)
+        )
+    } else {
+        directionalGlassRim(
+            topLeft = Color(0x32FFFFFF),
+            mid = Color(0x0DFFFFFF),
+            bottomRight = Color(0x1CFFFFFF)
+        )
     }
 
     Box(
@@ -70,8 +78,16 @@ fun SegmentedStackRow(
             .fillMaxWidth()
             .clip(shape)
             .background(baseFill)
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0x10FFFFFF),
+                        0.32f to Color.Transparent
+                    )
+                )
+            )
             .background(if (highlighted) accent.copy(alpha = 0.10f) else Color.Transparent)
-            .border(1.dp, rimColor, shape)
+            .border(1.dp, rimBrush, shape)
             .padding(contentPadding),
         content = content
     )

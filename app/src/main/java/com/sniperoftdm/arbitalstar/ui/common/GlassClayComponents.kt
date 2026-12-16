@@ -207,7 +207,22 @@ fun AmbientGradientBackground(
 }
 
 /**
- * Reusable frosted glass container with 1dp light border and top specular sheen.
+ * Directional glass specular rim (top-left catch light -> subtle mid -> soft bottom-right bounce).
+ */
+fun directionalGlassRim(
+    topLeft: Color = Color(0x38FFFFFF),
+    mid: Color = Color(0x0FFFFFFF),
+    bottomRight: Color = Color(0x20FFFFFF)
+): Brush = Brush.linearGradient(
+    colorStops = arrayOf(
+        0.0f to topLeft,
+        0.48f to mid,
+        1.0f to bottomRight
+    )
+)
+
+/**
+ * Reusable frosted glass container with directional specular rim and soft inner top sheen.
  */
 @Composable
 fun GlassCard(
@@ -222,20 +237,33 @@ fun GlassCard(
         val iosRadius = if (cornerRadius >= 20.dp) IosGlassTokens.CardRadius else cornerRadius
         val iosShape = RoundedCornerShape(iosRadius)
         val iosBg = if (backgroundColor == GlassClayTokens.GlassBg || backgroundColor == GlassClayTokens.GlassBgSubtle) {
-            IosGlassTokens.Card
+            Color(0xD815161D)
         } else {
-            IosGlassTokens.Card
+            backgroundColor
         }
-        val iosBorder = if (borderColor == GlassClayTokens.GlassBorder) {
-            IosGlassTokens.Separator.copy(alpha = 0.55f)
+        val iosRim = if (borderColor == GlassClayTokens.GlassBorder) {
+            directionalGlassRim()
         } else {
-            borderColor.copy(alpha = 0.72f)
+            directionalGlassRim(
+                topLeft = borderColor.copy(alpha = 0.72f),
+                mid = borderColor.copy(alpha = 0.22f),
+                bottomRight = borderColor.copy(alpha = 0.42f)
+            )
         }
         Box(
             modifier = modifier
                 .clip(iosShape)
                 .background(iosBg)
-                .border(width = 0.75.dp, color = iosBorder, shape = iosShape)
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(0x14FFFFFF),
+                            0.26f to Color.Transparent,
+                            1.0f to Color(0x1A000000)
+                        )
+                    )
+                )
+                .border(width = 1.dp, brush = iosRim, shape = iosShape)
                 .padding(contentPadding),
             content = content
         )
@@ -243,14 +271,18 @@ fun GlassCard(
     }
     val shape = RoundedCornerShape(cornerRadius)
     val resolvedBg = if (backgroundColor == GlassClayTokens.GlassBg || backgroundColor == GlassClayTokens.GlassBgSubtle) {
-        Color(0xE8161720)
+        Color(0xDE161822)
     } else {
         backgroundColor
     }
     val rimBrush: Brush = if (borderColor == GlassClayTokens.GlassBorder) {
-        Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF)))
+        directionalGlassRim()
     } else {
-        androidx.compose.ui.graphics.SolidColor(borderColor)
+        directionalGlassRim(
+            topLeft = borderColor.copy(alpha = 0.75f),
+            mid = borderColor.copy(alpha = 0.24f),
+            bottomRight = borderColor.copy(alpha = 0.45f)
+        )
     }
     Box(
         modifier = modifier
@@ -259,9 +291,10 @@ fun GlassCard(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.Transparent,
+                        0.0f to Color(0x16FFFFFF),
+                        0.24f to Color.Transparent,
                         0.82f to Color.Transparent,
-                        1.0f to Color(0x40000000)
+                        1.0f to Color(0x38000000)
                     )
                 )
             )
@@ -813,23 +846,25 @@ fun MiniPlayerBar(
         label = "miniPlayMorph"
     )
 
-    // Strong fade scrim behind the dock so scrolled rows vanish cleanly underneath
+    // Continuous non-clickable bottom scrim behind the Mini-Player (and 5-tab Nav Bar + gesture bar when dual dock is active)
     val dockScrim = Modifier.drawBehind {
-        val scrimHeight = 124.dp.toPx()
-        val bottomExtend = 56.dp.toPx()
-        val top = size.height + bottomExtend - scrimHeight
+        val topLead = 42.dp.toPx()
+        val bottomExtend = if (hasBottomPillBar) 168.dp.toPx() else 64.dp.toPx()
+        val scrimTop = -topLead
+        val scrimHeight = size.height + topLead + bottomExtend
+        val baseDark = if (isLiquid) Color(0xFF000000) else Color(0xFF090A0F)
         drawRect(
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.0f to Color.Transparent,
-                    0.48f to Color(0xEA090A0F),
-                    0.82f to Color(0xFF090A0F),
-                    1.0f to Color(0xFF090A0F)
+                    0.26f to baseDark.copy(alpha = 0.88f),
+                    0.50f to baseDark.copy(alpha = 0.96f),
+                    1.0f to baseDark
                 ),
-                startY = top,
-                endY = size.height + bottomExtend
+                startY = scrimTop,
+                endY = scrimTop + scrimHeight
             ),
-            topLeft = Offset(-64.dp.toPx(), top),
+            topLeft = Offset(-64.dp.toPx(), scrimTop),
             size = androidx.compose.ui.geometry.Size(size.width + 128.dp.toPx(), scrimHeight)
         )
     }
@@ -912,6 +947,7 @@ fun MiniPlayerBar(
                 }
             }
 
+            val onAccentInk = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent)
             if (track != null) {
                 ClayCircleButton(
                     onClick = onTogglePlay,
@@ -921,7 +957,7 @@ fun MiniPlayerBar(
                 ) {
                     AppIcons.PlayPauseMorph(
                         progress = morphProgress,
-                        color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+                        color = onAccentInk,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -942,7 +978,7 @@ fun MiniPlayerBar(
                 ) {
                     Text(
                         text = "Demo",
-                        color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+                        color = onAccentInk,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -964,11 +1000,15 @@ fun MiniPlayerBar(
                         lens(12.dp.toPx(), 24.dp.toPx())
                     },
                     highlight = { Highlight.Default },
-                    onDrawSurface = { drawRect(Color(0xEB0D0E14)) }
+                    onDrawSurface = { drawRect(Color(0xD80D0E14)) }
                 )
                 .border(
                     width = 1.dp,
-                    brush = Brush.verticalGradient(listOf(Color(0x36FFFFFF), Color(0x12FFFFFF))),
+                    brush = directionalGlassRim(
+                        topLeft = Color(0x42FFFFFF),
+                        mid = Color(0x10FFFFFF),
+                        bottomRight = Color(0x24FFFFFF)
+                    ),
                     shape = pillShape
                 )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -976,17 +1016,34 @@ fun MiniPlayerBar(
         )
     } else {
         val dockShape = RoundedCornerShape(if (isLiquid) 999.dp else 22.dp)
-        val topRim = if (isPlaying && !isLiquid) Color(0x42F4D8B8) else Color(0x36FFFFFF)
-        val bottomRim = if (isPlaying && !isLiquid) Color(0x1CEAB884) else Color(0x14FFFFFF)
+        val dockRim = if (isLiquid) {
+            directionalGlassRim(
+                topLeft = Color(0x40FFFFFF),
+                mid = Color(0x10FFFFFF),
+                bottomRight = Color(0x22FFFFFF)
+            )
+        } else if (isPlaying) {
+            directionalGlassRim(
+                topLeft = Color(0x4AF4D8B8),
+                mid = Color(0x14FFFFFF),
+                bottomRight = Color(0x26EAB884)
+            )
+        } else {
+            directionalGlassRim()
+        }
         Box(
             modifier = containerModifier
                 .clip(dockShape)
-                .background(if (isLiquid) Color(0xFA14151C) else Color(0xFA0D0E14))
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(listOf(topRim, bottomRim)),
-                    shape = dockShape
+                .background(if (isLiquid) Color(0xE6111219) else Color(0xFA0D0E14))
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(0x14FFFFFF),
+                            0.35f to Color.Transparent
+                        )
+                    )
                 )
+                .border(width = 1.dp, brush = dockRim, shape = dockShape)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             content = miniContent
         )

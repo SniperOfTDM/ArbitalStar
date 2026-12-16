@@ -125,13 +125,13 @@ fun QueuePeekSheet(
 
         val progress = (1f - (offsetY.value / maxOffsetPx)).coerceIn(0f, 1f)
 
-        // Fading dark backdrop behind open sheet
+        // Strong dark backdrop behind open sheet so Now Playing art & controls vanish cleanly
         if (progress > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progress }
-                    .background(Color(0xBD05060B))
+                    .background(Color(0xDC000000))
                     .then(
                         if (isOpen) {
                             Modifier.clickable(
@@ -146,7 +146,7 @@ fun QueuePeekSheet(
         }
 
         val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        val glassAlpha = (progress * 1.45f).coerceIn(0f, 1f)
+        val glassAlpha = (progress * 1.85f).coerceIn(0f, 1f)
         val bodyAlpha = ((progress - 0.08f) / 0.92f).coerceIn(0f, 1f)
 
         Box(
@@ -159,15 +159,23 @@ fun QueuePeekSheet(
                 }
                 .clip(sheetShape)
         ) {
-            // Near-opaque smoked surface fades in as sheet opens so album art & controls never bleed through
+            // Opaque smoked glass sheet container so album art & buttons never bleed through
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = glassAlpha }
-                    .background(Color(0xF50E0F16))
+                    .background(Color(0xFE0B0C12))
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color(0x16FFFFFF),
+                                0.14f to Color.Transparent
+                            )
+                        )
+                    )
                     .border(
                         width = 1.dp,
-                        brush = Brush.verticalGradient(listOf(Color(0x30FFFFFF), Color(0x10FFFFFF))),
+                        brush = com.sniperoftdm.arbitalstar.ui.common.directionalGlassRim(),
                         shape = sheetShape
                     )
             )
