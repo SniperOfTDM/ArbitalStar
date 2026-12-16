@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.edgeFadedHorizontalScroll
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
@@ -365,7 +366,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = controlsAlpha }
-                    .horizontalScroll(rememberScrollState()),
+                    .edgeFadedHorizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -410,7 +411,7 @@ fun EqualizerScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = controlsAlpha }
-                    .horizontalScroll(rememberScrollState()),
+                    .edgeFadedHorizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

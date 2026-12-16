@@ -73,6 +73,7 @@ import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.engine.SpatialMode
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.edgeFadedHorizontalScroll
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClaySlider
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
@@ -489,7 +490,7 @@ fun SpatialScreen(
                 if (hrtfVisualActive) {
                     val pillShape = RoundedCornerShape(999.dp)
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.edgeFadedHorizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -767,7 +768,7 @@ fun SpatialScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .edgeFadedHorizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         modes.forEach { mode ->
@@ -1150,7 +1151,7 @@ fun SpatialScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .edgeFadedHorizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ClayButton(

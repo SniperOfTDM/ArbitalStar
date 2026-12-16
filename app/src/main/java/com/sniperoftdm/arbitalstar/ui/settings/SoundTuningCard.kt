@@ -2,7 +2,7 @@ package com.sniperoftdm.arbitalstar.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import com.sniperoftdm.arbitalstar.ui.common.edgeFadedHorizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,7 +101,7 @@ fun SoundTuningCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .edgeFadedHorizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val isSlowed8D = abs(playbackSpeed - 0.85f) < 0.02f && isHrtfEnabled
