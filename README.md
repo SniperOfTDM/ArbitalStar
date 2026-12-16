@@ -9,7 +9,9 @@
 <p>
   <a href="https://github.com/SniperOfTDM/ArbitalStar/releases/latest"><strong>Download APK</strong></a>
   &nbsp;|&nbsp;
-  <a href="#interface">Interface</a>
+  <a href="#interface">Themes</a>
+  &nbsp;|&nbsp;
+  <a href="#screen-guide">Screen Guide</a>
   &nbsp;|&nbsp;
   <a href="#audio-engine">Audio Engine</a>
   &nbsp;|&nbsp;
@@ -27,7 +29,7 @@
 </p>
 
 <br />
-<img src="docs/screenshots/hero-showcase.png" alt="ArbitalStar Glass-Clay UI: Navigation Wheel, Now Playing, 8D Spatial Stage, and 5-Band Equalizer" width="100%" />
+<img src="docs/screenshots/hero-showcase.png" alt="ArbitalStar Glass-Clay UI: Navigation Wheel, Settings Hub, Now Playing, 8D Spatial Stage, and 5-Band Equalizer" width="100%" />
 
 </div>
 
@@ -70,22 +72,108 @@ ArbitalStar supports two full themes that you can flip between at any time from 
 2. **Liquid Glass**: Pure OLED black background, frosted backdrop refraction on floating controls and wheel tiles, dynamic accent colors with automatic light/dark foreground contrast, and an optional 5-tab floating bottom navigation bar.
 
 <div align="center">
-  <img src="docs/screenshots/liquid-showcase.png" alt="ArbitalStar Liquid Glass mode on OLED black: Frosted Wheel, Settings Hub, 8D Spatial Stage, and Equalizer" width="100%" />
+  <img src="docs/screenshots/liquid-showcase.png" alt="ArbitalStar Liquid Glass mode on OLED black: Frosted Wheel, Settings Hub, Now Playing, 8D Spatial Stage, and 5-Band Equalizer" width="100%" />
   <br />
-  <sub>Liquid Glass mode on OLED black (Frosted Wheel, Settings Hub, 8D Stage, 5-Band EQ)</sub>
+  <sub>Liquid Glass mode on OLED black (Frosted Wheel, Settings Hub, Now Playing, 8D Stage, 5-Band EQ)</sub>
 </div>
 
-<br />
+## Screen Guide
+
+Most controls are wired to direct gestures so you do not have to dig through menus while listening:
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/player.png" alt="Now Playing" width="165" /><br /><sub>Now Playing</sub></td>
-    <td align="center"><img src="docs/screenshots/lyrics.png" alt="Synced Lyrics" width="165" /><br /><sub>Synced Lyrics</sub></td>
-    <td align="center"><img src="docs/screenshots/library.png" alt="Library" width="165" /><br /><sub>Library</sub></td>
-    <td align="center"><img src="docs/screenshots/settings.png" alt="Settings Hub" width="165" /><br /><sub>Settings Hub</sub></td>
-    <td align="center"><img src="docs/screenshots/equalizer.png" alt="Equalizer" width="165" /><br /><sub>5-Band EQ</sub></td>
+    <td width="190" align="center" valign="middle">
+      <img src="docs/screenshots/player.png" alt="Now Playing" width="170" />
+    </td>
+    <td valign="middle">
+      <p><strong>Now Playing</strong></p>
+      <ul>
+        <li>Tap the album cover to open synced lyrics (fetched from LRCLIB or read from embedded tags), then toggle <code>Center</code>/<code>Left</code> alignment or <code>Expand</code> inside the panel.</li>
+        <li>Tap the track title to jump to the Navigation Wheel. Tap the top-left arrow for Library, or tap the artist name and album pill to jump straight to that artist or album page.</li>
+        <li>Drag the waveform bar to scrub with a floating timestamp readout. You can pick from 4 bar styles (Classic, Liquid Wave, Studio Meter, Adaptive Waveform) in Settings.</li>
+        <li>Drag up or tap the bottom <code>Next:</code> bar to open the Up Next queue, drag handles to reorder tracks, or swipe a row left to remove it.</li>
+        <li>Tap <code>...</code> at the top right for Track Details, cover art/tag editing, and manual LRC editing.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="190" align="center" valign="middle">
+      <img src="docs/screenshots/wheel.png" alt="Navigation Wheel" width="170" />
+    </td>
+    <td valign="middle">
+      <p><strong>Navigation Wheel</strong></p>
+      <ul>
+        <li>Drag vertically along the curved rail to move through Player, Library, Equalizer, 8D Audio, and Settings. Slow drags zoom into the center slot with a haptic tick; fast flicks coast with momentum.</li>
+        <li>Tap any off-center tile to snap it into focus, then tap the active center slot to open it.</li>
+        <li>Tap the top <code>NOW PLAYING</code> pill at any time to return straight to the Player.</li>
+        <li>If you prefer a fixed dock in Liquid Glass mode, switch Navigation Style to <code>Glass Pill Bar</code> under <em>Settings &gt; Look &amp; Wheel</em>.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="190" align="center" valign="middle">
+      <img src="docs/screenshots/spatial.png" alt="8D Audio Stage" width="170" />
+    </td>
+    <td valign="middle">
+      <p><strong>8D Audio Stage</strong></p>
+      <ul>
+        <li>Switch between <code>Stereo</code> and <code>HRTF</code> at the top right. When no headphones are connected, tap <code>Preview</code> if you want to test the stage on phone speakers.</li>
+        <li>Drag the sound orb anywhere on the 360° radar for azimuth and distance, and drag the vertical rail on the right for elevation (<code>-45°</code> to <code>+90°</code>, double-tap to snap back to <code>0°</code>).</li>
+        <li>Hold <code>Stereo A/B</code> to compare against unprocessed stereo on the fly. Use the row beside it to switch <code>Wide 3D</code> / <code>Point 8D</code>, room mode (Dry, Studio, Hall), Bass Anchor, elevation depth, and Audio Glaze.</li>
+        <li>Pick an automated 3D flight path (Orbit, Dome Flyover, 3D Helix, Figure-8, Random 3D) or <code>Gyro Lock</code> with one-tap Recenter.</li>
+        <li>Expand <code>Pro Acoustic Tuner</code> for fine distance/elevation sliders, virtual speaker width, room size, and wall damping. Tap <code>Manage heads &amp; ear tests</code> to install 256-tap HRTFs or run the blind ear tests.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="190" align="center" valign="middle">
+      <img src="docs/screenshots/equalizer.png" alt="5-Band Equalizer" width="170" />
+    </td>
+    <td valign="middle">
+      <p><strong>5-Band Equalizer</strong></p>
+      <ul>
+        <li>Use the top-right switch to bypass or enable the 5-band RBJ peaking filter (<code>60 Hz</code>, <code>230 Hz</code>, <code>910 Hz</code>, <code>3.6 kHz</code>, <code>14 kHz</code>, <code>±12 dB</code>).</li>
+        <li>Drag any vertical fader to see the exact dB value above it while the response curve and 32-bar RMS spectrum update live. Faders snap softly at <code>0 dB</code>.</li>
+        <li>Pick a built-in preset or scroll the <code>AutoEQ</code> row for headphone targets, and tap <code>Reset</code> in the curve header to flatten everything back to zero.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="190" align="center" valign="middle">
+      <img src="docs/screenshots/library.png" alt="Library" width="170" />
+    </td>
+    <td valign="middle">
+      <p><strong>Library and Synced Lyrics</strong></p>
+      <ul>
+        <li>Swipe between Songs, Albums, Artists, Playlists, and Folders, or expand <code>Search</code> at the top right to filter across the whole library.</li>
+        <li>Long-press any song (or tap its <code>...</code> button) to play next, add to a playlist, or edit metadata. Tap the play button on a folder row to start that folder right away.</li>
+        <li>Tap any album, artist, playlist, or folder to open its full tracklist with <code>Play all</code> and <code>Shuffle</code>.</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <td width="190" align="center" valign="middle">
+      <img src="docs/screenshots/settings.png" alt="Settings Hub" width="170" />
+    </td>
+    <td valign="middle">
+      <p><strong>Settings Hub</strong></p>
+      <ul>
+        <li>Use the 6 Quick Toggles at the top to flip <code>UI Style</code> (Glass-Clay / Liquid Glass), <code>Gapless</code>, <code>Normalize</code>, <code>Glaze Smooth</code>, <code>Quality Badge</code>, and <code>Sleep Timer</code> in one tap.</li>
+        <li><strong>Sound &amp; C++20 DSP</strong>: varispeed presets (Slowed + 8D, Slowed 0.85x, Normal, Nightcore), continuous speed slider, and L/R balance.</li>
+        <li><strong>3D HRTF &amp; Ears</strong>: active head model status, Extensions Store, Blind 5-Head Test, and ear calibration.</li>
+        <li><strong>Look &amp; Wheel</strong>: 4 playing-bar previews, Liquid Glass accent and navigation options, and per-screen wheel colors.</li>
+        <li><strong>Library &amp; Cache</strong>: batch LRCLIB lyrics fetch, background adaptive waveform bar pre-parsing, and short audio clip duration filtering.</li>
+      </ul>
+    </td>
   </tr>
 </table>
+
+<div align="center">
+  <img src="docs/screenshots/lyrics.png" alt="Synced Lyrics overlay on Now Playing" width="190" />
+  <br />
+  <sub>Synced Lyrics overlay (tap the cover art on Now Playing)</sub>
+</div>
 
 ### Privacy and network access
 
