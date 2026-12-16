@@ -1,220 +1,239 @@
 <div align="center">
 
-<img src="app/src/main/res/drawable-nodpi/icon.png" alt="ArbitalStar app icon" width="92" />
+<img src="app/src/main/res/drawable-nodpi/icon.png" alt="ArbitalStar icon" width="88" />
 
 <h1>ArbitalStar</h1>
 
-<p><strong>A native C++20 3D spatial audio music player for Android, powered by a modular 128/256-tap Diffuse-Field Equalized HRTF binaural engine, Google Oboe, and downloadable acoustic extensions.</strong></p>
+<p>An open-source Android music player built around a native C++20 binaural HRTF audio engine and Google Oboe.</p>
 
 <p>
   <a href="https://github.com/SniperOfTDM/ArbitalStar/releases/latest"><strong>Download APK</strong></a>
-  &nbsp;·&nbsp;
-  <a href="#what-you-get">Features</a>
-  &nbsp;·&nbsp;
-  <a href="#inside-the-c20-audio-engine">DSP Engine</a>
-  &nbsp;·&nbsp;
+  &nbsp;|&nbsp;
+  <a href="#interface">Interface</a>
+  &nbsp;|&nbsp;
+  <a href="#audio-engine">Audio Engine</a>
+  &nbsp;|&nbsp;
   <a href="#roadmap">Roadmap</a>
-  &nbsp;·&nbsp;
-  <a href="#build-from-source">Build from Source</a>
+  &nbsp;|&nbsp;
+  <a href="#build-from-source">Build</a>
 </p>
 
 <p>
   <a href="https://gitlab.com/botayewalyhan95/arbitalstar/-/pipelines"><img src="https://gitlab.com/botayewalyhan95/arbitalstar/badges/main/pipeline.svg?style=flat-square&key_text=CI" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
-  <img src="https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin & Jetpack Compose" />
-  <img src="https://img.shields.io/badge/DSP-C%2B%2B20%20%C2%B7%20Oboe-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++20 & Google Oboe" />
+  <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Jetpack Compose" />
+  <img src="https://img.shields.io/badge/DSP-C%2B%2B20%20%2F%20Oboe-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++20 and Google Oboe" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="GPL-3.0 License" /></a>
 </p>
 
 <br />
-<img src="docs/screenshots/hero-showcase.png" alt="ArbitalStar UI Showcase — Rotary Wheel, Now Playing, 8D KEMAR Spatial Stage, and 5-Band Equalizer" width="100%" />
+<img src="docs/screenshots/hero-showcase.png" alt="ArbitalStar Glass-Clay UI: Navigation Wheel, Now Playing, 8D Spatial Stage, and 5-Band Equalizer" width="100%" />
 
 </div>
 
-> [!TIP]
-> **Want to try it on your phone right now?** Grab the latest APK from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest) — headphones recommended for full 3D binaural immersion.
->
-> **Here for the audio code?** Jump straight to [Inside the C++20 Audio Engine](#inside-the-c20-audio-engine) or browse [`app/src/main/cpp/`](app/src/main/cpp/).
+ArbitalStar decodes local audio with Android's NDK `AMediaCodec`, runs its own 32-bit float DSP graph at 48 kHz in C++20, and outputs straight through Google Oboe. Headphones are recommended for the 3D binaural stage, though there is a speaker preview toggle if you just want to test the controls.
 
----
+Download the latest signed APK from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest), or check [`app/src/main/cpp/`](app/src/main/cpp/) if you are mainly here for the native audio code.
 
-## What You Get
-
-Most Android music players rely on stock `MediaPlayer` / `AudioEffect` wrappers that barely widen stereo. **ArbitalStar** replaces the entire playback path with a custom real-time C++20 DSP graph paired with a tactile Jetpack Compose interface.
+## Features
 
 <table>
   <tr>
-    <td width="290" align="center" valign="middle">
-      <img src="docs/screenshots/spatial-demo.gif" alt="ArbitalStar 8D KEMAR Spatial Stage Live Demo" width="260" /><br />
-      <sub><b>Live 8D KEMAR Stage</b> · 3D Flight Path &amp; Elevation</sub>
+    <td width="275" align="center" valign="middle">
+      <img src="docs/screenshots/spatial-demo.gif" alt="8D Spatial stage live demo" width="250" /><br />
+      <sub>8D stage with live orbit and elevation rail</sub>
     </td>
     <td valign="middle">
+      <p><strong>Spatial audio and HRTF packs</strong></p>
       <ul>
-        <li><strong>Modular 128/256-Tap HRTF Extensions &amp; Blind 5-Head Setup Wizard</strong> — Ships lightweight &amp; F-Droid clean with built-in <strong>MIT KEMAR (DF-EQ)</strong>, plus an opt-in <a href="https://github.com/SniperOfTDM/arbital-extensions"><strong>Extensions Store</strong></a> (SHA-256 verified, custom repo URL &amp; local <code>.bin</code> import) featuring full-resolution 256-tap studio &amp; human HRTFs (<em>Neumann KU100</em>, <em>TU-Berlin FABIAN Torso</em>, <em>B&amp;K HATS</em>, <em>16 HUTUBS</em> &amp; <em>8 SONICOM</em> humans). Audition all 5 blind with brand names hidden, star favorites, or match your ears with the <strong>10-Step 5-Dot Ping Game</strong> &amp; <strong>HUTUBS KNN Matcher</strong>.</li>
-        <li><strong>True 3D Binaural Soundstage &amp; Pro Acoustic Tuner</strong> — Place audio anywhere around your head on a 2D azimuth/distance stage with a dedicated vertical altitude rail, instant snap presets (<em>Front, Left, Right, Behind, Overhead, Below</em>), hold-to-compare stereo A/B bypass, optional <strong>Bass Anchor (&lt;100 Hz)</strong>, continuous <em>Virtual Speaker Width</em> (<code>0°–60°</code>), <em>Room Size</em>, and <em>Wall Brightness</em> controls.</li>
-        <li><strong>Spatial Choreographies &amp; Gyro Lock</strong> — Animate sound sources smoothly along <em>Orbit</em>, <em>Dome Flyover</em>, <em>Figure-8</em>, <em>3D Helix</em>, <em>Random 3D</em>, or anchor the soundstage in physical space with <em>Gyro Lock</em>.</li>
-        <li><strong>Glass-Clay UI, Rotary Wheel &amp; 4 Playing Bar Styles</strong> — Adaptive artwork-driven color palettes (<code>AndroidX Palette</code>), haptic-tuned Glass-Clay controls, rotary wheel navigation, 4 selectable Now Playing scrubbers (<em>Classic, Liquid Wave, Studio Meter, Adaptive Waveform</em>) with floating scrub timestamps and persistent parallel background track-bar parsing, synced lyrics, and a quick queue peek sheet.</li>
-        <li><strong>Native Sound Tuning, Community AutoEQ &amp; Audio Glaze</strong> — Real-time C++20 varispeed resampling (plus one-tap <em>Slowed + 8D</em>), L/R balance, 5-band RBJ peaking biquad EQ with a live response curve, 32-bar spectrum visualizer, built-in + <strong>36 community AutoEQ headphone profiles</strong> &amp; <strong>6 curated 3D soundstage presets</strong>, ReplayGain-style RMS loudness normalization, and toggleable <strong>Audio Glaze</strong> soft-knee mastering.</li>
-        <li><strong>Offline-First Local Library &amp; Transparent Network Use</strong> — Fast Room-backed local audio library with codec/bitrate telemetry, track details, and tag editing. Zero accounts, zero analytics, and zero trackers. The <code>INTERNET</code> permission is used <em>only</em> for optional user-triggered features: synced lyrics from <a href="https://lrclib.net">LRCLIB</a>, artist portraits via Deezer's public search API, cover search via iTunes, and opt-in HRTF/EQ packs from <a href="https://github.com/SniperOfTDM/arbital-extensions"><code>arbital-extensions</code></a> (or your own custom URL).</li>
+        <li>Ships with built-in MIT KEMAR (710 measured directions, 128-tap diffuse-field equalized) so the base APK stays small and F-Droid clean.</li>
+        <li>Optional <a href="https://github.com/SniperOfTDM/arbital-extensions">Extensions Store</a> adds SHA-256 verified 256-tap packs (Neumann KU100, TU-Berlin FABIAN Torso, B&amp;K HATS, 16 HUTUBS, and 8 SONICOM human heads), plus custom repo URLs and local <code>.bin</code> import.</li>
+        <li>Includes a blind 5-head comparison wizard, a 10-step SONICOM directional ping test, HUTUBS KNN ear matching, and 5 pinna scale presets (<code>XS</code> to <code>XL</code>).</li>
+        <li>Place sound manually on the azimuth/distance pad and vertical altitude rail, pick a flight path (Orbit, Dome Flyover, Figure-8, 3D Helix, Random 3D), or lock position to your phone's gyroscope.</li>
+        <li>Hold Stereo A/B at any time to compare against raw stereo, and tune virtual speaker width (<code>0°</code> to <code>60°</code>), <code>&lt;100 Hz</code> bass anchor, room mode, size, and wall damping inside the Pro Acoustic Tuner.</li>
+      </ul>
+      <p><strong>Playback, EQ, and local library</strong></p>
+      <ul>
+        <li>Dual-slot gapless playback, real-time C++20 varispeed (with a one-tap Slowed + 8D preset), L/R balance, RMS loudness normalization, and a toggleable Audio Glaze soft-knee limiter.</li>
+        <li>5-band RBJ peaking EQ with a live response curve, 32-bar spectrum view, 36 AutoEQ headphone profiles, and 6 soundstage presets.</li>
+        <li>Offline Room-backed library for songs, albums, artists, playlists, and folders, with tag editing, codec/bitrate badge, synced lyrics, and persistent background waveform bar caching.</li>
       </ul>
     </td>
   </tr>
 </table>
 
+## Interface
+
+ArbitalStar supports two full themes that you can flip between at any time from the Settings hub:
+
+1. **Glass-Clay**: Smoked dark glass cards with directional specular rims, warm ivory active controls, ambient album-art gradients, and a curved orbital navigation wheel.
+2. **Liquid Glass**: Pure OLED black background, frosted backdrop refraction on floating controls and wheel tiles, dynamic accent colors with automatic light/dark foreground contrast, and an optional 5-tab floating bottom navigation bar.
+
+<div align="center">
+  <img src="docs/screenshots/liquid-showcase.png" alt="ArbitalStar Liquid Glass mode on OLED black: Frosted Wheel, Settings Hub, 8D Spatial Stage, and Equalizer" width="100%" />
+  <br />
+  <sub>Liquid Glass mode on OLED black (Frosted Wheel, Settings Hub, 8D Stage, 5-Band EQ)</sub>
+</div>
+
+<br />
+
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/wheel.png" alt="Tactile Rotary Wheel" width="180" /><br /><sub><b>Rotary Wheel</b><br />Glass-Clay Navigation</sub></td>
-    <td align="center"><img src="docs/screenshots/player.png" alt="Now Playing & Waveform" width="180" /><br /><sub><b>Now Playing</b><br />Waveform &amp; Codec Pill</sub></td>
-    <td align="center"><img src="docs/screenshots/lyrics.png" alt="Synced Lyrics" width="180" /><br /><sub><b>Synced Lyrics</b><br />Live Frosted Overlay</sub></td>
-    <td align="center"><img src="docs/screenshots/spatial.png" alt="8D Audio KEMAR HRTF Stage" width="180" /><br /><sub><b>8D KEMAR Stage</b><br />3D Flight Paths &amp; Altitude</sub></td>
-    <td align="center"><img src="docs/screenshots/equalizer.png" alt="5-Band RBJ Peaking Equalizer & AutoEQ" width="180" /><br /><sub><b>5-Band DSP EQ</b><br />Response Curve &amp; AutoEQ</sub></td>
+    <td align="center"><img src="docs/screenshots/player.png" alt="Now Playing" width="165" /><br /><sub>Now Playing</sub></td>
+    <td align="center"><img src="docs/screenshots/lyrics.png" alt="Synced Lyrics" width="165" /><br /><sub>Synced Lyrics</sub></td>
+    <td align="center"><img src="docs/screenshots/library.png" alt="Library" width="165" /><br /><sub>Library</sub></td>
+    <td align="center"><img src="docs/screenshots/settings.png" alt="Settings Hub" width="165" /><br /><sub>Settings Hub</sub></td>
+    <td align="center"><img src="docs/screenshots/equalizer.png" alt="Equalizer" width="165" /><br /><sub>5-Band EQ</sub></td>
   </tr>
 </table>
 
----
+### Privacy and network access
 
-## Inside the C++20 Audio Engine
+There are no accounts, analytics, or crash trackers. The `INTERNET` permission is only used when you explicitly trigger a network feature:
 
-ArbitalStar runs an end-to-end native C++20 playback and DSP pipeline (`arbiter` namespace) executing in 32-bit floating-point stereo at 48 kHz directly inside Google Oboe's real-time audio callback.
+- Synced lyrics lookup via [LRCLIB](https://lrclib.net)
+- Artist portraits via Deezer's public search endpoint and cover search via iTunes
+- Opt-in HRTF/AutoEQ downloads from [`arbital-extensions`](https://github.com/SniperOfTDM/arbital-extensions) or a custom URL
+- Optional GitHub Releases update checks in the `github` build flavor (compiled out completely in the `fdroid` flavor)
+
+## Audio Engine
+
+Everything from file decode to final limiting runs in C++20 (`arbiter` namespace) as 32-bit float stereo at 48 kHz inside Oboe's real-time callback.
 
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/dsp-pipeline-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="docs/assets/dsp-pipeline-light.svg" />
-    <img src="docs/assets/dsp-pipeline-dark.svg" alt="ArbitalStar Native C++20 DSP Pipeline" width="100%" />
+    <img src="docs/assets/dsp-pipeline-dark.svg" alt="ArbitalStar C++20 DSP Pipeline" width="100%" />
   </picture>
 </div>
 
-### Signal Chain Breakdown
-
-| Stage | Component | Implementation Details |
+| Stage | Source | What it does |
 | :--- | :--- | :--- |
-| **Decode** | [`MediaCodecDecoder`](app/src/main/cpp/player/MediaCodecDecoder.cpp) | Native Android NDK `AMediaCodec` file decoding directly to PCM |
-| **Buffer & Speed** | [`RingAudioBuffer`](app/src/main/cpp/player/RingAudioBuffer.cpp) | Lock-free ring buffer + pre-allocated 8,192-frame varispeed resampler cache |
-| **1 · Gain** | [`GainNode`](app/src/main/cpp/dsp/dynamics/GainNode.h) | 15 ms exponentially smoothed master volume & L/R stereo balance |
-| **2 · EQ** | [`EqualizerNode`](app/src/main/cpp/dsp/eq/EqualizerNode.cpp) | 5-band stereo peaking biquads (`60`, `230`, `910`, `3,600`, `14,000 Hz`) with atomic dirty-mask updates |
-| **3 · 3D Spatial** | [`SpatializerNode`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | **True Dual-Source Stereo Binaural** (`0°–60°` *Wide 3D* / *Point 8D*), variable **128/256-tap** lock-free hot-swappable DF-EQ HRTFs (built-in **MIT KEMAR** + external **KU100 / FABIAN / B&amp;K HATS / HUTUBS / SONICOM**), optional **&lt;100 Hz Bass Anchor**, **4-Tap Room Externalizer** (*Dry / Studio / Hall* + *Size* &amp; *Damping*), 5 ear profiles (`XS–XL`) &amp; elevation cues |
-| **4 · Loudness** | [`NormalizerNode`](app/src/main/cpp/dsp/dynamics/NormalizerNode.h) | Real-time RMS envelope tracker (`-13.5 dBFS` target, noise-gated, `-7` to `+6.6 dB` bounded gain) |
-| **5 · Limiter** | [`Limiter`](app/src/main/cpp/dsp/dynamics/Limiter.h) | Zero-overshoot `0.18 ms` attack limiter + **Audio Glaze** (`18 Hz` subsonic HPF, `175 ms` release, `tanh` soft-knee) |
-| **Output** | [`OboeAudioPlayer`](app/src/main/cpp/player/OboeAudioPlayer.cpp) | Google Oboe `Float32` stream: `Exclusive LowLatency` → `Shared LowLatency` → `Shared` fallback + auto-reopen |
+| Decode | [`MediaCodecDecoder.cpp`](app/src/main/cpp/player/MediaCodecDecoder.cpp) | Decodes local tracks via NDK `AMediaCodec` straight to PCM |
+| Buffer & Speed | [`RingAudioBuffer.cpp`](app/src/main/cpp/player/RingAudioBuffer.cpp) | Wait-free monotonic SPSC ring buffer with an 8,192-frame varispeed resampler cache and dual-slot gapless handoff |
+| Gain | [`GainNode.h`](app/src/main/cpp/dsp/dynamics/GainNode.h) | 15 ms exponentially smoothed master gain and L/R balance |
+| Equalizer | [`EqualizerNode.cpp`](app/src/main/cpp/dsp/eq/EqualizerNode.cpp) | 5-band stereo RBJ peaking biquads (`60`, `230`, `910`, `3600`, `14000 Hz`) updated via an atomic dirty mask |
+| Spatializer | [`SpatializerNode.cpp`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | Dual-source stereo binaural (`0°` to `60°`), 128/256-tap DF-EQ HRTF FIR convolution, optional `<100 Hz` bass anchor, 4-tap early room reflections, pinna scaling, and elevation filters |
+| Normalizer | [`NormalizerNode.h`](app/src/main/cpp/dsp/dynamics/NormalizerNode.h) | Real-time RMS envelope tracker targeting `-13.5 dBFS` with a noise gate and `-7` to `+6.6 dB` bounds |
+| Limiter | [`Limiter.h`](app/src/main/cpp/dsp/dynamics/Limiter.h) | `0.18 ms` attack limiter plus optional Audio Glaze (`18 Hz` HPF, `175 ms` release, `tanh` soft knee) |
+| Output | [`OboeAudioPlayer.cpp`](app/src/main/cpp/player/OboeAudioPlayer.cpp) | Google Oboe `Float32` stream (`Exclusive LowLatency` -> `Shared LowLatency` -> `Shared`) with automatic stream reopen |
 
-### Why It Sounds Clean & Click-Free
+### Implementation notes
 
-- **Allocation-Free 4-Neighbor HRTF Interpolation &amp; Hot-Swapping** — [`HrtfDatabase`](app/src/main/cpp/dsp/spatial/HrtfDatabase.h) loads both the built-in 710-direction MIT KEMAR dataset (128-tap @ 48 kHz) and external 128/256-tap `.bin` extension packs into a double-buffered atomic slot, blending the 4 nearest HRIRs via inverse-distance weighting with zero audio-thread allocations.
-- **Doubled-History Linear 128/256-Tap FIR + C0 Crossfading** — `SpatializerNode` mirrors up to 256 samples of history into a contiguous 512-float ring so time-reversed HRIR dot products run linearly without modulo branching, seamlessly crossfading across 128↔256-tap head switches and orb motion with zero zipper noise.
-- **Bluetooth-Safe Motion Smoothing** — 3D Cartesian coordinates are smoothed per sub-block to prevent stair-stepping artifacts during large Bluetooth A2DP callback bursts.
-- **Psychoacoustic Vertical Depth (*Enhanced Elevation*)** — Combines fixed-pole parallel bandpass elevation cues (`8 kHz` Blauert overhead presence + `260 Hz` chest/floor body), a damped `~0.85 ms` shoulder bounce ring, and early acoustic room reflections for convincing overhead and below-head localization.
-- **Audio Glaze Mastering Ceiling** — Toggleable `18 Hz` high-pass DC blocker strips subsonic mud before a lowered soft-knee limiter and `tanh` ceiling, keeping bass-heavy tracks warm and crackle-free even when stacking EQ + spatial boost.
-- **Strict Real-Time Thread Discipline** — All UI parameters (position, EQ gains, speed, balance, toggles) cross JNI via `std::atomic` lock-free primitives; no mutexes or heap allocations ever block `onAudioReady`.
+- **Double-buffered HRTF loading**: [`HrtfDatabase.h`](app/src/main/cpp/dsp/spatial/HrtfDatabase.h) keeps built-in KEMAR and external 128/256-tap `.bin` packs in a double-buffered atomic slot and blends the 4 nearest HRIRs using inverse-distance weighting. No heap allocations happen on the audio thread.
+- **Linear FIR convolution**: `SpatializerNode` mirrors up to 256 history samples into a contiguous 512-float buffer so time-reversed HRIR dot products run without modulo branching, and crossfades smoothly when moving the source or hot-swapping between 128-tap and 256-tap heads.
+- **Bluetooth burst smoothing**: 3D Cartesian coordinates are slewed per sub-block to avoid audible stepping when A2DP sends large callback bursts.
+- **Elevation cues**: Enhanced Elevation adds fixed-pole bandpass cues (`8 kHz` overhead presence and `260 Hz` chest body), an `~0.85 ms` shoulder bounce delay, and early room taps.
+- **Lock-free JNI**: All UI controls write to `std::atomic` fields over JNI. Nothing takes a mutex or allocates inside `onAudioReady`.
 
-### Objective Measurements & Verification
+### Measurements and CI checks
 
 <div align="center">
-  <img src="docs/benchmarks/kemar-itd-ild.svg" alt="Measured MIT KEMAR ITD and ILD across horizontal azimuth" width="100%" />
+  <img src="docs/benchmarks/kemar-itd-ild.svg" alt="Measured MIT KEMAR ITD and ILD across azimuth" width="100%" />
 </div>
 
-- **Measured Binaural Cues &amp; Studio-Flat DF-EQ (48 kHz):** Minimum-phase Diffuse-Field Equalization removes raw `+16 dB` ear-canal treble glare on headphones while preserving full directional ITD/ILD cues (**MIT KEMAR DF-EQ built-in:** `-0.7 dB` @ `3 kHz`, `+729.2 µs` / `+12.1 dB` at `+90°` R; **External 256-tap packs on [`arbital-extensions`](https://github.com/SniperOfTDM/arbital-extensions):** **FABIAN Torso** `729.2 µs` / `+17.17 dB`, **B&amp;K HATS** `791.7 µs` / `+14.78 dB`, **KU100 Full** `770.8 µs` / `+13.43 dB`, **16 HUTUBS** &amp; **8 SONICOM** human datasets).
-- **Real-Time Guarantees Verified in CI:** Every push runs our 14-test C++20 host suite (`dsp_tests/`) under **Release** (global `operator new` audio-thread trap asserting **`0` heap allocations** across the 5-node DSP graph; `dsp_bench` measuring low single-digit buffer budget usage with **`0` overruns** across 10,000 blocks), **AddressSanitizer + UBSan**, and **ThreadSanitizer** (concurrent UI-writer + seek-clear + audio-reader race stress tests).
-- **Blind 5-Head Setup Wizard &amp; Real Human Ear Calibration:** Compare 5 studio &amp; human heads blind without brand bias, run the **SONICOM 10-Step 5-Dot Directional Ping Game** to pinpoint your perceptual archetype, match your ear geometry via **HUTUBS KNN**, or fine-tune 5 pinna scales (**`XS 1.20x`** – **`XL 0.84x`**, Middlebrooks 1999).
-- **Hardware Tested &amp; Known Limits:** Tuned and validated primarily on **Apple AirPods Pro 2** (Bluetooth AAC burst smoothing, Stereo A/B tonal checks, and *Natural* vs. *Enhanced Elevation*). Personal HRTF accuracy improves dramatically once you run the Blind 5-Head Wizard or SONICOM/HUTUBS calibrators with your own headphones.
+Minimum-phase diffuse-field equalization removes the `+16 dB` ear-canal resonance from raw dummy-head recordings while keeping interaural time and level cues intact. At `+90°` right (48 kHz), built-in MIT KEMAR measures `+729.2 µs` ITD and `+12.1 dB` ILD (`-0.7 dB` at `3 kHz`). The external 256-tap packs in `arbital-extensions` measure `729.2 µs / +17.17 dB` (FABIAN Torso), `791.7 µs / +14.78 dB` (B&K HATS), and `770.8 µs / +13.43 dB` (KU100 Full).
 
----
+Every commit runs 14 host-side C++20 tests in `dsp_tests/` across three builds:
+
+1. **Release**: traps global `operator new` on the audio path to verify `0` heap allocations across the 5-node graph, plus `dsp_bench` over 10,000 audio blocks (`0` overruns).
+2. **ASan + UBSan**: checks memory bounds and undefined behavior.
+3. **TSan**: stresses concurrent UI parameter writes, seek clears, and audio reads.
+
+Most listening checks were done on Apple AirPods Pro 2 over Bluetooth AAC. Because ear shape varies a lot from person to person, running the Blind 5-Head Wizard or SONICOM/HUTUBS calibrators with your own headphones makes a noticeable difference over the default KEMAR head.
 
 ## Roadmap
 
-- [x] Modular **128/256-tap** DF-EQ HRTF engine with built-in **MIT KEMAR** (100% F-Droid clean) + opt-in **[`arbital-extensions`](https://github.com/SniperOfTDM/arbital-extensions)** store (**KU100, FABIAN Torso, B&amp;K HATS, 16 HUTUBS, 8 SONICOM**) &amp; local `.bin` import
-- [x] **Blind 5-Head Setup Wizard**, **SONICOM 10-Step 5-Dot Ping Game**, **HUTUBS Visual KNN Ear Matcher** &amp; 5-size pinna scaling (`XS–XL`)
-- [x] Interactive 3D spatial stage, Pro Acoustic Tuner (*Virtual Speaker Width, Room Size, Wall Brightness*), optional **&lt;100 Hz Bass Anchor**, choreographies &amp; Gyro Lock
-- [x] Sample-accurate dual-slot gapless playback engine, wait-free monotonic SPSC ring buffer &amp; DAC sample-rate pitch matching
-- [x] 5-band RBJ peaking EQ, 36 community AutoEQ headphone profiles, 6 curated 3D soundstage presets, varispeed resampling, soft-knee RMS normalizer &amp; Audio Glaze limiter
-- [x] Glass-Clay Jetpack Compose UI, rotary wheel, 4 playing-bar styles with persistent background waveform parsing, synced lyrics &amp; 3-step first-run guide
-- [x] 14 host-side C++20 DSP tests with zero-allocation audio-thread trap, ASan/UBSan/TSan &amp; ITD/ILD + callback budget benchmark in CI
-- [ ] Direct raw `.sofa` parser on-device (no offline `.bin` conversion needed)
-- [ ] Parametric EQ with unlimited custom bands
-- [ ] F-Droid main repo inclusion *(MR `!61935` passing 9/9 CI checks)*
-
----
+- [x] 128/256-tap DF-EQ HRTF engine with built-in MIT KEMAR, opt-in `arbital-extensions` store, and local `.bin` import
+- [x] Blind 5-head wizard, SONICOM 10-step ping test, HUTUBS KNN ear matcher, and 5 pinna scales (`XS` to `XL`)
+- [x] Interactive 3D stage, Pro Acoustic Tuner (width, room, wall damping, bass anchor), flight paths, and Gyro Lock
+- [x] Dual-slot gapless playback, wait-free SPSC ring buffer, and DAC sample-rate pitch matching
+- [x] 5-band RBJ peaking EQ, 36 AutoEQ profiles, 6 soundstage presets, varispeed, RMS normalizer, and Audio Glaze
+- [x] Dual UI modes (Glass-Clay and OLED Liquid Glass), rotary wheel, floating nav bar, Settings Hub, synced lyrics, and persistent waveform bars
+- [x] Split `github` (with in-app GitHub Releases updater) and `fdroid` build flavors
+- [x] 14 host-side C++20 DSP tests with allocation trap, ASan/UBSan/TSan, and callback benchmark in CI
+- [ ] AirPods head gestures and dynamic head-tracking spatial audio
+- [ ] Direct on-device `.sofa` loader (no `.bin` pre-conversion)
+- [ ] Parametric EQ with custom bands
+- [ ] F-Droid main repository inclusion (MR `!61935`)
 
 ## Install or Build
 
-### Option 1 — Install APK (End Users)
-1. Download the latest `ArbitalStar-*.apk` from [**GitHub Releases**](https://github.com/SniperOfTDM/ArbitalStar/releases/latest).
-2. Open the APK on Android 8.0+ (API 26+) and allow installation from your browser/file manager.
-3. Plug in headphones or connect Bluetooth earbuds, open **Spatial**, and enable HRTF.
+### Install APK
 
-### Option 2 — Build from Source (Developers)
+1. Download `ArbitalStar-*.apk` from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest) on Android 8.0+ (API 26+).
+2. Allow installing from your browser or file manager.
+3. Connect headphones or earbuds, open **8D Audio**, and switch from Stereo to HRTF.
+
+### Build from Source
 
 <details>
-<summary><strong>Build prerequisites &amp; Gradle commands</strong></summary>
+<summary>Gradle commands and prerequisites</summary>
 
-#### Prerequisites
-- **Android Studio** (recent Ladybug/Meerkat or newer) or Android SDK command-line tools
-- **JDK 17+**
-- **Android NDK** + **CMake `3.22.1`** (installed via Android SDK Manager)
+Requires JDK 17+, Android SDK, Android NDK, and CMake `3.22.1`.
 
-#### Clone & Build
 ```bash
 git clone https://github.com/SniperOfTDM/ArbitalStar.git
 cd ArbitalStar
 
-# Build debug APK
-./gradlew assembleDebug
+# Debug APK (github flavor, includes in-app updater)
+./gradlew :app:assembleGithubDebug
 
-# Build minified release APK (R8 enabled)
-./gradlew assembleRelease
+# Minified R8 release APK (github flavor)
+./gradlew :app:assembleGithubRelease
 
-# Run host-side C++20 DSP unit tests (no Android device required)
+# F-Droid clean release APK (no self-updater or REQUEST_INSTALL_PACKAGES)
+./gradlew :app:assembleFdroidRelease
+
+# Host-side C++20 DSP tests (no Android device needed)
 cmake -S dsp_tests -B dsp_tests/build && cmake --build dsp_tests/build && ctest --test-dir dsp_tests/build --output-on-failure
 ```
 
-APKs are output under `app/build/outputs/apk/`.
+Release signing reads `keystore.properties` at the repo root or `ARBITALSTAR_KEYSTORE_*` environment variables. APKs are written under `app/build/outputs/apk/`.
 
 </details>
 
 <details>
-<summary><strong>Project structure</strong></summary>
+<summary>Project structure</summary>
 
 ```text
 app/src/main/
 ├── assets/hrtf/
-│   └── kemar_full.bin               # 710-direction MIT KEMAR HRIR table (128-tap, 48 kHz)
+│   └── kemar_full.bin               # Built-in 710-dir MIT KEMAR HRIR table (128-tap, 48 kHz)
 ├── cpp/
 │   ├── dsp/
-│   │   ├── DspChain.h               # Composable real-time audio processor graph
-│   │   ├── dynamics/                # GainNode, NormalizerNode, Limiter (+ Audio Glaze)
-│   │   ├── eq/                      # BiquadFilter & 5-band EqualizerNode
-│   │   └── spatial/                 # HrtfDatabase & SpatializerNode (128-tap KEMAR FIR)
+│   │   ├── DspChain.h               # Real-time audio node graph
+│   │   ├── dynamics/                # GainNode, NormalizerNode, Limiter + Audio Glaze
+│   │   ├── eq/                      # BiquadFilter and 5-band EqualizerNode
+│   │   └── spatial/                 # HrtfDatabase and SpatializerNode (128/256-tap FIR)
 │   ├── jni/SpatialEngineBridge.cpp  # Lock-free Kotlin <-> C++20 JNI bridge
 │   └── player/                      # MediaCodecDecoder, RingAudioBuffer, OboeAudioPlayer
 └── java/com/sniperoftdm/arbitalstar/
-    ├── engine/                      # Spatial engine, choreography & gyro sensor tracker
-    ├── playback/                    # Playback service & MediaSession integration
-    ├── queue/                       # Queue manager & playback checkpoint persistence
-    └── ui/                          # Glass-Clay Compose UI (Player, Spatial, EQ, Wheel, Library)
+    ├── app/                         # Settings store, extensions manager, artwork loader, updater
+    ├── engine/                      # Spatial engine, flight paths, gyro sensor tracker
+    ├── library/                     # Room database and MediaStore scanner
+    ├── playback/                    # Foreground playback service and MediaSession
+    ├── queue/                       # Queue manager and checkpoint persistence
+    └── ui/                          # Compose UI (Player, Wheel, Library, Spatial, EQ, Settings)
 ```
 
 </details>
 
 <details>
-<summary><strong>Third-party licenses &amp; attributions</strong></summary>
+<summary>Third-party notices</summary>
 
-ArbitalStar builds on outstanding open audio research and libraries. Full notices are preserved in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md):
+Full license texts live in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md):
 
-- **MIT Media Lab KEMAR HRTF Dataset** — Bill Gardner & Keith Martin (1994)
-- **Google Oboe** — Apache License 2.0
-- **AndroidX Room & Kotlin Coroutines** — Apache License 2.0
+- MIT Media Lab KEMAR HRTF Dataset (Bill Gardner and Keith Martin, 1994)
+- Google Oboe (Apache 2.0)
+- AndroidX Room and Kotlin Coroutines (Apache 2.0)
+- Plus Jakarta Sans (SIL OFL 1.1)
 
 </details>
 
----
+## Feedback and License
 
-## Contributing & Feedback
+If you hit an audio glitch on specific headphones or Bluetooth codecs, open a [bug report](https://github.com/SniperOfTDM/ArbitalStar/issues/new?template=bug_report.yml) with your device, Android version, and headphones. Feature ideas can go in [feature requests](https://github.com/SniperOfTDM/ArbitalStar/issues/new?template=feature_request.yml), and pull request guidelines are in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-Found an audio glitch on specific headphones or Bluetooth codecs, or have an idea for the DSP engine?
-- [Report a Bug](https://github.com/SniperOfTDM/ArbitalStar/issues/new?template=bug_report.yml) *(includes fields for device, Android version & headphones)*
-- [Request a Feature](https://github.com/SniperOfTDM/ArbitalStar/issues/new?template=feature_request.yml)
-- Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request.
-
-## License
-
-ArbitalStar is free software licensed under the **GNU General Public License v3.0** — see [`LICENSE`](LICENSE) for details.
+Licensed under the **GNU General Public License v3.0**. See [`LICENSE`](LICENSE).
