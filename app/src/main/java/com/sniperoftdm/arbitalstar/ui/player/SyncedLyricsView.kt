@@ -254,8 +254,12 @@ fun SyncedLyricsPane(
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(Color(0x20FFFFFF))
-                            .border(0.7.dp, Color(0x28FFFFFF), CircleShape)
+                            .background(Color(0xF01E202C))
+                            .border(
+                                1.dp,
+                                Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF))),
+                                CircleShape
+                            )
                             .clickable(onClick = onClose),
                         contentAlignment = Alignment.Center
                     ) {
@@ -399,15 +403,19 @@ private fun LyricsHeaderChip(
     Box(
         modifier = Modifier
             .clip(chipShape)
-            .background(Color(0x1EFFFFFF))
-            .border(0.75.dp, accent.copy(alpha = 0.34f), chipShape)
+            .background(Color(0xF01E202C))
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF))),
+                chipShape
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
     ) {
         Text(
             text = label,
             color = GlassClayTokens.TextPrimary,
-            fontSize = 10.sp,
+            fontSize = 10.5.sp,
             fontWeight = FontWeight.SemiBold
         )
     }

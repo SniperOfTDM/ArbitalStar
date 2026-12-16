@@ -654,12 +654,13 @@ private fun AlbumCoverCarousel(
                 contentAlignment = Alignment.Center
             ) {
                 val coverShape = RoundedCornerShape(26.dp)
+                val coverGlowAccent = LocalArtworkPalette.current.accent
                 TrackArtworkBox(
                     track = item.track,
                     artworkLoader = artworkLoader,
                     shape = coverShape,
-                    borderWidth = 1.4.dp,
-                    borderColor = Color(0x52FFFFFF),
+                    borderWidth = 1.dp,
+                    borderColor = Color(0x30FFFFFF),
                     showMusicFallbackIcon = true,
                     modifier = Modifier
                         .size(coverSize)
@@ -670,12 +671,20 @@ private fun AlbumCoverCarousel(
                             onClick = onTapCover
                         )
                         .drawBehind {
-                            val r = 26.dp.toPx()
-                            drawRoundRect(
-                                color = Color(if (isPlaying) 0x8F000000 else 0x66000000),
-                                topLeft = Offset(0f, 16.dp.toPx()),
-                                size = size,
-                                cornerRadius = CornerRadius(r, r)
+                            val glowCenter = Offset(size.width / 2f, size.height * 0.56f + 14.dp.toPx())
+                            val glowRadius = size.maxDimension * 0.68f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color(if (isPlaying) 0x66000000 else 0x45000000),
+                                        0.48f to coverGlowAccent.copy(alpha = if (isPlaying) 0.18f else 0.08f),
+                                        1.0f to Color.Transparent
+                                    ),
+                                    center = glowCenter,
+                                    radius = glowRadius
+                                ),
+                                radius = glowRadius,
+                                center = glowCenter
                             )
                         }
                 )
@@ -784,42 +793,48 @@ private fun TrackMetadataHeader(
                     .padding(vertical = 1.dp)
             )
 
-            // Row 3: Album pill with squeezed album art cover on the right
+            // Row 3: Low-profile smoked-glass album pill aligned cleanly below artist
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 3.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 if (active.track.albumName.isNotBlank()) {
-                    val albumShape = RoundedCornerShape(9.dp)
+                    val albumShape = RoundedCornerShape(999.dp)
                     Row(
                         modifier = Modifier
                             .weight(1f, fill = false)
+                            .height(28.dp)
                             .clip(albumShape)
-                            .background(Color(0x16FFFFFF))
-                            .border(0.9.dp, Color(0x24FFFFFF), albumShape)
+                            .background(Color(0xD8161720))
+                            .border(
+                                1.dp,
+                                Brush.verticalGradient(listOf(Color(0x28FFFFFF), Color(0x12FFFFFF))),
+                                albumShape
+                            )
                             .clickable(onClick = onOpenAlbum)
-                            .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            .padding(start = 10.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = active.track.albumName,
                             color = GlassClayTokens.TextSecondary,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        // Squeezed mini album art thumbnail on the right side
                         TrackArtworkBox(
                             track = active.track,
                             artworkLoader = artworkLoader,
-                            shape = RoundedCornerShape(5.dp),
+                            shape = RoundedCornerShape(999.dp),
                             borderWidth = 0.7.dp,
-                            borderColor = Color(0x45FFFFFF),
-                            modifier = Modifier.size(width = 24.dp, height = 16.dp)
+                            borderColor = Color(0x36FFFFFF),
+                            modifier = Modifier.size(width = 22.dp, height = 16.dp)
                         )
                     }
                 } else {
@@ -917,18 +932,40 @@ private fun PlaybackControlsRow(
             AppIcons.Previous(color = GlassClayTokens.TextPrimary, size = 23.dp)
         }
 
-        // Sculpted Clay Center Play / Pause matching Mockup 2
-        ClayCircleButton(
-            onClick = onTogglePlay,
-            size = 78.dp,
-            isActive = isPlaying,
-            contentDescription = if (isPlaying) "Pause" else "Play"
+        // Warm-glow center Play / Pause button
+        val isLiquid = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.drawBehind {
+                val glowR = size.maxDimension * 0.85f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to accent.copy(alpha = if (isPlaying) 0.36f else 0.18f),
+                            0.55f to accent.copy(alpha = if (isPlaying) 0.12f else 0.05f),
+                            1.0f to Color.Transparent
+                        ),
+                        center = center,
+                        radius = glowR
+                    ),
+                    radius = glowR,
+                    center = center
+                )
+            }
         ) {
-            AppIcons.PlayPauseMorph(
-                progress = morphProgress,
-                color = Color.White,
-                modifier = Modifier.size(30.dp)
-            )
+            ClayCircleButton(
+                onClick = onTogglePlay,
+                size = 78.dp,
+                isAccent = true,
+                isActive = isPlaying,
+                contentDescription = if (isPlaying) "Pause" else "Play"
+            ) {
+                AppIcons.PlayPauseMorph(
+                    progress = morphProgress,
+                    color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+                    modifier = Modifier.size(30.dp)
+                )
+            }
         }
 
         ClayCircleButton(
