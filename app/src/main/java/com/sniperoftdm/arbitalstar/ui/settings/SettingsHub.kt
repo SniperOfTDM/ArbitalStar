@@ -39,6 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sniperoftdm.arbitalstar.app.UiThemeStyle
+import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
+import com.sniperoftdm.arbitalstar.ui.theme.onAccentContentColor
 
 /** Every Settings sub-screen. The hub is the landing page. */
 internal enum class SettingsPage(val title: String, val subtitle: String) {
@@ -96,6 +100,8 @@ internal fun QuickToggleTile(
     model: QuickToggleModel,
     modifier: Modifier = Modifier
 ) {
+    val isLiquid = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+    val accent = LocalArtworkPalette.current.accent
     val isPill = model.active || model.isModeSwitch
     val radius by animateDpAsState(
         targetValue = if (isPill) 32.dp else 18.dp,
@@ -110,36 +116,97 @@ internal fun QuickToggleTile(
     val statusColor: Color
     val iconColor: Color
 
-    when {
-        model.isModeSwitch && !model.active -> {
-            // Active neutral-warm mode indicator for Glass-Clay (never reads like an "Off" toggle)
-            fill = Brush.linearGradient(listOf(Color(0xEB2A2422), Color(0xEB1D1A1E)))
-            rim = Brush.verticalGradient(listOf(Color(0x66F4D8B8), Color(0x24EAB884)))
-            titleColor = Color(0xFFF4F2FA)
-            statusColor = Color(0xFFF2CFA7)
-            iconColor = Color(0xFFF4D8B8)
+    if (isLiquid) {
+        when {
+            model.isModeSwitch || model.active -> {
+                // Frosted OLED dark translucent glass pill accented by the active theme color
+                fill = Brush.linearGradient(
+                    listOf(
+                        accent.copy(alpha = 0.22f),
+                        Color(0xD814161F),
+                        Color(0xE00C0D13)
+                    )
+                )
+                rim = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.0f to accent.copy(alpha = 0.72f),
+                        0.48f to Color(0x14FFFFFF),
+                        1.0f to accent.copy(alpha = 0.30f)
+                    )
+                )
+                titleColor = Color(0xFFF5F7FF)
+                statusColor = accent
+                iconColor = accent
+            }
+            else -> {
+                fill = Brush.linearGradient(listOf(Color(0xD414151C), Color(0xDC0E0F14)))
+                rim = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0x36FFFFFF),
+                        0.48f to Color(0x0EFFFFFF),
+                        1.0f to Color(0x1EFFFFFF)
+                    )
+                )
+                titleColor = Color(0xFFF4F2FA)
+                statusColor = Color(0xFF98989F)
+                iconColor = Color(0xFF98989F)
+            }
         }
-        model.isModeSwitch && model.active -> {
-            // Active cool glass mode indicator for Liquid Glass
-            fill = Brush.linearGradient(listOf(Color(0xEB1F2B3E), Color(0xEB151D2B)))
-            rim = Brush.verticalGradient(listOf(Color(0x709CCBFF), Color(0x285FA2FF)))
-            titleColor = Color(0xFFF4F2FA)
-            statusColor = Color(0xFFAAD2FF)
-            iconColor = Color(0xFFAAD2FF)
-        }
-        model.active -> {
-            fill = Brush.linearGradient(listOf(Color(0xFFF4D8B8), Color(0xFFD29E6E)))
-            rim = Brush.verticalGradient(listOf(Color(0x80FFFFFF), Color(0x1AFFFFFF)))
-            titleColor = HubInk
-            statusColor = HubInk.copy(alpha = 0.72f)
-            iconColor = HubInk
-        }
-        else -> {
-            fill = Brush.linearGradient(listOf(Color(0xE01C1C26), Color(0xE01C1C26)))
-            rim = Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF)))
-            titleColor = Color(0xFFF4F2FA)
-            statusColor = Color(0xFFA6A3B4)
-            iconColor = Color(0xFFA6A3B4)
+    } else {
+        when {
+            model.isModeSwitch && !model.active -> {
+                // Active neutral-warm mode indicator for Glass-Clay (never reads like an "Off" toggle)
+                fill = Brush.linearGradient(listOf(Color(0xEB2A2422), Color(0xEB1D1A1E)))
+                rim = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0x66F4D8B8),
+                        0.48f to Color(0x1AFFFFFF),
+                        1.0f to Color(0x2EEAB884)
+                    )
+                )
+                titleColor = Color(0xFFF4F2FA)
+                statusColor = Color(0xFFF2CFA7)
+                iconColor = Color(0xFFF4D8B8)
+            }
+            model.isModeSwitch && model.active -> {
+                fill = Brush.linearGradient(listOf(Color(0xEB1F2B3E), Color(0xEB151D2B)))
+                rim = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0x709CCBFF),
+                        0.48f to Color(0x1AFFFFFF),
+                        1.0f to Color(0x335FA2FF)
+                    )
+                )
+                titleColor = Color(0xFFF4F2FA)
+                statusColor = Color(0xFFAAD2FF)
+                iconColor = Color(0xFFAAD2FF)
+            }
+            model.active -> {
+                fill = Brush.linearGradient(listOf(Color(0xFFF4D8B8), Color(0xFFD29E6E)))
+                rim = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0x88FFFFFF),
+                        0.5f to Color(0x20FFFFFF),
+                        1.0f to Color(0x38FFFFFF)
+                    )
+                )
+                titleColor = HubInk
+                statusColor = HubInk.copy(alpha = 0.72f)
+                iconColor = HubInk
+            }
+            else -> {
+                fill = Brush.linearGradient(listOf(Color(0xDE1B1C26), Color(0xE414151E)))
+                rim = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0x38FFFFFF),
+                        0.48f to Color(0x0FFFFFFF),
+                        1.0f to Color(0x20FFFFFF)
+                    )
+                )
+                titleColor = Color(0xFFF4F2FA)
+                statusColor = Color(0xFFA6A3B4)
+                iconColor = Color(0xFFA6A3B4)
+            }
         }
     }
 
@@ -148,6 +215,14 @@ internal fun QuickToggleTile(
             .height(64.dp)
             .clip(shape)
             .background(fill)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(if (isLiquid || !model.active) 0x12FFFFFF else 0x1EFFFFFF),
+                        0.34f to Color.Transparent
+                    )
+                )
+            )
             .border(1.dp, rim, shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -283,16 +358,56 @@ internal fun BentoHubCard(
     model: BentoModel,
     modifier: Modifier = Modifier
 ) {
+    val isLiquid = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+    val accent = LocalArtworkPalette.current.accent
     val shape = RoundedCornerShape(26.dp)
+    val bgBrush = if (isLiquid) {
+        // Sleek OLED translucent smoked glass gently tinted to match the dynamic dock
+        Brush.verticalGradient(
+            listOf(
+                Color(0xE0151720),
+                Color(0xEB0B0C11)
+            )
+        )
+    } else {
+        Brush.verticalGradient(listOf(model.tone.top, model.tone.bottom))
+    }
+    val rimBrush = if (isLiquid) {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.0f to Color(0x38FFFFFF),
+                0.48f to Color(0x0FFFFFFF),
+                1.0f to accent.copy(alpha = 0.24f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.0f to model.tone.topRim,
+                0.48f to Color(0x12FFFFFF),
+                1.0f to model.tone.rim
+            )
+        )
+    }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(model.tone.top, model.tone.bottom)))
-            .border(
-                1.dp,
-                Brush.verticalGradient(listOf(model.tone.topRim, model.tone.rim)),
-                shape
+            .background(bgBrush)
+            .background(
+                if (isLiquid) {
+                    Brush.linearGradient(
+                        listOf(model.tone.top.copy(alpha = 0.16f), Color.Transparent)
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(0x14FFFFFF),
+                            0.28f to Color.Transparent
+                        )
+                    )
+                }
             )
+            .border(1.dp, rimBrush, shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -303,8 +418,8 @@ internal fun BentoHubCard(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .offset(x = 18.dp, y = 18.dp)
-                .size(88.dp)
-                .alpha(0.10f)
+                .size(76.dp)
+                .alpha(0.075f)
         ) {
             model.watermark(Color.White)
         }
@@ -377,15 +492,31 @@ internal fun SettingsHubContent(
         }
 
         // Compact bottom strip: version, update status, quick check pill
+        val isLiquid = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
+        val accent = LocalArtworkPalette.current.accent
         val stripShape = RoundedCornerShape(22.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(stripShape)
-                .background(Color(0xE0161720))
+                .background(if (isLiquid) Color(0xDE121319) else Color(0xE0161720))
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(0x12FFFFFF),
+                            0.32f to Color.Transparent
+                        )
+                    )
+                )
                 .border(
                     1.dp,
-                    Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x14FFFFFF))),
+                    Brush.linearGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color(0x38FFFFFF),
+                            0.48f to Color(0x0FFFFFFF),
+                            1.0f to Color(0x20FFFFFF)
+                        )
+                    ),
                     stripShape
                 )
                 .clickable(
@@ -414,11 +545,12 @@ internal fun SettingsHubContent(
             }
             if (footerAction != null) {
                 val pill = RoundedCornerShape(999.dp)
+                val pillTint = if (isLiquid) accent else Color(0xFFF2CFA7)
                 Box(
                     modifier = Modifier
                         .clip(pill)
-                        .background(Color(0xF01E202C))
-                        .border(1.dp, Color(0x57EAB884), pill)
+                        .background(if (isLiquid) accent.copy(alpha = 0.16f) else Color(0xF01E202C))
+                        .border(1.dp, if (isLiquid) accent.copy(alpha = 0.55f) else Color(0x57EAB884), pill)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -428,7 +560,7 @@ internal fun SettingsHubContent(
                 ) {
                     Text(
                         text = footerAction,
-                        color = Color(0xFFF2CFA7),
+                        color = pillTint,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
