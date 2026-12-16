@@ -70,6 +70,7 @@ import com.sniperoftdm.arbitalstar.app.UiThemeStyle
 import com.sniperoftdm.arbitalstar.app.UpdateCheckInterval
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.edgeFadedHorizontalScroll
 import com.sniperoftdm.arbitalstar.ui.common.AppUpdateSheet
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
@@ -131,6 +132,10 @@ fun SettingsScreen(
     val updateState by updateManager.state.collectAsStateWithLifecycle()
     var extensionsTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
     var showUpdateSheet by remember { mutableStateOf(false) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(SettingsPage.HUB) }
+    val pageScroll = rememberScrollState()
+    androidx.activity.compose.BackHandler(enabled = page != SettingsPage.HUB) { page = SettingsPage.HUB }
+    LaunchedEffect(page) { pageScroll.scrollTo(0) }
     val isLiquidGlass = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && settings.liquidGlassNavStyle == LiquidGlassNavStyle.GLASS_PILL_BAR
     val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar
@@ -168,32 +173,52 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (page != SettingsPage.HUB) {
+                        ClayButton(
+                            onClick = { page = SettingsPage.HUB },
+                            cornerRadius = 999.dp,
+                            contentPadding = PaddingValues(start = 10.dp, end = 16.dp, top = 7.dp, bottom = 7.dp)
+                        ) {
+                            AppIcons.ChevronLeft(color = GlassClayTokens.TextPrimary, size = 18.dp)
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Settings",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
                     Text(
-                        text = "Settings",
+                        text = page.title,
                         color = GlassClayTokens.TextPrimary,
-                        fontSize = 26.sp,
+                        fontSize = 30.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-0.6).sp
                     )
                     Text(
-                        text = if (isLiquidGlass) "IOS LIQUID GLASS · AUDIO & ENGINE" else "PLAYER BADGES & WHEEL THEME",
-                        color = GlassClayTokens.TextMuted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.8.sp
+                        text = page.subtitle,
+                        color = Color(0xFFA6A3B4),
+                        fontSize = 12.5.sp
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.14f))
-                        .border(1.dp, accent.copy(alpha = 0.40f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AppIcons.SettingsGear(color = accent, size = 20.dp)
+                if (page == SettingsPage.HUB) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xF01E202C))
+                            .border(1.dp, Color(0x57EAB884), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppIcons.SettingsGear(color = Color(0xFFF2CFA7), size = 20.dp)
+                    }
                 }
             }
 
@@ -201,12 +226,93 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (hasBottomPillBar) 168.dp else 94.dp),
+                    .verticalScroll(pageScroll)
+                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (hasBottomPillBar) 168.dp else 116.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
 
+            if (page == SettingsPage.HUB) {
+                val balanceText = when {
+                    kotlin.math.abs(audioBalance) < 0.02f -> "Center"
+                    audioBalance < 0f -> "L ${(kotlin.math.abs(audioBalance) * 100).toInt()}%"
+                    else -> "R ${(audioBalance * 100).toInt()}%"
+                }
+                val sleepStatus = when {
+                    sleepTimer.stopAfterCurrentTrack -> "End of track"
+                    sleepTimer.remainingMs > 0L -> formatDurationMs(sleepTimer.remainingMs)
+                    else -> "Off"
+                }
+                SettingsHubContent(
+                    quickToggles = listOf(
+                        QuickToggleModel("UI Style", settings.uiThemeStyle.label, isLiquidGlass) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            settingsStore.setUiThemeStyle(
+                                if (isLiquidGlass) UiThemeStyle.GLASS_CLAY else UiThemeStyle.LIQUID_GLASS
+                            )
+                        },
+                        QuickToggleModel("Gapless", if (settings.gaplessPlaybackEnabled) "Active" else "Off", settings.gaplessPlaybackEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            playbackViewModel.setGaplessPlaybackEnabled(!settings.gaplessPlaybackEnabled)
+                        },
+                        QuickToggleModel("Normalize", if (normalizationEnabled) "On" else "Off", normalizationEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            playbackViewModel.setNormalizationEnabled(!normalizationEnabled)
+                        },
+                        QuickToggleModel("Glaze Smooth", if (audioGlazeEnabled) "On" else "Off", audioGlazeEnabled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            playbackViewModel.setAudioGlazeEnabled(!audioGlazeEnabled)
+                        },
+                        QuickToggleModel("Quality Badge", if (settings.showAudioQualityBadge) "On" else "Off", settings.showAudioQualityBadge) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            settingsStore.setShowAudioQualityBadge(!settings.showAudioQualityBadge)
+                        },
+                        QuickToggleModel("Sleep Timer", sleepStatus, sleepTimer.isActive) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            page = SettingsPage.SLEEP
+                        }
+                    ),
+                    sound = BentoModel(
+                        title = "Sound & C++20 DSP",
+                        summary = "${"%.2f".format(playbackSpeed)}x · $balanceText · " +
+                            if (normalizationEnabled) "Normalized" else "Raw level",
+                        tone = BentoTone.COBALT,
+                        watermark = { c -> AppIcons.EqualizerSliders(color = c, size = 92.dp) },
+                        onClick = { page = SettingsPage.SOUND }
+                    ),
+                    hrtf = BentoModel(
+                        title = "3D HRTF & Ears",
+                        summary = settings.activeExternalHrtfName ?: "Built-in MIT KEMAR · extensions, blind test and ear match",
+                        tone = BentoTone.VIOLET,
+                        watermark = { c -> AppIcons.SpatialOrbits(color = c, size = 92.dp) },
+                        onClick = { page = SettingsPage.HRTF }
+                    ),
+                    look = BentoModel(
+                        title = "Look & Wheel",
+                        summary = "${settings.progressBarStyle.label} bar · " +
+                            if (settings.randomizeWheelColors) "random wheel colors" else "custom wheel colors",
+                        tone = BentoTone.TEAL,
+                        watermark = { c -> AppIcons.SettingsGear(color = c, size = 92.dp) },
+                        onClick = { page = SettingsPage.LOOK }
+                    ),
+                    library = BentoModel(
+                        title = "Library & Cache",
+                        summary = if (settings.minTrackDurationSec > 0) "Lyrics · track bars · ${settings.minTrackDurationSec}s filter" else "Lyrics · track bars · no clip filter",
+                        tone = BentoTone.UMBER,
+                        watermark = { c -> AppIcons.LibraryStacks(color = c, size = 92.dp) },
+                        onClick = { page = SettingsPage.LIBRARY }
+                    ),
+                    footerTitle = if (updateManager.isEnabled) "ArbitalStar v${updateManager.currentVersionName}" else "ArbitalStar",
+                    footerStatus = if (updateManager.isEnabled) {
+                        if (settings.autoCheckUpdates) "Auto-check every ${settings.updateCheckInterval.label} · updates & quick guide" else "Auto-check off · updates & quick guide"
+                    } else "Quick guide & replay",
+                    footerAction = if (updateManager.isEnabled) "Check" else null,
+                    onFooterAction = { updateManager.checkForUpdates(manual = true) },
+                    onFooterClick = { page = SettingsPage.UPDATES }
+                )
+            }
+
             // CARD -1: Appearance & Visual Style (Glass-Clay vs iOS 26 Dark Liquid Glass)
+            if (page == SettingsPage.LOOK) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -332,8 +438,10 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // CARD 0: Native Sound Tuning (Speed, Slowed+8D, L/R Balance, Normalization)
+            if (page == SettingsPage.SOUND) {
             SoundTuningCard(
                 playbackSpeed = playbackSpeed,
                 audioBalance = audioBalance,
@@ -350,8 +458,10 @@ fun SettingsScreen(
                 onApplySlowedAnd8D = { playbackViewModel.applySlowedAnd8D() },
                 onReset = { playbackViewModel.resetSoundTuning() }
             )
+            }
 
             // CARD 0A: Active Binaural HRTF Engine Status (MIT KEMAR built-in + external 256-tap packs)
+            if (page == SettingsPage.HRTF) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -406,7 +516,7 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .edgeFadedHorizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ClayButton(
@@ -474,8 +584,10 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // CARD 0B: Batch Auto-Fetch Synced Lyrics for All Songs
+            if (page == SettingsPage.LIBRARY) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -566,8 +678,10 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // CARD 0C: Batch Auto-Parse Persistent Adaptive Track Bars
+            if (page == SettingsPage.LIBRARY) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -695,8 +809,10 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // CARD 0D: Playing Progress Bar Style (4 Selectable Variants)
+            if (page == SettingsPage.LOOK) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -775,8 +891,10 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // CARD 1: Audio Quality Badge (Red Audio / Hi-Res indicator on PlayerScreen)
+            if (page == SettingsPage.LOOK) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -825,8 +943,10 @@ fun SettingsScreen(
                     )
                 }
             }
+            }
 
             // CARD 1B: Library Short-Clip Duration Filter
+            if (page == SettingsPage.LIBRARY) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -854,7 +974,7 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .edgeFadedHorizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(0 to "Off", 15 to "15s", 30 to "30s", 60 to "60s", 90 to "90s").forEach { (sec, label) ->
@@ -880,8 +1000,10 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // CARD 2: Sleep Timer with Smooth 10s Audio Fade-Out
+            if (page == SettingsPage.SLEEP) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -934,7 +1056,7 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .edgeFadedHorizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         listOf(5, 10, 15, 30, 45, 60).forEach { mins ->
@@ -991,8 +1113,10 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // CARD 2: Navigation Wheel Per-Screen Colors & Randomizer (hidden when Glass Pill Bar removes wheel)
+            if (page == SettingsPage.LOOK) {
             if (!hasBottomPillBar) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
@@ -1139,8 +1263,10 @@ fun SettingsScreen(
                 }
             }
             }
+            }
 
             // In-App GitHub Releases Updater Card (only shown in github flavor; compiled out of fdroid)
+            if (page == SettingsPage.UPDATES) {
             if (updateManager.isEnabled) {
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -1468,8 +1594,10 @@ fun SettingsScreen(
                     }
                 }
             }
+            }
 
             // Quick Guide replay card (handy for first-time listeners & demos)
+            if (page == SettingsPage.UPDATES) {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 22.dp,
@@ -1507,6 +1635,7 @@ fun SettingsScreen(
                         )
                     }
                 }
+            }
             }
             }
         }
