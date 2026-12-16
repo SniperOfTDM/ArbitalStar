@@ -1,0 +1,6 @@
+ArbitalStar v1.4.7 — Round 2 Liquid Glass & Materiality Polish:
+- Added perceived-luminance auto-contrast for dynamic accents so bright accents (yellow, lime, cyan) switch solid button icons/text to dark ink (#121216) instead of white.
+- Tied Liquid Glass switches and 5-band EQ faders to the active theme's dynamic accent (removing iOS green and hardcoded peach in Liquid Glass mode), and clipped active EQ fills strictly inside the 8dp rail width.
+- Made the Settings Hub respond cleanly to Liquid Glass mode with frosted OLED translucent Quick Toggles and Bento cards, leading toggle icons, and subtler corner watermarks.
+- Added a single continuous bottom scrim spanning behind the Mini-Player, 5-tab Bottom Nav Bar, and system gesture bar with >= 196dp dual-dock scroll clearance, and made the Up Next & Queue sheet opaque smoked glass.
+- Restored directional specular glass rims and soft top inner glass sheen across cards, plus real frosted translucency on the Wheel NOW PLAYING bar, Wheel tiles, Mini-Player, and Bottom Nav Bar in Liquid Glass mode.
