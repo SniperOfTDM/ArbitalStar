@@ -81,6 +81,7 @@ fun LiquidSwitch(
     enabled: Boolean = true,
     contentDescription: String? = null
 ) {
+    val accent = LocalArtworkPalette.current.accent
     val haptic = LocalHapticFeedback.current
     val trackBackdrop = rememberLayerBackdrop()
     val source = remember { MutableInteractionSource() }
@@ -92,7 +93,7 @@ fun LiquidSwitch(
         label = "liquidSwitchX"
     )
     val trackColor by animateColorAsState(
-        targetValue = if (checked) IosGlassTokens.Green else IosGlassTokens.TrackOff,
+        targetValue = if (checked) accent else IosGlassTokens.TrackOff,
         label = "liquidSwitchTrack"
     )
     val glass by animateFloatAsState(
@@ -152,6 +153,7 @@ fun LiquidSwitch(
                         Modifier
                             .clip(CircleShape)
                             .background(Color.White)
+                            .border(0.75.dp, Color(0x28000000), CircleShape)
                     }
                 )
                 .size(40.dp, 26.dp)
@@ -286,6 +288,7 @@ fun LiquidCapsuleSlider(
                         Modifier
                             .clip(CircleShape)
                             .background(Color.White)
+                            .border(0.75.dp, Color(0x28000000), CircleShape)
                     }
                 )
                 .size(thumbW, 26.dp)

@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -218,7 +219,7 @@ fun EqualizerScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = if (hasBottomPillBar) 160.dp else 116.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = if (hasBottomPillBar) 196.dp else 116.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // TOP BAR: Title + Power Toggle
@@ -402,6 +403,7 @@ fun EqualizerScreen(
             ) {
                 eqViewModel.presets.forEach { preset ->
                     val isSelected = activePresetName == preset.name
+                    val onAccentInk = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent)
                     ClayButton(
                         onClick = { eqViewModel.applyPreset(preset) },
                         enabled = true,
@@ -411,7 +413,7 @@ fun EqualizerScreen(
                     ) {
                         Text(
                             text = preset.name,
-                            color = if (isSelected && eqEnabled) GlassClayTokens.TextOnAccent else GlassClayTokens.TextSecondary,
+                            color = if (isSelected && eqEnabled) onAccentInk else GlassClayTokens.TextSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -420,6 +422,7 @@ fun EqualizerScreen(
 
                 // Custom badge chip (reflects manual edits)
                 val isCustom = activePresetName == EqViewModel.CUSTOM_PRESET_NAME
+                val customOnAccentInk = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent)
                 ClayButton(
                     onClick = {},
                     enabled = eqEnabled && isCustom,
@@ -429,7 +432,7 @@ fun EqualizerScreen(
                 ) {
                     Text(
                         text = EqViewModel.CUSTOM_PRESET_NAME,
-                        color = if (isCustom && eqEnabled) GlassClayTokens.TextOnAccent else GlassClayTokens.TextMuted,
+                        color = if (isCustom && eqEnabled) customOnAccentInk else GlassClayTokens.TextMuted,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -814,68 +817,86 @@ private fun VerticalEqBandSlider(
                     }
                 }
         ) {
+            val isLiquid = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val pad = 14.dp.toPx()
                 val usableH = (size.height - pad * 2f).coerceAtLeast(1f)
-                val grooveW = 10.dp.toPx()
+                val grooveW = 8.dp.toPx()
                 val cx = size.width / 2f
                 val midY = pad + usableH * 0.5f
 
                 // Dark 8dp rail
+                val railLeft = cx - grooveW / 2f
                 val railR = CornerRadius(grooveW / 2f, grooveW / 2f)
                 drawRoundRect(
-                    color = Color(0xFF252634),
-                    topLeft = Offset(cx - grooveW / 2f, pad),
+                    color = if (isLiquid) Color(0xFF282930) else Color(0xFF252634),
+                    topLeft = Offset(railLeft, pad),
                     size = Size(grooveW, usableH),
                     cornerRadius = railR
                 )
 
                 // Center 0 dB tick
-                val tickW = 22.dp.toPx()
+                val tickW = 20.dp.toPx()
+                val tickActiveColor = if (isLiquid) accent else Color(0xFFF3D5B3)
                 drawRoundRect(
-                    color = if (zeroPulse) Color(0xFFF3D5B3) else Color(0x38FFFFFF),
+                    color = if (zeroPulse) tickActiveColor else Color(0x38FFFFFF),
                     topLeft = Offset(cx - tickW / 2f, midY - 1.dp.toPx()),
                     size = Size(tickW, 2.dp.toPx()),
                     cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                 )
 
-                // Warm fill from the 0 dB center line
+                // Active fill strictly clipped inside the 8dp rail width so no nub ever pokes past the cap
                 val norm = ((gainDb - EqViewModel.MIN_DB) / (EqViewModel.MAX_DB - EqViewModel.MIN_DB))
                     .coerceIn(0f, 1f)
                 val thumbCy = pad + (1f - norm) * usableH
-                val fillTop = minOf(midY, thumbCy)
-                val fillH = abs(thumbCy - midY)
-                if (fillH > 1f) {
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = if (gainDb >= 0f) {
-                                listOf(Color(0xFFF3D5B3), Color(0xFFC78C59))
-                            } else {
-                                listOf(Color(0xFFC78C59), Color(0xFFF3D5B3))
-                            },
-                            startY = fillTop,
-                            endY = fillTop + fillH
-                        ),
-                        topLeft = Offset(cx - grooveW / 2f, fillTop),
-                        size = Size(grooveW, fillH),
-                        cornerRadius = railR
-                    )
-                }
-
-                // Brushed ivory fader cap with a dark center notch
                 val capW = 34.dp.toPx() * (if (isDragging) 1.06f else 1f)
                 val capH = 18.dp.toPx() * (if (isDragging) 1.06f else 1f)
+                val fillTop = minOf(midY, thumbCy).coerceIn(pad, pad + usableH)
+                val fillBottom = maxOf(midY, thumbCy).coerceIn(pad, pad + usableH)
+                val fillH = fillBottom - fillTop
+                if (abs(gainDb) >= 0.08f && fillH > capH * 0.42f) {
+                    val fillColors = if (isLiquid) {
+                        if (gainDb >= 0f) listOf(accent, accent.copy(alpha = 0.58f))
+                        else listOf(accent.copy(alpha = 0.58f), accent)
+                    } else {
+                        if (gainDb >= 0f) listOf(Color(0xFFF3D5B3), Color(0xFFC78C59))
+                        else listOf(Color(0xFFC78C59), Color(0xFFF3D5B3))
+                    }
+                    clipRect(
+                        left = railLeft,
+                        top = pad,
+                        right = railLeft + grooveW,
+                        bottom = pad + usableH
+                    ) {
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = fillColors,
+                                startY = fillTop,
+                                endY = fillBottom
+                            ),
+                            topLeft = Offset(railLeft, fillTop),
+                            size = Size(grooveW, fillH),
+                            cornerRadius = railR
+                        )
+                    }
+                }
+
+                // Studio fader cap: silver-glass in Liquid Glass, brushed warm ivory in Glass-Clay
                 val capTopLeft = Offset(cx - capW / 2f, thumbCy - capH / 2f)
                 val capR = CornerRadius(8.dp.toPx(), 8.dp.toPx())
                 drawRoundRect(
-                    color = Color(0xFF14151D),
+                    color = if (isLiquid) Color(0xFF0A0B0F) else Color(0xFF14151D),
                     topLeft = Offset(capTopLeft.x - 2.dp.toPx(), capTopLeft.y - 2.dp.toPx()),
                     size = Size(capW + 4.dp.toPx(), capH + 4.dp.toPx()),
                     cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
                 )
                 drawRoundRect(
                     brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFFFAEBD6), Color(0xFFF6E2C8), Color(0xFFE9CFAE)),
+                        colors = if (isLiquid) {
+                            listOf(Color(0xFFF6F8FC), Color(0xFFDCE1EC), Color(0xFFBFC6D4))
+                        } else {
+                            listOf(Color(0xFFFAEBD6), Color(0xFFF6E2C8), Color(0xFFE9CFAE))
+                        },
                         startY = capTopLeft.y,
                         endY = capTopLeft.y + capH
                     ),
@@ -884,7 +905,11 @@ private fun VerticalEqBandSlider(
                     cornerRadius = capR
                 )
                 drawRoundRect(
-                    color = Color(0xFF3A2A1C),
+                    color = if (isLiquid) {
+                        if (isDragging) accent else Color(0xFF1B1E28)
+                    } else {
+                        Color(0xFF3A2A1C)
+                    },
                     topLeft = Offset(cx - capW * 0.32f, thumbCy - 1.dp.toPx()),
                     size = Size(capW * 0.64f, 2.dp.toPx()),
                     cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
