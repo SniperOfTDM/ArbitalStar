@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -371,6 +372,8 @@ fun WheelScreen(
             isPlaying = isPlaying,
             artworkLoader = playbackViewModel.artworkLoader,
             accent = accent,
+            isLiquidGlass = isLiquidGlass,
+            backdrop = if (isLiquidGlass) wheelBackdrop else null,
             onClick = onReturnToPlayer,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -505,7 +508,7 @@ fun WheelScreen(
                         isFocused = isFocused,
                         accent = accent,
                         isLiquidGlass = isLiquidGlass,
-                        backdrop = if (isLiquidGlass && isFocused) wheelBackdrop else null,
+                        backdrop = if (isLiquidGlass) wheelBackdrop else null,
                         modifier = Modifier
                             .zIndex(100f - absDist * 10f)
                             .graphicsLayer {
@@ -566,22 +569,12 @@ private fun WheelNowPlayingBar(
     isPlaying: Boolean,
     artworkLoader: com.sniperoftdm.arbitalstar.app.ArtworkLoader,
     accent: Color,
+    isLiquidGlass: Boolean = false,
+    backdrop: Backdrop? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    GlassCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick
-            ),
-        cornerRadius = 22.dp,
-        backgroundColor = Color(0xE01A1C28),
-        borderColor = Color(0x1FFFFFFF),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
-    ) {
+    val barContent: @Composable BoxScope.() -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -659,6 +652,56 @@ private fun WheelNowPlayingBar(
                 )
             }
         }
+    }
+
+    if (isLiquidGlass && backdrop != null) {
+        val barShape = RoundedCornerShape(999.dp)
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { barShape },
+                    effects = {
+                        vibrancy()
+                        blur(12.dp.toPx())
+                        lens(12.dp.toPx(), 24.dp.toPx())
+                    },
+                    highlight = { Highlight.Default },
+                    onDrawSurface = { drawRect(Color(0xB814161F)) }
+                )
+                .border(
+                    width = 1.dp,
+                    brush = com.sniperoftdm.arbitalstar.ui.common.directionalGlassRim(
+                        topLeft = Color(0x42FFFFFF),
+                        mid = Color(0x10FFFFFF),
+                        bottomRight = Color(0x24FFFFFF)
+                    ),
+                    shape = barShape
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                )
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            content = barContent
+        )
+    } else {
+        GlassCard(
+            modifier = modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                ),
+            cornerRadius = if (isLiquidGlass) 999.dp else 22.dp,
+            backgroundColor = if (isLiquidGlass) Color(0xD814161F) else Color(0xE01A1C28),
+            borderColor = GlassClayTokens.GlassBorder,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
+            content = barContent
+        )
     }
 }
 
@@ -838,27 +881,43 @@ private fun WheelClayItem(
     val textColor = if (isFocused) Color.White else if (isLiquidGlass) IosGlassTokens.TextSecondary else Color(0xD9EEF4FF)
 
     if (isLiquidGlass) {
-        val boxSurfaceMod = if (backdrop != null && isFocused) {
-            Modifier.drawBackdrop(
-                backdrop = backdrop,
-                shape = { shape },
-                effects = {
-                    vibrancy()
-                    blur(3.dp.toPx())
-                    lens(12.dp.toPx(), 24.dp.toPx())
-                },
-                highlight = { Highlight.Default },
-                onDrawSurface = { drawRect(accent.copy(alpha = 0.24f)) }
+        val tileRim = if (isFocused) {
+            com.sniperoftdm.arbitalstar.ui.common.directionalGlassRim(
+                topLeft = accent.copy(alpha = 0.78f),
+                mid = Color(0x20FFFFFF),
+                bottomRight = accent.copy(alpha = 0.36f)
             )
+        } else {
+            com.sniperoftdm.arbitalstar.ui.common.directionalGlassRim(
+                topLeft = Color(0x38FFFFFF),
+                mid = Color(0x0FFFFFFF),
+                bottomRight = Color(0x20FFFFFF)
+            )
+        }
+        val boxSurfaceMod = if (backdrop != null) {
+            Modifier
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { shape },
+                    effects = {
+                        vibrancy()
+                        blur(if (isFocused) 4.dp.toPx() else 8.dp.toPx())
+                        lens(
+                            if (isFocused) 12.dp.toPx() else 8.dp.toPx(),
+                            if (isFocused) 24.dp.toPx() else 16.dp.toPx()
+                        )
+                    },
+                    highlight = { Highlight.Default },
+                    onDrawSurface = {
+                        drawRect(if (isFocused) accent.copy(alpha = 0.24f) else Color(0x9E14161F))
+                    }
+                )
+                .border(width = if (isFocused) 1.25.dp else 1.dp, brush = tileRim, shape = shape)
         } else {
             Modifier
                 .clip(shape)
-                .background(if (isFocused) IosGlassTokens.Selected else IosGlassTokens.Card)
-                .border(
-                    width = 0.75.dp,
-                    color = if (isFocused) Color.White.copy(alpha = 0.26f) else IosGlassTokens.Separator.copy(alpha = 0.6f),
-                    shape = shape
-                )
+                .background(if (isFocused) IosGlassTokens.Selected else Color(0xCC14161F))
+                .border(width = 1.dp, brush = tileRim, shape = shape)
         }
         Box(
             modifier = modifier
