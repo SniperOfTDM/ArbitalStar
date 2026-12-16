@@ -218,7 +218,7 @@ fun EqualizerScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = if (hasBottomPillBar) 160.dp else 84.dp),
+                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = if (hasBottomPillBar) 160.dp else 116.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // TOP BAR: Title + Power Toggle
@@ -233,7 +233,7 @@ fun EqualizerScreen(
                     Text(
                         text = "Equalizer",
                         color = GlassClayTokens.TextPrimary,
-                        fontSize = 24.sp,
+                        fontSize = 30.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.5).sp
                     )
@@ -280,26 +280,55 @@ fun EqualizerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "RESPONSE CURVE",
-                            color = GlassClayTokens.TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.8.sp
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = "RESPONSE CURVE",
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp
+                            )
+                            Text(
+                                text = "5-Band RBJ · ±12 dB",
+                                color = GlassClayTokens.TextMuted,
+                                fontSize = 10.5.sp,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                            )
+                        }
 
-                        val badgeShape = RoundedCornerShape(999.dp)
-                        Text(
-                            text = activePresetName,
-                            color = accent.copy(alpha = if (eqEnabled) 0.95f else 0.4f),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(badgeShape)
-                                .background(accent.copy(alpha = 0.12f))
-                                .border(1.dp, accent.copy(alpha = 0.28f), badgeShape)
-                                .padding(horizontal = 9.dp, vertical = 2.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val badgeShape = RoundedCornerShape(999.dp)
+                            Text(
+                                text = activePresetName,
+                                color = accent.copy(alpha = if (eqEnabled) 0.95f else 0.4f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clip(badgeShape)
+                                    .background(accent.copy(alpha = 0.12f))
+                                    .border(1.dp, accent.copy(alpha = 0.28f), badgeShape)
+                                    .padding(horizontal = 9.dp, vertical = 2.dp)
+                            )
+                            ClayButton(
+                                onClick = { eqViewModel.resetEq() },
+                                enabled = eqEnabled,
+                                isGhost = true,
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                AppIcons.ResetArrow(color = Color(0xFFF2CFA7), size = 12.dp)
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Reset",
+                                    color = Color(0xFFF2CFA7),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
                     }
 
                     Spacer(Modifier.height(6.dp))
@@ -376,7 +405,7 @@ fun EqualizerScreen(
                         onClick = { eqViewModel.applyPreset(preset) },
                         enabled = true,
                         isAccent = isSelected && eqEnabled,
-                        cornerRadius = 999.dp,
+                        cornerRadius = if (isSelected && eqEnabled) 13.dp else 999.dp,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Text(
@@ -394,7 +423,7 @@ fun EqualizerScreen(
                     onClick = {},
                     enabled = eqEnabled && isCustom,
                     isAccent = isCustom && eqEnabled,
-                    cornerRadius = 999.dp,
+                    cornerRadius = if (isCustom && eqEnabled) 13.dp else 999.dp,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
                     Text(
@@ -435,7 +464,7 @@ fun EqualizerScreen(
                     ClayButton(
                         onClick = { eqViewModel.applyPreset(profile) },
                         isHighlighted = isSelected,
-                        cornerRadius = 999.dp,
+                        cornerRadius = if (isSelected) 13.dp else 999.dp,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -448,50 +477,6 @@ fun EqualizerScreen(
                 }
             }
 
-            // BOTTOM BAR: Clay Reset Button (Preamp removed per 5-band native engine)
-            GlassCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = controlsAlpha },
-                cornerRadius = 22.dp,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "5-Band RBJ Peaking EQ",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "60 · 230 · 910 · 3.6k · 14k Hz (±12 dB)",
-                            color = GlassClayTokens.TextMuted,
-                            fontSize = 11.5.sp
-                        )
-                    }
-
-                    ClayButton(
-                        onClick = { eqViewModel.resetEq() },
-                        enabled = eqEnabled,
-                        cornerRadius = 16.dp,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                    ) {
-                        AppIcons.ResetArrow(color = accent, size = 14.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Reset",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
         }
         }
 
@@ -773,7 +758,8 @@ private fun VerticalEqBandSlider(
                 text = formattedDb,
                 color = accent,
                 fontSize = 10.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
             )
         }
 
@@ -834,31 +820,25 @@ private fun VerticalEqBandSlider(
                 val cx = size.width / 2f
                 val midY = pad + usableH * 0.5f
 
-                // Recessed glass groove
+                // Dark 8dp rail
+                val railR = CornerRadius(grooveW / 2f, grooveW / 2f)
                 drawRoundRect(
-                    color = GlassClayTokens.GrooveBg,
+                    color = Color(0xFF252634),
                     topLeft = Offset(cx - grooveW / 2f, pad),
                     size = Size(grooveW, usableH),
-                    cornerRadius = CornerRadius(grooveW / 2f, grooveW / 2f)
-                )
-                drawRoundRect(
-                    color = GlassClayTokens.GrooveBorder,
-                    topLeft = Offset(cx - grooveW / 2f, pad),
-                    size = Size(grooveW, usableH),
-                    cornerRadius = CornerRadius(grooveW / 2f, grooveW / 2f),
-                    style = Stroke(width = 1.dp.toPx())
+                    cornerRadius = railR
                 )
 
                 // Center 0 dB tick
-                val tickW = 20.dp.toPx()
+                val tickW = 22.dp.toPx()
                 drawRoundRect(
-                    color = if (zeroPulse) accent else Color(0x38FFFFFF),
+                    color = if (zeroPulse) Color(0xFFF3D5B3) else Color(0x38FFFFFF),
                     topLeft = Offset(cx - tickW / 2f, midY - 1.dp.toPx()),
                     size = Size(tickW, 2.dp.toPx()),
                     cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                 )
 
-                // Neon fill from center 0 dB
+                // Warm fill from the 0 dB center line
                 val norm = ((gainDb - EqViewModel.MIN_DB) / (EqViewModel.MAX_DB - EqViewModel.MIN_DB))
                     .coerceIn(0f, 1f)
                 val thumbCy = pad + (1f - norm) * usableH
@@ -868,67 +848,44 @@ private fun VerticalEqBandSlider(
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             colors = if (gainDb >= 0f) {
-                                listOf(accent, accent.copy(alpha = 0.45f))
+                                listOf(Color(0xFFF3D5B3), Color(0xFFC78C59))
                             } else {
-                                listOf(accent.copy(alpha = 0.45f), accent)
+                                listOf(Color(0xFFC78C59), Color(0xFFF3D5B3))
                             },
                             startY = fillTop,
                             endY = fillTop + fillH
                         ),
-                        topLeft = Offset(cx - (grooveW - 2.dp.toPx()) / 2f, fillTop),
-                        size = Size(grooveW - 2.dp.toPx(), fillH),
-                        cornerRadius = CornerRadius(grooveW / 2f, grooveW / 2f)
+                        topLeft = Offset(cx - grooveW / 2f, fillTop),
+                        size = Size(grooveW, fillH),
+                        cornerRadius = railR
                     )
                 }
 
-                // Inflated 3D clay thumb pill
-                val thumbW = 32.dp.toPx()
-                val thumbH = 20.dp.toPx()
-                val thumbTopLeft = Offset(cx - thumbW / 2f, thumbCy - thumbH / 2f)
-                val thumbCorner = CornerRadius(10.dp.toPx(), 10.dp.toPx())
-
-                if (isDragging) {
-                    drawRoundRect(
-                        color = accent.copy(alpha = 0.35f),
-                        topLeft = Offset(thumbTopLeft.x - 3.dp.toPx(), thumbTopLeft.y - 3.dp.toPx()),
-                        size = Size(thumbW + 6.dp.toPx(), thumbH + 6.dp.toPx()),
-                        cornerRadius = CornerRadius(13.dp.toPx(), 13.dp.toPx())
-                    )
-                }
-
-                // Drop shadow
+                // Brushed ivory fader cap with a dark center notch
+                val capW = 34.dp.toPx() * (if (isDragging) 1.06f else 1f)
+                val capH = 18.dp.toPx() * (if (isDragging) 1.06f else 1f)
+                val capTopLeft = Offset(cx - capW / 2f, thumbCy - capH / 2f)
+                val capR = CornerRadius(8.dp.toPx(), 8.dp.toPx())
                 drawRoundRect(
-                    color = Color(0x7A000000),
-                    topLeft = Offset(thumbTopLeft.x, thumbTopLeft.y + 4.dp.toPx()),
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = thumbCorner
+                    color = Color(0xFF14151D),
+                    topLeft = Offset(capTopLeft.x - 2.dp.toPx(), capTopLeft.y - 2.dp.toPx()),
+                    size = Size(capW + 4.dp.toPx(), capH + 4.dp.toPx()),
+                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx())
                 )
-
-                // Clay pill gradient
                 drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = if (isDragging) {
-                            listOf(Color.White, Color(0xFFAEFAFF), accent)
-                        } else {
-                            listOf(
-                                GlassClayTokens.ClayThumbTop,
-                                GlassClayTokens.ClayThumbMid,
-                                GlassClayTokens.ClayThumbBottom
-                            )
-                        },
-                        start = thumbTopLeft,
-                        end = Offset(thumbTopLeft.x + thumbW, thumbTopLeft.y + thumbH)
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color(0xFFFAEBD6), Color(0xFFF6E2C8), Color(0xFFE9CFAE)),
+                        startY = capTopLeft.y,
+                        endY = capTopLeft.y + capH
                     ),
-                    topLeft = thumbTopLeft,
-                    size = Size(thumbW, thumbH),
-                    cornerRadius = thumbCorner
+                    topLeft = capTopLeft,
+                    size = Size(capW, capH),
+                    cornerRadius = capR
                 )
-
-                // Center tactile grip line
                 drawRoundRect(
-                    color = Color(0x520F2337),
-                    topLeft = Offset(cx - 6.dp.toPx(), thumbCy - 1.dp.toPx()),
-                    size = Size(12.dp.toPx(), 2.dp.toPx()),
+                    color = Color(0xFF3A2A1C),
+                    topLeft = Offset(cx - capW * 0.32f, thumbCy - 1.dp.toPx()),
+                    size = Size(capW * 0.64f, 2.dp.toPx()),
                     cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
                 )
             }
@@ -940,7 +897,8 @@ private fun VerticalEqBandSlider(
             text = label,
             color = if (isDragging) accent else GlassClayTokens.TextSecondary,
             fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
         )
     }
 }
