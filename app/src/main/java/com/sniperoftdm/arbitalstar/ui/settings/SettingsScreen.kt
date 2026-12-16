@@ -262,7 +262,7 @@ fun SettingsScreen(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             playbackViewModel.setAudioGlazeEnabled(!audioGlazeEnabled)
                         },
-                        QuickToggleModel("Quality Badge", if (settings.showAudioQualityBadge) "On" else "Off", settings.showAudioQualityBadge) {
+                        QuickToggleModel("Quality Badge", if (settings.showAudioQualityBadge) "AAC / FLAC" else "Off", settings.showAudioQualityBadge) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             settingsStore.setShowAudioQualityBadge(!settings.showAudioQualityBadge)
                         },
@@ -274,14 +274,14 @@ fun SettingsScreen(
                     sound = BentoModel(
                         title = "Sound & C++20 DSP",
                         summary = "${"%.2f".format(playbackSpeed)}x · $balanceText · " +
-                            if (normalizationEnabled) "Normalized" else "Raw level",
+                            if (normalizationEnabled) "Soft-knee limiter" else "Raw level",
                         tone = BentoTone.COBALT,
                         watermark = { c -> AppIcons.EqualizerSliders(color = c, size = 92.dp) },
                         onClick = { page = SettingsPage.SOUND }
                     ),
                     hrtf = BentoModel(
                         title = "3D HRTF & Ears",
-                        summary = settings.activeExternalHrtfName ?: "Built-in MIT KEMAR · extensions, blind test and ear match",
+                        summary = "${settings.activeExternalHrtfName ?: "MIT KEMAR"}\n${settings.hrtfEarProfile.label} · 5-Head Test",
                         tone = BentoTone.VIOLET,
                         watermark = { c -> AppIcons.SpatialOrbits(color = c, size = 92.dp) },
                         onClick = { page = SettingsPage.HRTF }
@@ -289,14 +289,18 @@ fun SettingsScreen(
                     look = BentoModel(
                         title = "Look & Wheel",
                         summary = "${settings.progressBarStyle.label} bar · " +
-                            if (settings.randomizeWheelColors) "random wheel colors" else "custom wheel colors",
+                            if (settings.randomizeWheelColors) "Random wheel tints" else "Wheel tints",
                         tone = BentoTone.TEAL,
                         watermark = { c -> AppIcons.SettingsGear(color = c, size = 92.dp) },
                         onClick = { page = SettingsPage.LOOK }
                     ),
                     library = BentoModel(
                         title = "Library & Cache",
-                        summary = if (settings.minTrackDurationSec > 0) "Lyrics · track bars · ${settings.minTrackDurationSec}s filter" else "Lyrics · track bars · no clip filter",
+                        summary = buildString {
+                            val bars = batchWaveforms.persistedStats.count
+                            if (bars > 0) append("$bars bars · ") else append("LRCLib · ")
+                            append(if (settings.minTrackDurationSec > 0) "${settings.minTrackDurationSec}s filter" else "all clips")
+                        },
                         tone = BentoTone.UMBER,
                         watermark = { c -> AppIcons.LibraryStacks(color = c, size = 92.dp) },
                         onClick = { page = SettingsPage.LIBRARY }
@@ -500,12 +504,13 @@ fun SettingsScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     playbackViewModel.useBuiltInKemarHrtf()
                                 },
+                                isGhost = true,
                                 cornerRadius = 999.dp,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
                             ) {
                                 Text(
                                     text = "Reset",
-                                    color = accent,
+                                    color = Color(0xFFF2CFA7),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -788,7 +793,8 @@ fun SettingsScreen(
                                 text = "${wfStats.count} bars saved · $sizeText on disk",
                                 color = GlassClayTokens.TextMuted,
                                 fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = FontFamily.Monospace
                             )
                             ClayButton(
                                 onClick = {
@@ -984,14 +990,13 @@ fun SettingsScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     settingsStore.setMinTrackDurationSec(sec)
                                 },
-                                isAccent = selected && sec > 0,
-                                isHighlighted = selected && sec == 0,
-                                cornerRadius = 999.dp,
+                                isAccent = selected,
+                                cornerRadius = if (selected) 13.dp else 999.dp,
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
                             ) {
                                 Text(
                                     text = label,
-                                    color = if (selected && sec > 0) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
+                                    color = if (selected) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -1081,13 +1086,13 @@ fun SettingsScreen(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 playbackViewModel.setSleepTimerEndOfTrack()
                             },
-                            isHighlighted = sleepTimer.stopAfterCurrentTrack,
-                            cornerRadius = 999.dp,
+                            isAccent = sleepTimer.stopAfterCurrentTrack,
+                            cornerRadius = if (sleepTimer.stopAfterCurrentTrack) 13.dp else 999.dp,
                             contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
                         ) {
                             Text(
                                 text = "End of Track",
-                                color = if (sleepTimer.stopAfterCurrentTrack) accent else GlassClayTokens.TextPrimary,
+                                color = if (sleepTimer.stopAfterCurrentTrack) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1166,7 +1171,7 @@ fun SettingsScreen(
                                 settingsStore.shuffleWheelPalette()
                             },
                             isAccent = true,
-                            cornerRadius = 14.dp,
+                            cornerRadius = 999.dp,
                             contentPadding = PaddingValues(vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -1182,15 +1187,16 @@ fun SettingsScreen(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 settingsStore.resetWheelColors()
                             },
-                            cornerRadius = 14.dp,
+                            isGhost = true,
+                            cornerRadius = 999.dp,
                             contentPadding = PaddingValues(vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            AppIcons.ResetArrow(color = accent, size = 13.dp)
+                            AppIcons.ResetArrow(color = Color(0xFFF2CFA7), size = 13.dp)
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = "Reset Defaults",
-                                color = GlassClayTokens.TextPrimary,
+                                color = Color(0xFFF2CFA7),
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
