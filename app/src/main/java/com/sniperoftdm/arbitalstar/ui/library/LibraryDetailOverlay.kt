@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +44,7 @@ import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.ArtistPortraitAvatar
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
+import com.sniperoftdm.arbitalstar.ui.common.segmentedRowShape
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
@@ -136,13 +138,13 @@ fun LibraryDetailOverlay(
                 .fillMaxWidth()
                 .weight(1f),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 116.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             item(key = "hero") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 18.dp),
+                        .padding(top = 6.dp, bottom = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     DetailHeroArt(
@@ -156,9 +158,9 @@ fun LibraryDetailOverlay(
                     Text(
                         text = detail.title,
                         color = GlassClayTokens.TextPrimary,
-                        fontSize = 24.sp,
+                        fontSize = 30.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp,
+                        letterSpacing = (-0.6).sp,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -184,7 +186,7 @@ fun LibraryDetailOverlay(
                             enabled = detail.tracks.isNotEmpty(),
                             isAccent = true,
                             modifier = Modifier.weight(1f),
-                            cornerRadius = 18.dp,
+                            cornerRadius = 999.dp,
                             contentPadding = PaddingValues(vertical = 13.dp)
                         ) {
                             AppIcons.PlaySolid(color = GlassClayTokens.TextOnAccent, size = 18.dp)
@@ -201,7 +203,7 @@ fun LibraryDetailOverlay(
                             onClick = { onShuffleAll(detail.tracks) },
                             enabled = detail.tracks.isNotEmpty(),
                             modifier = Modifier.weight(1f),
-                            cornerRadius = 18.dp,
+                            cornerRadius = 999.dp,
                             contentPadding = PaddingValues(vertical = 13.dp)
                         ) {
                             AppIcons.Shuffle(color = accent, size = 18.dp)
@@ -250,7 +252,8 @@ fun LibraryDetailOverlay(
                         isPlaying = isPlaying,
                         artworkLoader = artworkLoader,
                         onClick = { onPlayTrack(detail.tracks, index) },
-                        onMoreClick = { onMoreTrack(track) }
+                        onMoreClick = { onMoreTrack(track) },
+                        shape = segmentedRowShape(index, detail.tracks.size)
                     )
                 }
             }
@@ -311,67 +314,129 @@ fun PlaylistCollageCover(
     tracks: List<Track>,
     artworkLoader: ArtworkLoader,
     modifier: Modifier = Modifier,
-    cornerRadius: androidx.compose.ui.unit.Dp = 15.dp
+    cornerRadius: androidx.compose.ui.unit.Dp = 14.dp
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val cells = List(4) { idx -> tracks.getOrNull(idx) }
+    val uniqueCovers = remember(tracks) {
+        val seen = LinkedHashSet<String>()
+        val picked = mutableListOf<Track>()
+        for (track in tracks) {
+            val key = when {
+                track.albumId > 0L -> "album:${track.albumId}"
+                !track.artworkUri.isNullOrBlank() -> "uri:${track.artworkUri}"
+                track.albumName.isNotBlank() -> "name:${track.albumName.trim().lowercase()}"
+                else -> "track:${track.id}"
+            }
+            if (seen.add(key)) {
+                picked.add(track)
+                if (picked.size >= 4) break
+            }
+        }
+        picked
+    }
 
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(Color(0x66000000))
-            .border(1.dp, Color(0x2EFFFFFF), shape),
-        verticalArrangement = Arrangement.spacedBy(1.5.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(1.5.dp)
-        ) {
+    // 1 unique cover -> single full-bleed cover; 2-3 -> clean 2-split; 4+ -> 2x2 mosaic
+    when {
+        uniqueCovers.size <= 1 -> {
             TrackArtworkBox(
-                track = cells[0],
+                track = uniqueCovers.firstOrNull(),
                 artworkLoader = artworkLoader,
-                shape = RoundedCornerShape(0.dp),
-                borderWidth = 0.dp,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-            )
-            TrackArtworkBox(
-                track = cells[1],
-                artworkLoader = artworkLoader,
-                shape = RoundedCornerShape(0.dp),
-                borderWidth = 0.dp,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
+                shape = shape,
+                borderWidth = 1.dp,
+                borderColor = Color(0x1FFFFFFF),
+                showMusicFallbackIcon = true,
+                modifier = modifier
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(1.5.dp)
-        ) {
-            TrackArtworkBox(
-                track = cells[2],
-                artworkLoader = artworkLoader,
-                shape = RoundedCornerShape(0.dp),
-                borderWidth = 0.dp,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-            )
-            TrackArtworkBox(
-                track = cells[3],
-                artworkLoader = artworkLoader,
-                shape = RoundedCornerShape(0.dp),
-                borderWidth = 0.dp,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-            )
+
+        uniqueCovers.size < 4 -> {
+            Row(
+                modifier = modifier
+                    .clip(shape)
+                    .background(Color(0xFF090A0F))
+                    .border(1.dp, Color(0x1FFFFFFF), shape),
+                horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+            ) {
+                TrackArtworkBox(
+                    track = uniqueCovers[0],
+                    artworkLoader = artworkLoader,
+                    shape = RoundedCornerShape(0.dp),
+                    borderWidth = 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                )
+                TrackArtworkBox(
+                    track = uniqueCovers[1],
+                    artworkLoader = artworkLoader,
+                    shape = RoundedCornerShape(0.dp),
+                    borderWidth = 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                )
+            }
+        }
+
+        else -> {
+            Column(
+                modifier = modifier
+                    .clip(shape)
+                    .background(Color(0xFF090A0F))
+                    .border(1.dp, Color(0x1FFFFFFF), shape),
+                verticalArrangement = Arrangement.spacedBy(1.5.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                ) {
+                    TrackArtworkBox(
+                        track = uniqueCovers[0],
+                        artworkLoader = artworkLoader,
+                        shape = RoundedCornerShape(0.dp),
+                        borderWidth = 0.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                    )
+                    TrackArtworkBox(
+                        track = uniqueCovers[1],
+                        artworkLoader = artworkLoader,
+                        shape = RoundedCornerShape(0.dp),
+                        borderWidth = 0.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                ) {
+                    TrackArtworkBox(
+                        track = uniqueCovers[2],
+                        artworkLoader = artworkLoader,
+                        shape = RoundedCornerShape(0.dp),
+                        borderWidth = 0.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                    )
+                    TrackArtworkBox(
+                        track = uniqueCovers[3],
+                        artworkLoader = artworkLoader,
+                        shape = RoundedCornerShape(0.dp),
+                        borderWidth = 0.dp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                    )
+                }
+            }
         }
     }
 }
