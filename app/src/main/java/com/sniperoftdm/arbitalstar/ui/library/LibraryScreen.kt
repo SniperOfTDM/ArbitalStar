@@ -72,12 +72,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,6 +100,7 @@ import com.sniperoftdm.arbitalstar.ui.common.MiniPlayerBar
 import com.sniperoftdm.arbitalstar.ui.common.PlayingBarsIndicator
 import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
 import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
+import com.sniperoftdm.arbitalstar.ui.common.segmentedRowShape
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -242,14 +246,14 @@ fun LibraryScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Swipeable Tab Content Pager
+            // Swipeable Tab Content Pager (scroll lists pad bottom >= 116dp for Mini-Player clearance)
+            val listBottomPadding = if (hasBottomPillBar) 168.dp else 116.dp
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 1,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(bottom = 74.dp)
             ) { page ->
                 when (page) {
                     0 -> SongsTabPane(
@@ -259,6 +263,7 @@ fun LibraryScreen(
                         currentTrackId = currentItem?.track?.id,
                         isPlaying = isPlaying,
                         artworkLoader = playbackViewModel.artworkLoader,
+                        bottomPadding = listBottomPadding,
                         onSelectSort = { libraryViewModel.setSortChip(it) },
                         onPlaySong = { list, idx ->
                             playbackViewModel.play(list, idx)
@@ -272,6 +277,7 @@ fun LibraryScreen(
                         albums = visibleAlbums,
                         isSearching = isSearching,
                         artworkLoader = playbackViewModel.artworkLoader,
+                        bottomPadding = listBottomPadding,
                         onOpenAlbum = { libraryViewModel.openAlbum(it.id) }
                     )
 
@@ -279,6 +285,7 @@ fun LibraryScreen(
                         artists = visibleArtists,
                         isSearching = isSearching,
                         artistArtLoader = libraryViewModel.artistArtLoader,
+                        bottomPadding = listBottomPadding,
                         onOpenArtist = { libraryViewModel.openArtist(it.id) }
                     )
 
@@ -286,6 +293,7 @@ fun LibraryScreen(
                         playlists = visiblePlaylists,
                         isSearching = isSearching,
                         artworkLoader = playbackViewModel.artworkLoader,
+                        bottomPadding = listBottomPadding,
                         onNewPlaylist = {
                             pendingPlaylistTrackId = null
                             showNewPlaylistDialog = true
@@ -297,6 +305,7 @@ fun LibraryScreen(
                         folders = visibleFolders,
                         isSearching = isSearching,
                         artworkLoader = playbackViewModel.artworkLoader,
+                        bottomPadding = listBottomPadding,
                         onOpenFolder = { libraryViewModel.openFolder(it.path) },
                         onPlayFolder = { folder ->
                             if (folder.tracks.isNotEmpty()) {
@@ -670,6 +679,7 @@ private fun SongsTabPane(
     currentTrackId: Long?,
     isPlaying: Boolean,
     artworkLoader: ArtworkLoader,
+    bottomPadding: Dp,
     onSelectSort: (LibrarySortChip) -> Unit,
     onPlaySong: (List<Track>, Int) -> Unit,
     onMoreTrack: (Track) -> Unit,
@@ -677,15 +687,15 @@ private fun SongsTabPane(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         if (!isSearching) {
             item(key = "sort_chips") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 6.dp),
+                        .padding(top = 2.dp, bottom = 11.dp),
                     horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     LibrarySortChip.entries.forEach { chip ->
@@ -693,7 +703,7 @@ private fun SongsTabPane(
                         ClayButton(
                             onClick = { onSelectSort(chip) },
                             isAccent = active,
-                            cornerRadius = 999.dp,
+                            cornerRadius = if (active) 13.dp else 999.dp,
                             contentPadding = PaddingValues(horizontal = 15.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -732,7 +742,8 @@ private fun SongsTabPane(
                     isPlaying = isPlaying,
                     artworkLoader = artworkLoader,
                     onClick = { onPlaySong(tracks, index) },
-                    onMoreClick = { onMoreTrack(track) }
+                    onMoreClick = { onMoreTrack(track) },
+                    shape = segmentedRowShape(index, tracks.size)
                 )
             }
         }
@@ -747,35 +758,35 @@ fun LibrarySongRow(
     isPlaying: Boolean,
     artworkLoader: ArtworkLoader,
     onClick: () -> Unit,
-    onMoreClick: () -> Unit
+    onMoreClick: () -> Unit,
+    shape: Shape = RoundedCornerShape(18.dp)
 ) {
     val accent = LocalArtworkPalette.current.accent
-    val rowShape = RoundedCornerShape(18.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(rowShape)
+            .clip(shape)
             .background(Color(0xEB181922))
-            .background(if (isCurrent) accent.copy(alpha = 0.10f) else Color.Transparent)
+            .background(if (isCurrent) Color(0x1FEAB884) else Color.Transparent)
             .border(
                 width = 1.dp,
-                color = if (isCurrent) accent.copy(alpha = 0.36f) else Color(0x14FFFFFF),
-                shape = rowShape
+                color = if (isCurrent) Color(0x66EAB884) else Color(0x10FFFFFF),
+                shape = shape
             )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onMoreClick
             )
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         TrackArtworkBox(
             track = track,
             artworkLoader = artworkLoader,
-            shape = RoundedCornerShape(13.dp),
-            modifier = Modifier.size(48.dp)
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.size(46.dp)
         ) {
             if (isCurrent) {
                 Box(
@@ -792,8 +803,8 @@ fun LibrarySongRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                color = if (isCurrent) accent else GlassClayTokens.TextPrimary,
-                fontSize = 14.5.sp,
+                color = if (isCurrent) Color(0xFFF4D8B8) else GlassClayTokens.TextPrimary,
+                fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -801,7 +812,7 @@ fun LibrarySongRow(
             Spacer(Modifier.height(2.dp))
             Text(
                 text = track.artistName,
-                color = GlassClayTokens.TextSecondary,
+                color = Color(0xFFA6A3B4),
                 fontSize = 12.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -810,23 +821,23 @@ fun LibrarySongRow(
 
         Text(
             text = formatDurationMs(track.durationMs),
-            color = GlassClayTokens.TextMuted,
-            fontSize = 12.sp
+            color = Color(0xFF7C798C),
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            style = TextStyle(fontFeatureSettings = "tnum")
         )
 
-        val btnShape = RoundedCornerShape(12.dp)
+        val btnShape = RoundedCornerShape(11.dp)
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(32.dp)
                 .clip(btnShape)
-                .background(
-                    Brush.linearGradient(listOf(GlassClayTokens.ClayTop, GlassClayTokens.ClayBottom))
-                )
-                .border(1.dp, Color(0x16FFFFFF), btnShape)
+                .background(Color(0x12FFFFFF))
+                .border(1.dp, Color(0x14FFFFFF), btnShape)
                 .clickable(onClick = onMoreClick),
             contentAlignment = Alignment.Center
         ) {
-            AppIcons.MoreDots(color = GlassClayTokens.TextSecondary, size = 16.dp)
+            AppIcons.MoreDots(color = Color(0xFFA6A3B4), size = 16.dp)
         }
     }
 }
@@ -836,6 +847,7 @@ private fun AlbumsTabPane(
     albums: List<Album>,
     isSearching: Boolean,
     artworkLoader: ArtworkLoader,
+    bottomPadding: Dp,
     onOpenAlbum: (Album) -> Unit
 ) {
     if (albums.isEmpty()) {
@@ -849,32 +861,21 @@ private fun AlbumsTabPane(
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomPadding),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(albums, key = { it.id }) { album ->
-            val cardShape = RoundedCornerShape(24.dp)
+            val cardShape = RoundedCornerShape(22.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .drawBehind {
-                        val r = 24.dp.toPx()
-                        drawRoundRect(
-                            color = Color(0x7803050E),
-                            topLeft = Offset(0f, 8.dp.toPx()),
-                            size = size,
-                            cornerRadius = CornerRadius(r, r)
-                        )
-                    }
                     .clip(cardShape)
-                    .background(
-                        Brush.linearGradient(listOf(GlassClayTokens.ClayTop, GlassClayTokens.ClayBottom))
-                    )
-                    .border(1.dp, Color(0x1AFFFFFF), cardShape)
+                    .background(Color(0xE8161720))
+                    .border(1.dp, Color(0x12FFFFFF), cardShape)
                     .clickable { onOpenAlbum(album) }
-                    .padding(11.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 TrackArtworkBox(
                     track = album.tracks.firstOrNull(),
@@ -891,11 +892,11 @@ private fun AlbumsTabPane(
                             .padding(8.dp)
                             .size(32.dp)
                             .clip(CircleShape)
-                            .background(Color(0x90080C18))
-                            .border(1.dp, Color(0x40FFFFFF), CircleShape),
+                            .background(Color(0xC0090A0F))
+                            .border(1.dp, Color(0x2EFFFFFF), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        AppIcons.PlaySolid(color = Color.White, size = 14.dp)
+                        AppIcons.PlaySolid(color = Color(0xFFF4D8B8), size = 14.dp)
                     }
                 }
 
@@ -906,15 +907,15 @@ private fun AlbumsTabPane(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 3.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
                 Text(
                     text = album.artistName,
-                    color = GlassClayTokens.TextSecondary,
+                    color = Color(0xFFA6A3B4),
                     fontSize = 12.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 3.dp, end = 3.dp, bottom = 2.dp)
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 3.dp)
                 )
             }
         }
@@ -926,6 +927,7 @@ private fun ArtistsTabPane(
     artists: List<Artist>,
     isSearching: Boolean,
     artistArtLoader: ArtistArtLoader,
+    bottomPadding: Dp,
     onOpenArtist: (Artist) -> Unit
 ) {
     if (artists.isEmpty()) {
@@ -939,32 +941,21 @@ private fun ArtistsTabPane(
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 28.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomPadding),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         items(artists, key = { it.id }) { artist ->
-            val cardShape = RoundedCornerShape(26.dp)
+            val cardShape = RoundedCornerShape(24.dp)
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .drawBehind {
-                        val r = 26.dp.toPx()
-                        drawRoundRect(
-                            color = Color(0x7803050E),
-                            topLeft = Offset(0f, 8.dp.toPx()),
-                            size = size,
-                            cornerRadius = CornerRadius(r, r)
-                        )
-                    }
                     .clip(cardShape)
-                    .background(
-                        Brush.linearGradient(listOf(GlassClayTokens.ClayTop, GlassClayTokens.ClayBottom))
-                    )
-                    .border(1.dp, Color(0x18FFFFFF), cardShape)
+                    .background(Color(0xE8161720))
+                    .border(1.dp, Color(0x12FFFFFF), cardShape)
                     .clickable { onOpenArtist(artist) }
-                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -974,7 +965,7 @@ private fun ArtistsTabPane(
                     artistArtLoader = artistArtLoader,
                     borderWidth = 1.dp,
                     initialsFontSize = 30.sp,
-                    modifier = Modifier.size(102.dp)
+                    modifier = Modifier.size(108.dp)
                 )
 
                 Text(
@@ -987,7 +978,7 @@ private fun ArtistsTabPane(
                 )
                 Text(
                     text = "${artist.trackCount} ${if (artist.trackCount == 1) "track" else "tracks"}",
-                    color = GlassClayTokens.TextSecondary,
+                    color = Color(0xFFA6A3B4),
                     fontSize = 12.sp
                 )
             }
@@ -1000,56 +991,52 @@ private fun PlaylistsTabPane(
     playlists: List<Playlist>,
     isSearching: Boolean,
     artworkLoader: ArtworkLoader,
+    bottomPadding: Dp,
     onNewPlaylist: () -> Unit,
     onOpenPlaylist: (Playlist) -> Unit
 ) {
-    val accent = LocalArtworkPalette.current.accent
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         if (!isSearching) {
             item(key = "new_playlist_card") {
                 val cardShape = RoundedCornerShape(22.dp)
-                val iconShape = RoundedCornerShape(16.dp)
+                val iconShape = RoundedCornerShape(14.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(bottom = 11.dp)
                         .clip(cardShape)
-                        .background(
-                            Brush.linearGradient(listOf(GlassClayTokens.ClayTop, GlassClayTokens.ClayBottom))
-                        )
-                        .border(1.dp, accent.copy(alpha = 0.30f), cardShape)
+                        .background(Color(0xE8161720))
+                        .border(1.dp, Color(0x28EAB884), cardShape)
                         .clickable(onClick = onNewPlaylist)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(50.dp)
                             .clip(iconShape)
-                            .background(
-                                Brush.linearGradient(listOf(Color(0xFF1EF4FF), accent, GlassClayTokens.AccentCyanDeep))
-                            )
-                            .border(1.dp, Color(0x66FFFFFF), iconShape),
+                            .background(Color(0x24EAB884))
+                            .border(1.dp, Color(0x50EAB884), iconShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        AppIcons.Plus(color = GlassClayTokens.TextOnAccent, size = 24.dp)
+                        AppIcons.Plus(color = Color(0xFFF4D8B8), size = 22.dp)
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "New playlist",
                             color = GlassClayTokens.TextPrimary,
-                            fontSize = 15.5.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = "Create a custom mix",
-                            color = GlassClayTokens.TextSecondary,
+                            color = Color(0xFFA6A3B4),
                             fontSize = 12.5.sp
                         )
                     }
@@ -1065,45 +1052,44 @@ private fun PlaylistsTabPane(
                 )
             }
         } else {
-            items(playlists, key = { it.id }) { playlist ->
-                GlassCard(
+            itemsIndexed(playlists, key = { _, it -> it.id }) { index, playlist ->
+                val rowShape = segmentedRowShape(index, playlists.size)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenPlaylist(playlist) },
-                    cornerRadius = 22.dp,
-                    contentPadding = PaddingValues(start = 11.dp, end = 14.dp, top = 11.dp, bottom = 11.dp)
+                        .clip(rowShape)
+                        .background(Color(0xEB181922))
+                        .border(1.dp, Color(0x10FFFFFF), rowShape)
+                        .clickable { onOpenPlaylist(playlist) }
+                        .padding(start = 11.dp, end = 14.dp, top = 11.dp, bottom = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        PlaylistCollageCover(
-                            tracks = playlist.tracks,
-                            artworkLoader = artworkLoader,
-                            modifier = Modifier.size(62.dp),
-                            cornerRadius = 15.dp
+                    PlaylistCollageCover(
+                        tracks = playlist.tracks,
+                        artworkLoader = artworkLoader,
+                        modifier = Modifier.size(58.dp),
+                        cornerRadius = 14.dp
+                    )
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = playlist.name,
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = playlist.name,
-                                color = GlassClayTokens.TextPrimary,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = "${playlist.trackCount} ${if (playlist.trackCount == 1) "track" else "tracks"}",
-                                color = GlassClayTokens.TextSecondary,
-                                fontSize = 12.5.sp
-                            )
-                        }
-
-                        AppIcons.ChevronRight(color = GlassClayTokens.TextMuted, size = 18.dp)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "${playlist.trackCount} ${if (playlist.trackCount == 1) "track" else "tracks"}",
+                            color = Color(0xFFA6A3B4),
+                            fontSize = 12.5.sp
+                        )
                     }
+
+                    AppIcons.ChevronRight(color = Color(0xFF7C798C), size = 18.dp)
                 }
             }
         }
@@ -1115,11 +1101,10 @@ private fun FoldersTabPane(
     folders: List<MusicFolder>,
     isSearching: Boolean,
     artworkLoader: ArtworkLoader,
+    bottomPadding: Dp,
     onOpenFolder: (MusicFolder) -> Unit,
     onPlayFolder: (MusicFolder) -> Unit
 ) {
-    val accent = LocalArtworkPalette.current.accent
-
     if (folders.isEmpty()) {
         LibraryEmptyState(
             title = if (isSearching) "No matching folders" else "No music folders found",
@@ -1130,64 +1115,63 @@ private fun FoldersTabPane(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        items(folders, key = { it.path }) { folder ->
-            GlassCard(
+        itemsIndexed(folders, key = { _, it -> it.path }) { index, folder ->
+            val rowShape = segmentedRowShape(index, folders.size)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpenFolder(folder) },
-                cornerRadius = 22.dp,
-                contentPadding = PaddingValues(start = 11.dp, end = 12.dp, top = 11.dp, bottom = 11.dp)
+                    .clip(rowShape)
+                    .background(Color(0xEB181922))
+                    .border(1.dp, Color(0x10FFFFFF), rowShape)
+                    .clickable { onOpenFolder(folder) }
+                    .padding(start = 11.dp, end = 12.dp, top = 11.dp, bottom = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(13.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(13.dp)
-                ) {
-                    PlaylistCollageCover(
-                        tracks = folder.tracks,
-                        artworkLoader = artworkLoader,
-                        modifier = Modifier.size(58.dp),
-                        cornerRadius = 14.dp
+                PlaylistCollageCover(
+                    tracks = folder.tracks,
+                    artworkLoader = artworkLoader,
+                    modifier = Modifier.size(56.dp),
+                    cornerRadius = 14.dp
+                )
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = folder.name,
+                        color = GlassClayTokens.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = folder.displayPath,
+                        color = Color(0xFF7C798C),
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${folder.trackCount} ${if (folder.trackCount == 1) "song" else "songs"}",
+                        color = Color(0xFFF2CFA7),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
 
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = folder.name,
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = folder.displayPath,
-                            color = GlassClayTokens.TextMuted,
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${folder.trackCount} ${if (folder.trackCount == 1) "song" else "songs"}",
-                            color = accent,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(accent.copy(alpha = 0.16f))
-                            .border(1.dp, accent.copy(alpha = 0.40f), CircleShape)
-                            .clickable { onPlayFolder(folder) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AppIcons.PlaySolid(color = accent, size = 15.dp)
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x24EAB884))
+                        .border(1.dp, Color(0x50EAB884), CircleShape)
+                        .clickable { onPlayFolder(folder) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AppIcons.PlaySolid(color = Color(0xFFF4D8B8), size = 14.dp)
                 }
             }
         }
