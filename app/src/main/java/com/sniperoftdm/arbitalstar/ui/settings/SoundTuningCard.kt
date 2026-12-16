@@ -21,6 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,6 +30,7 @@ import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClaySlider
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
+import com.sniperoftdm.arbitalstar.ui.common.SegmentedStackColumn
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -53,8 +56,12 @@ fun SoundTuningCard(
     val haptic = LocalHapticFeedback.current
     val isModified = abs(playbackSpeed - 1f) > 0.01f || abs(audioBalance) > 0.02f || normalizationEnabled
 
-    GlassCard(
+    Column(
         modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+    GlassCard(
+        modifier = Modifier.fillMaxWidth(),
         cornerRadius = 22.dp,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     ) {
@@ -84,12 +91,13 @@ fun SoundTuningCard(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onReset()
                         },
+                        isGhost = true,
                         cornerRadius = 999.dp,
                         contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "Reset",
-                            color = accent,
+                            color = Color(0xFFF2CFA7),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -115,27 +123,26 @@ fun SoundTuningCard(
                         onApplySlowedAnd8D()
                     },
                     isAccent = isSlowed8D,
-                    isHighlighted = !isSlowed8D,
-                    cornerRadius = 999.dp,
+                    cornerRadius = if (isSlowed8D) 13.dp else 999.dp,
                     contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)
                 ) {
                     Text(
                         text = "Slowed + 8D",
-                        color = if (isSlowed8D) GlassClayTokens.TextOnAccent else accent,
+                        color = if (isSlowed8D) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                SpeedPresetChip("Slowed 0.85x", isSlowed, accent) {
+                SpeedPresetChip("Slowed 0.85x", isSlowed) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSpeedChange(0.85f)
                 }
-                SpeedPresetChip("Normal 1.0x", isNormal, accent) {
+                SpeedPresetChip("Normal 1.0x", isNormal) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSpeedChange(1.0f)
                 }
-                SpeedPresetChip("Nightcore 1.2x", isNightcore, accent) {
+                SpeedPresetChip("Nightcore 1.2x", isNightcore) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSpeedChange(1.20f)
                 }
@@ -156,9 +163,11 @@ fun SoundTuningCard(
                     )
                     Text(
                         text = "%.2fx".format(playbackSpeed),
-                        color = if (abs(playbackSpeed - 1f) > 0.01f) accent else GlassClayTokens.TextPrimary,
+                        color = if (abs(playbackSpeed - 1f) > 0.01f) Color(0xFFF2CFA7) else GlassClayTokens.TextPrimary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onSpeedChange(1.0f) }
@@ -197,9 +206,11 @@ fun SoundTuningCard(
                     )
                     Text(
                         text = balLabel,
-                        color = if (abs(pct) > 2) accent else GlassClayTokens.TextPrimary,
+                        color = if (abs(pct) > 2) Color(0xFFF2CFA7) else GlassClayTokens.TextPrimary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onBalanceChange(0f) }
@@ -217,110 +228,110 @@ fun SoundTuningCard(
                     snapZeroThreshold = 0.04f
                 )
             }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(Color(0x18FFFFFF))
-            )
-
-            // Audio Normalization / ReplayGain Limiter Toggle
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "Audio Normalization",
-                        color = GlassClayTokens.TextPrimary,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Auto-level quiet and loud tracks in real time before output limiting.",
-                        color = GlassClayTokens.TextSecondary,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-                ClayToggleSwitch(
-                    checked = normalizationEnabled,
-                    onCheckedChange = onNormalizationChange,
-                    contentDescription = "Toggle audio normalization"
-                )
-            }
-
-            // Audio Glaze Smoother Toggle (removes heavy-hitter transient jitter & Bluetooth stair-stepping)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "Audio Glaze Smoother",
-                        color = GlassClayTokens.TextPrimary,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Soft-knee transient glaze & sub-block spatial slewing to eliminate heavy-bass jitter.",
-                        color = GlassClayTokens.TextSecondary,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-                ClayToggleSwitch(
-                    checked = audioGlazeEnabled,
-                    onCheckedChange = onAudioGlazeChange,
-                    contentDescription = "Toggle Audio Glaze smoother"
-                )
-            }
-
-            // Gapless Playback Toggle (sample-accurate dual-slot native pre-decode handoff)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "Gapless Playback",
-                        color = GlassClayTokens.TextPrimary,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Pre-decodes the next track into a standby ring buffer for zero-gap transitions.",
-                        color = GlassClayTokens.TextSecondary,
-                        fontSize = 11.5.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-                ClayToggleSwitch(
-                    checked = gaplessPlaybackEnabled,
-                    onCheckedChange = onGaplessPlaybackChange,
-                    contentDescription = "Toggle gapless playback"
-                )
-            }
         }
+    }
+
+    // Segmented 22dp / 6dp / 3dp DSP processing stack
+    SegmentedStackColumn(
+        items = listOf(
+            {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Audio Normalization",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Auto-level quiet and loud tracks in real time before output limiting.",
+                            color = Color(0xFFA6A3B4),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    ClayToggleSwitch(
+                        checked = normalizationEnabled,
+                        onCheckedChange = onNormalizationChange,
+                        contentDescription = "Toggle audio normalization"
+                    )
+                }
+            },
+            {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Audio Glaze Smoother",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Soft-knee transient glaze & sub-block spatial slewing to eliminate heavy-bass jitter.",
+                            color = Color(0xFFA6A3B4),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    ClayToggleSwitch(
+                        checked = audioGlazeEnabled,
+                        onCheckedChange = onAudioGlazeChange,
+                        contentDescription = "Toggle Audio Glaze smoother"
+                    )
+                }
+            },
+            {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Gapless Playback",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Pre-decodes the next track into a standby ring buffer for zero-gap transitions.",
+                            color = Color(0xFFA6A3B4),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    ClayToggleSwitch(
+                        checked = gaplessPlaybackEnabled,
+                        onCheckedChange = onGaplessPlaybackChange,
+                        contentDescription = "Toggle gapless playback"
+                    )
+                }
+            }
+        )
+    )
     }
 }
 
@@ -328,18 +339,17 @@ fun SoundTuningCard(
 private fun SpeedPresetChip(
     label: String,
     active: Boolean,
-    accent: Color,
     onClick: () -> Unit
 ) {
     ClayButton(
         onClick = onClick,
-        isHighlighted = active,
-        cornerRadius = 999.dp,
+        isAccent = active,
+        cornerRadius = if (active) 13.dp else 999.dp,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,
-            color = if (active) accent else GlassClayTokens.TextPrimary,
+            color = if (active) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold
         )
