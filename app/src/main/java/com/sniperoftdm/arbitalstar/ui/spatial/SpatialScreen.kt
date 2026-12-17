@@ -114,6 +114,7 @@ fun SpatialScreen(
     val audioGlazeEnabled by playbackViewModel.audioGlazeEnabled.collectAsStateWithLifecycle()
     val orbitSpeed by spatialViewModel.orbitSpeed.collectAsStateWithLifecycle()
     val activeChoreography by spatialViewModel.activeChoreography.collectAsStateWithLifecycle()
+    val gyroStatusMessage by spatialViewModel.gyroStatusMessage.collectAsStateWithLifecycle()
     val activeSnapPreset by spatialViewModel.activeSnapPreset.collectAsStateWithLifecycle()
     val isComparingStereo by spatialViewModel.isComparingStereo.collectAsStateWithLifecycle()
     val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
@@ -762,12 +763,13 @@ fun SpatialScreen(
                                 )
                             }
                             Text(
-                                text = when (activeChoreography) {
-                                    SpatialChoreography.GYRO_LOCK -> "Rotate phone · Sound stays locked in room"
-                                    SpatialChoreography.MANUAL -> "Drag orb or pick a live 3D choreography"
+                                text = when {
+                                    gyroStatusMessage != null -> gyroStatusMessage!!
+                                    activeChoreography == SpatialChoreography.GYRO_LOCK -> "Rotate phone · Sound stays locked in room"
+                                    activeChoreography == SpatialChoreography.MANUAL -> "Drag orb or pick a live 3D choreography"
                                     else -> "${activeChoreography.label} choreography active"
                                 },
-                                color = GlassClayTokens.TextMuted,
+                                color = if (gyroStatusMessage != null) GlassClayTokens.Danger else GlassClayTokens.TextMuted,
                                 fontSize = 11.sp
                             )
                         }
@@ -810,17 +812,16 @@ fun SpatialScreen(
                     ) {
                         modes.forEach { mode ->
                             val isSelected = activeChoreography == mode
-                            val chipEnabled = hrtfVisualActive && (mode != SpatialChoreography.GYRO_LOCK || spatialViewModel.isGyroAvailable)
                             ClayButton(
                                 onClick = {
-                                    if (!chipEnabled) return@ClayButton
+                                    if (!hrtfVisualActive) return@ClayButton
                                     snapAnimJob?.cancel()
                                     datasetPreviewJob?.cancel()
                                     datasetPreviewLabel = null
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     spatialViewModel.selectChoreography(mode)
                                 },
-                                enabled = mode != SpatialChoreography.GYRO_LOCK || spatialViewModel.isGyroAvailable,
+                                enabled = true,
                                 isAccent = isSelected && hrtfVisualActive,
                                 cornerRadius = if (isSelected && hrtfVisualActive) 13.dp else 999.dp,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)

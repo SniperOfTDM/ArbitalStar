@@ -51,6 +51,12 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
     private var isListening = false
     private var hasReference = false
     private var hasCurrentSample = false
+    private var prevRawYawDeg = 0f
+    private var prevRawPitchDeg = 0f
+    private var hasPrevRaw = false
+    private var yawDriftOffsetDeg = 0f
+    private var lastEmittedYawDeg = 0f
+    private var lastEmittedPitchDeg = 0f
 
     fun start(): Boolean {
         val manager = sensorManager ?: return false
@@ -58,6 +64,10 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         if (isListening) return true
         hasReference = false
         hasCurrentSample = false
+        hasPrevRaw = false
+        yawDriftOffsetDeg = 0f
+        lastEmittedYawDeg = 0f
+        lastEmittedPitchDeg = 0f
         _orientationDelta.value = DeviceOrientationDelta()
         isListening = runCatching {
             manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
@@ -71,6 +81,8 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         isListening = false
         hasReference = false
         hasCurrentSample = false
+        hasPrevRaw = false
+        yawDriftOffsetDeg = 0f
     }
 
     fun recenter() {
@@ -79,15 +91,28 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         } else {
             hasReference = false
         }
+        hasPrevRaw = false
+        yawDriftOffsetDeg = 0f
+        lastEmittedYawDeg = 0f
+        lastEmittedPitchDeg = 0f
         _orientationDelta.value = DeviceOrientationDelta(0f, 0f)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        SensorManager.getRotationMatrixFromVector(currentMatrix, event.values)
+        val vals = event.values
+        if (vals.size < 3 || vals.any { !it.isFinite() }) return
+
+        // Uses physical device -> world ENU rotation matrix directly (never display-remapped),
+        // so screen rotations and split-screen resizes keep the soundstage locked to the room.
+        SensorManager.getRotationMatrixFromVector(currentMatrix, vals)
         hasCurrentSample = true
 
         if (!hasReference) {
             captureAnchorFromCurrent()
+            hasPrevRaw = false
+            yawDriftOffsetDeg = 0f
+            lastEmittedYawDeg = 0f
+            lastEmittedPitchDeg = 0f
             _orientationDelta.value = DeviceOrientationDelta(0f, 0f)
             return
         }
@@ -105,12 +130,47 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         val localFwd = fx * anchorFwdX + fy * anchorFwdY
         val localUp = fz.coerceIn(-1f, 1f)
 
-        val yawDelta = atan2(localRight, localFwd) * RAD_TO_DEG
-        val pitchDelta = (asin(localUp) * RAD_TO_DEG).coerceIn(-85f, 85f)
+        val rawYaw = atan2(localRight, localFwd) * RAD_TO_DEG
+        val rawPitch = (asin(localUp) * RAD_TO_DEG).coerceIn(-85f, 85f)
+        if (!rawYaw.isFinite() || !rawPitch.isFinite()) return
 
+        // Suppress slow MEMS gyro yaw drift when the phone lies flat/stationary on a table
+        if (hasPrevRaw) {
+            var stepYaw = rawYaw - prevRawYawDeg
+            if (stepYaw > 180f) stepYaw -= 360f
+            if (stepYaw < -180f) stepYaw += 360f
+            val stepPitch = rawPitch - prevRawPitchDeg
+            val isRestingFlat = kotlin.math.abs(currentMatrix[8]) > 0.92f
+            val driftThresh = if (isRestingFlat) 0.08f else 0.045f
+            if (kotlin.math.abs(stepYaw) < driftThresh && kotlin.math.abs(stepPitch) < driftThresh) {
+                yawDriftOffsetDeg += stepYaw
+                prevRawYawDeg = rawYaw
+                prevRawPitchDeg = rawPitch
+                return
+            }
+        }
+        prevRawYawDeg = rawYaw
+        prevRawPitchDeg = rawPitch
+        hasPrevRaw = true
+
+        var correctedYaw = (rawYaw - yawDriftOffsetDeg) % 360f
+        if (correctedYaw > 180f) correctedYaw -= 360f
+        if (correctedYaw < -180f) correctedYaw += 360f
+
+        // Deadband tiny sub-0.15 deg jitter so stationary audio stays completely locked
+        var diffYaw = correctedYaw - lastEmittedYawDeg
+        if (diffYaw > 180f) diffYaw -= 360f
+        if (diffYaw < -180f) diffYaw += 360f
+        val diffPitch = rawPitch - lastEmittedPitchDeg
+        if (kotlin.math.abs(diffYaw) < 0.15f && kotlin.math.abs(diffPitch) < 0.15f) {
+            return
+        }
+
+        lastEmittedYawDeg = correctedYaw
+        lastEmittedPitchDeg = rawPitch
         _orientationDelta.value = DeviceOrientationDelta(
-            yawDeltaDeg = yawDelta,
-            pitchDeltaDeg = pitchDelta
+            yawDeltaDeg = correctedYaw,
+            pitchDeltaDeg = rawPitch
         )
     }
 

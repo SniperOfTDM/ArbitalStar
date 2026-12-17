@@ -73,6 +73,9 @@ class SpatialViewModel(
     private val _gyroYawDeg = MutableStateFlow(0f)
     val gyroYawDeg: StateFlow<Float> = _gyroYawDeg.asStateFlow()
 
+    private val _gyroStatusMessage = MutableStateFlow<String?>(null)
+    val gyroStatusMessage: StateFlow<String?> = _gyroStatusMessage.asStateFlow()
+
     // Cached spherical radius/elevation so choreographies preserve user's chosen distance & elevation
     private var lastDistanceM: Float = 1.8f
     private var lastElevationDeg: Float = 0f
@@ -193,6 +196,7 @@ class SpatialViewModel(
             spatialEngine.setEnabled(true)
         }
         _activeSnapPreset.value = null
+        _gyroStatusMessage.value = null
         stopGyroTracking()
 
         val sph = currentDisplayedSpherical()
@@ -293,10 +297,12 @@ class SpatialViewModel(
 
     private fun startGyroAnchor(anchorAz: Float, anchorEl: Float) {
         spatialEngine.stopAlgorithmicPath()
-        if (!sensorTracker.start()) {
+        if (!sensorTracker.isAvailable || !sensorTracker.start()) {
             _activeChoreography.value = SpatialChoreography.MANUAL
+            _gyroStatusMessage.value = "Gyroscope sensor not available on this device"
             return
         }
+        _gyroStatusMessage.value = null
         gyroAnchorAzimuthDeg = anchorAz
         gyroAnchorElevationDeg = anchorEl
         _activeChoreography.value = SpatialChoreography.GYRO_LOCK
