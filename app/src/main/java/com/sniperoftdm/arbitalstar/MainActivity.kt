@@ -189,7 +189,7 @@ class MainActivity : ComponentActivity() {
                 AudioPermissionGate(
                     onPermissionGranted = { playbackViewModel.onPermissionGranted() },
                     onContinueLimited = { playbackViewModel.onPermissionGranted() },
-                    onPickSelectedAudioUris = { uris -> playbackViewModel.playPickedAudioUris(uris) }
+                    onPickSelectedAudioUris = { uris -> playbackViewModel.playPickedAudioUris(this@MainActivity, uris) }
                 ) {
                     CompositionLocalProvider(
                         LocalFullScreenOverlayCallback provides { open -> childOverlayOpen = open }

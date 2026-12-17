@@ -163,6 +163,7 @@ fun LibraryScreen(
     val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
 
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { LIBRARY_TABS.size })
     val accent = LocalArtworkPalette.current.accent
 
@@ -299,7 +300,7 @@ fun LibraryScreen(
                         onMoreTrack = { contextMenuTrack = it },
                         onRescan = { libraryViewModel.rescan() },
                         onPickSelectedFiles = { uris ->
-                            playbackViewModel.playPickedAudioUris(uris)
+                            playbackViewModel.playPickedAudioUris(context, uris)
                             showToast("Loaded ${uris.size} selected audio file(s)")
                         }
                     )

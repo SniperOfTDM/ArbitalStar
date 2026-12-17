@@ -843,17 +843,19 @@ class PlaybackViewModel(
         }
     }
 
-    fun playPickedAudioUris(uris: List<android.net.Uri>) {
+    fun playPickedAudioUris(context: android.content.Context, uris: List<android.net.Uri>) {
         if (uris.isEmpty()) return
+        val appCtx = context.applicationContext
         viewModelScope.launch {
             engineMutex.withLock {
                 withContext(Dispatchers.IO) { spatialEngine.initialize() }
             }
+            val nowSec = System.currentTimeMillis() / 1000L
             val pickedTracks = withContext(Dispatchers.IO) {
                 uris.mapIndexed { idx, uri ->
                     val meta = runCatching {
                         com.sniperoftdm.arbitalstar.extractors.MetadataExtractor.extractFromUri(
-                            context = appContext,
+                            context = appCtx,
                             uri = uri,
                             includeArtwork = false
                         )
@@ -866,22 +868,23 @@ class PlaybackViewModel(
                     val stableId = -10_000L - (uri.toString().hashCode().toLong() and 0x7FFF_FFFFL)
                     Track(
                         id = stableId,
+                        contentUri = uri.toString(),
+                        filePath = "",
                         title = meta?.title?.takeIf { it.isNotBlank() } ?: fallbackName,
-                        artistName = meta?.artist?.takeIf { it.isNotBlank() } ?: "Selected File",
-                        albumName = meta?.album?.takeIf { it.isNotBlank() } ?: "Selected Music",
-                        albumId = -1L,
                         artistId = -1L,
-                        durationMs = meta?.durationMs ?: 0L,
+                        artistName = meta?.artist?.takeIf { it.isNotBlank() } ?: "Selected File",
+                        albumArtistName = null,
+                        albumId = -1L,
+                        albumName = meta?.album?.takeIf { it.isNotBlank() } ?: "Selected Music",
                         trackNumber = idx + 1,
                         discNumber = 1,
                         year = meta?.year ?: 0,
-                        mimeType = meta?.mimeType ?: "audio/*",
-                        contentUri = uri.toString(),
-                        filePath = "",
-                        folderPath = "Selected Files",
-                        artworkUri = null,
-                        dateAddedSec = System.currentTimeMillis() / 1000L,
-                        sizeBytes = 0L
+                        durationMs = meta?.durationMs ?: 0L,
+                        sizeBytes = 0L,
+                        dateAddedSec = nowSec,
+                        dateModifiedSec = nowSec,
+                        genre = meta?.genre,
+                        artworkUri = null
                     )
                 }
             }
