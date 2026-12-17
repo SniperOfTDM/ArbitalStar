@@ -63,7 +63,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.sniperoftdm.arbitalstar.app.HrtfDataset
@@ -158,26 +161,29 @@ fun SpatialScreen(
     var frameTick by remember { mutableIntStateOf(0) }
     var snapAnimJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(Unit) {
-        var lastFrameNs = 0L
-        while (isActive) {
-            withFrameNanos { nowNs ->
-                if (lastFrameNs != 0L) {
-                    lastDtSec = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                }
-                lastFrameNs = nowNs
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastFrameNs = 0L
+            while (isActive) {
+                withFrameNanos { nowNs ->
+                    if (lastFrameNs != 0L) {
+                        lastDtSec = ((nowNs - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                    }
+                    lastFrameNs = nowNs
 
-                val viz = spatialViewModel.pollVisualizationState()
-                displayAzimuth = ((viz.spherical.azimuthDeg % 360f) + 360f) % 360f
-                displayDistanceM = viz.spherical.distance.coerceIn(0f, SpatialViewModel.MAX_DISTANCE_M)
-                displayElevationDeg = viz.spherical.elevationDeg.coerceIn(
-                    SpatialViewModel.MIN_ELEVATION,
-                    SpatialViewModel.MAX_ELEVATION
-                )
-                liveRmsLeft = viz.rmsLeft.coerceIn(0f, 1f)
-                liveRmsRight = viz.rmsRight.coerceIn(0f, 1f)
-                liveRmsEnergy = ((liveRmsLeft + liveRmsRight) * 0.5f).coerceIn(0f, 1f)
-                frameTick++
+                    val viz = spatialViewModel.pollVisualizationState()
+                    displayAzimuth = ((viz.spherical.azimuthDeg % 360f) + 360f) % 360f
+                    displayDistanceM = viz.spherical.distance.coerceIn(0f, SpatialViewModel.MAX_DISTANCE_M)
+                    displayElevationDeg = viz.spherical.elevationDeg.coerceIn(
+                        SpatialViewModel.MIN_ELEVATION,
+                        SpatialViewModel.MAX_ELEVATION
+                    )
+                    liveRmsLeft = viz.rmsLeft.coerceIn(0f, 1f)
+                    liveRmsRight = viz.rmsRight.coerceIn(0f, 1f)
+                    liveRmsEnergy = ((liveRmsLeft + liveRmsRight) * 0.5f).coerceIn(0f, 1f)
+                    frameTick++
+                }
             }
         }
     }

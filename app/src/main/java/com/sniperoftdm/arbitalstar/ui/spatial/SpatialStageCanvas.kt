@@ -7,7 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -191,6 +191,7 @@ fun SpatialStageCanvas(
                 )
             )
             .border(1.dp, Color(0x26FFFFFF), CircleShape)
+            .systemGestureExclusion()
             .onSizeChanged { stageSizePx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
                 awaitEachGesture {
@@ -222,13 +223,31 @@ fun SpatialStageCanvas(
                         latestOnDrag(az, distMeters)
                     }
 
-                    emitForOffset(down.position)
-                    drag(down.id) { change ->
-                        change.consume()
-                        emitForOffset(change.position)
+                    try {
+                        var activePointerId = down.id
+                        emitForOffset(down.position)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val activeChange = event.changes.firstOrNull { it.id == activePointerId }
+                            if (activeChange == null || !activeChange.pressed) {
+                                // Hand off smoothly to a remaining pressed finger or finish cleanly without getting stuck
+                                val nextPressed = event.changes.firstOrNull { it.pressed }
+                                if (nextPressed != null) {
+                                    activePointerId = nextPressed.id
+                                    nextPressed.consume()
+                                    emitForOffset(nextPressed.position)
+                                    continue
+                                }
+                                break
+                            }
+                            // Consume all pointers on the stage so secondary fingers never trigger parent scroll/back gestures
+                            event.changes.forEach { it.consume() }
+                            emitForOffset(activeChange.position)
+                        }
+                    } finally {
+                        isDragging = false
+                        latestOnEnd()
                     }
-                    isDragging = false
-                    latestOnEnd()
                 }
             }
     ) {

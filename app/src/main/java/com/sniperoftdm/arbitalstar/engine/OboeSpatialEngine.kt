@@ -510,31 +510,39 @@ class OboeSpatialEngine(
 
         algorithmicJob = scope.launch {
             val generator = SpatialPathGenerator(path.config)
-            val keyframes = path.keyframes.toMutableList()
+            val keyframes = ArrayDeque<SpatialKeyframe>(path.keyframes.size.coerceAtLeast(16)).apply {
+                addAll(path.keyframes)
+            }
             var index = 0
             var direction = 1
             var prevPosition = _sourcePosition.value
             var elapsedMs = 0L
+            var lastTickMs = android.os.SystemClock.elapsedRealtime()
 
             while (isActive) {
+                // Park loop cheaply while paused or spatial is bypassed so background CPU stays near zero
+                if (!_isPlaying.value) {
+                    delay(120L)
+                    lastTickMs = android.os.SystemClock.elapsedRealtime()
+                    continue
+                }
+
                 if (path.loopBehavior == LoopBehavior.CONTINUE_GENERATING) {
                     while (keyframes.size - index < 5) {
                         val prev = keyframes.lastOrNull()
                         val beforePrev = keyframes.getOrNull(keyframes.size - 2)
-                        keyframes.add(generator.generateNextStep(prev, beforePrev))
+                        keyframes.addLast(generator.generateNextStep(prev, beforePrev))
                     }
-                    val keepStart = (index - 5).coerceAtLeast(0)
-                    if (keepStart > 0) {
-                        val trimmed = keyframes.subList(keepStart, keyframes.size).toList()
-                        keyframes.clear()
-                        keyframes.addAll(trimmed)
-                        index -= keepStart
+                    // O(1) ring pop from front — zero list-copy allocations over multi-hour runs
+                    while (index > 5 && keyframes.size > 10) {
+                        keyframes.removeFirst()
+                        index--
                     }
                 } else {
                     while (keyframes.size < path.config.stepCount && keyframes.size - index < 5) {
                         val prev = keyframes.lastOrNull()
                         val beforePrev = keyframes.getOrNull(keyframes.size - 2)
-                        keyframes.add(generator.generateNextStep(prev, beforePrev))
+                        keyframes.addLast(generator.generateNextStep(prev, beforePrev))
                     }
                 }
 
@@ -549,7 +557,8 @@ class OboeSpatialEngine(
                             index = (index + direction * 2).coerceIn(0, keyframes.lastIndex)
                         }
                         LoopBehavior.HOLD -> {
-                            delay(33L)
+                            delay(66L)
+                            lastTickMs = android.os.SystemClock.elapsedRealtime()
                             continue
                         }
                         LoopBehavior.CONTINUE_GENERATING -> Unit
@@ -558,12 +567,16 @@ class OboeSpatialEngine(
 
                 val target = keyframes.getOrNull(index)
                 if (target == null) {
-                    delay(33L)
+                    delay(66L)
+                    lastTickMs = android.os.SystemClock.elapsedRealtime()
                     continue
                 }
 
-                delay(16L)
-                elapsedMs += 16L
+                delay(20L)
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                val dtMs = (nowMs - lastTickMs).coerceIn(1L, 120L)
+                lastTickMs = nowMs
+                elapsedMs += dtMs
                 val t = (elapsedMs.toFloat() / target.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
                 val interpolated = interpolate(prevPosition, target.position, t, target.transitionProfile)
 
