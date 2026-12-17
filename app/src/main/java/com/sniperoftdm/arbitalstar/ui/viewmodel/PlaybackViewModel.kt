@@ -175,6 +175,7 @@ class PlaybackViewModel(
     private var preloadedGaplessUid: String? = null
     @Volatile
     private var preloadGeneration: Long = 0L
+    private val failedPreloadUids = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     @Volatile
     private var isCalibrationPingActive: Boolean = false
     private var savedBeforePingSpreadDeg: Float = 30f
@@ -322,7 +323,19 @@ class PlaybackViewModel(
                 }
                 val prevUid = queueManager.currentItem.value?.uid
                 val nextItem = queueManager.next(userInitiated = false)
-                if (nextItem != null && nextItem.uid == prevUid) {
+                if (nextItem == null) {
+                    // End of queue (single track or last track with Repeat OFF): cleanly stop & reset position/notification
+                    engineMutex.withLock {
+                        spatialEngine.pause()
+                        spatialEngine.seekTo(0L)
+                    }
+                    queueManager.savePositionNow(0L)
+                    mediaSessionController.updatePlaybackState(
+                        isPlaying = false,
+                        positionMs = 0L,
+                        speed = spatialEngine.playbackSpeed.value
+                    )
+                } else if (nextItem.uid == prevUid) {
                     // RepeatMode.ONE returns the exact same QueueItem so StateFlow will not re-emit
                     engineMutex.withLock {
                         spatialEngine.seekTo(0L)
@@ -434,7 +447,11 @@ class PlaybackViewModel(
                     nextItem.uid != q.currentItem?.uid &&
                     activeDur > 0L
 
-                if (canGapless && remainingMs in 500L..GAPLESS_PRELOAD_WINDOW_MS && preloadedGaplessUid != nextItem!!.uid) {
+                if (canGapless &&
+                    remainingMs in 500L..GAPLESS_PRELOAD_WINDOW_MS &&
+                    preloadedGaplessUid != nextItem!!.uid &&
+                    !failedPreloadUids.contains(nextItem.uid)
+                ) {
                     scheduleGaplessPreload(nextItem)
                 } else if (preloadedGaplessUid != null && (nextItem == null || nextItem.uid != preloadedGaplessUid || !canGapless)) {
                     clearGaplessPreloadAsync()
@@ -751,6 +768,7 @@ class PlaybackViewModel(
         if (tracks.any { it.id >= 0L }) {
             settingsStore.markDeviceHasLocalLibrary()
         }
+        failedPreloadUids.clear()
         _playbackError.value = null
         queueManager.setQueue(tracks, startIndex)
     }
@@ -867,6 +885,10 @@ class PlaybackViewModel(
 
                 val ok = withContext(Dispatchers.IO) {
                     spatialEngine.preloadNextTrack(target.track.contentUri)
+                }
+                if (!ok) {
+                    // Avoid hammering a corrupt/unreadable next track every 100 ms; loadTrackIntoEngine will skip it cleanly at EOS
+                    failedPreloadUids.add(target.uid)
                 }
 
                 // Re-verify queue/settings AFTER IO preroll in case shuffle, repeat, gapless, or queue order changed mid-load

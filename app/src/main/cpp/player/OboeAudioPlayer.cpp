@@ -201,6 +201,13 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 
+    if (decoder->hadDecodeError() || (decoder->isFinished() && decoder->getDecodedFrames() == 0)) {
+        LOGE("Rejecting corrupt/empty track during load preroll");
+        decoder->stop();
+        mBuffers[0]->reset();
+        return false;
+    }
+
     int finalSampleRate = decoder->getSampleRate();
     mDecoderSampleRate.store(finalSampleRate > 0 ? finalSampleRate : 48000, std::memory_order_release);
     mSlotSampleRate[0].store(finalSampleRate > 0 ? finalSampleRate : 48000, std::memory_order_release);
@@ -293,6 +300,14 @@ bool OboeAudioPlayer::preloadNext(int fd, int64_t offset, int64_t length) {
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    if (decoder->hadDecodeError() || (decoder->isFinished() && decoder->getDecodedFrames() == 0)) {
+        LOGW("Rejecting corrupt/empty track during gapless preload");
+        decoder->stop();
+        mBuffers[standby]->reset();
+        mSlotState[standby].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
+        return false;
     }
 
     int finalSr = decoder->getSampleRate();

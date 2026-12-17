@@ -23,6 +23,8 @@ public:
     int getSampleRate() const { return mSampleRate.load(std::memory_order_acquire); }
     int64_t getDurationMs() const { return mDurationMs; }
     bool isFinished() const { return mFinished.load(std::memory_order_acquire); }
+    uint64_t getDecodedFrames() const { return mDecodedFrames.load(std::memory_order_acquire); }
+    bool hadDecodeError() const { return mHadDecodeError.load(std::memory_order_acquire); }
 
 private:
     void decodeLoop();
@@ -39,6 +41,8 @@ private:
     std::atomic<bool> mSeekRequested{false};
     std::atomic<int64_t> mSeekTargetMs{0};
     std::atomic<bool> mFinished{false};
+    std::atomic<uint64_t> mDecodedFrames{0};
+    std::atomic<bool> mHadDecodeError{false};
 
     AMediaExtractor* mExtractor{nullptr};
     AMediaCodec* mCodec{nullptr};
