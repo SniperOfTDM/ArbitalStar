@@ -32,7 +32,7 @@ object CollectionExtractors {
         direction: SortDirection = SortDirection.ASCENDING,
         ignoreLeadingArticles: Boolean = true
     ): List<Track> {
-        val comparator = when (sort) {
+        val baseComparator = when (sort) {
             TrackSort.TITLE -> compareBy<Track> { normalizeSortKey(it.title, ignoreLeadingArticles) }
             TrackSort.ARTIST -> compareBy<Track> { normalizeSortKey(it.artistName, ignoreLeadingArticles) }
                 .thenBy { normalizeSortKey(it.albumName, ignoreLeadingArticles) }
@@ -48,6 +48,10 @@ object CollectionExtractors {
                 .thenBy { it.trackNumber }
                 .thenBy { normalizeSortKey(it.title, ignoreLeadingArticles) }
         }
+        // Deterministic tie-breakers keep same-title/same-artist files in different folders distinct and stable
+        val comparator = baseComparator
+            .thenBy { it.filePath.lowercase() }
+            .thenBy { it.id }
         return if (direction == SortDirection.ASCENDING) {
             tracks.sortedWith(comparator)
         } else {

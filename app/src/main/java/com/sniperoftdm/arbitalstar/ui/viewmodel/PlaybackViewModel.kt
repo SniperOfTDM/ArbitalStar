@@ -840,14 +840,27 @@ class PlaybackViewModel(
         } else {
             lastLoadedUid = null
             consecutiveLoadFailures++
+            val fileMissing = item.track.filePath.isNotBlank() &&
+                !java.io.File(item.track.filePath).exists()
+            if (fileMissing) {
+                backgroundScope.launch { libraryRepository.rescan() }
+            }
             val queueSize = queueManager.state.value.items.size
             val canAutoSkip = autoPlay && queueSize > 1 && consecutiveLoadFailures < queueSize.coerceAtMost(5)
             if (canAutoSkip) {
-                _playbackError.value = "Skipped unplayable track \"${item.track.title}\""
+                _playbackError.value = if (fileMissing) {
+                    "\"${item.track.title}\" moved or removed — rescanning library"
+                } else {
+                    "Skipped unplayable track \"${item.track.title}\""
+                }
                 queueManager.next(userInitiated = false)
             } else {
                 consecutiveLoadFailures = 0
-                _playbackError.value = "Couldn't play \"${item.track.title}\""
+                _playbackError.value = if (fileMissing) {
+                    "\"${item.track.title}\" was moved or removed — library updated"
+                } else {
+                    "Couldn't play \"${item.track.title}\""
+                }
             }
         }
     }

@@ -274,10 +274,15 @@ class DefaultQueueManager(
         }
         if (restoredItems.isEmpty()) return null
 
-        // Match exact saved track ID first (survives deleted tracks), then fall back to index.
-        val resolvedIndex = restoredItems.indexOfFirst { it.track.id == checkpoint.trackId }
-            .takeIf { it >= 0 }
-            ?: checkpoint.queueIndex.coerceIn(0, restoredItems.lastIndex)
+        // Prefer exact saved (index, trackId) first so duplicate tracks in a queue keep their exact slot,
+        // then fall back to matching track ID (survives deleted items), then clamped index.
+        val resolvedIndex = if (restoredItems.getOrNull(checkpoint.queueIndex)?.track?.id == checkpoint.trackId) {
+            checkpoint.queueIndex
+        } else {
+            restoredItems.indexOfFirst { it.track.id == checkpoint.trackId }
+                .takeIf { it >= 0 }
+                ?: checkpoint.queueIndex.coerceIn(0, restoredItems.lastIndex)
+        }
 
         val currentTrackDuration = restoredItems[resolvedIndex].track.durationMs
         val resumePos = if (currentTrackDuration > 0L) {
