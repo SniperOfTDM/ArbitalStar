@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
@@ -26,7 +27,17 @@ abstract class LibraryDatabase : RoomDatabase() {
                 context.applicationContext,
                 LibraryDatabase::class.java,
                 DATABASE_NAME
-            ).build()
+            )
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                // Never wipe user playlists/queue on upgrade; only recover cleanly on an intentional downgrade
+                .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
+                .addCallback(object : Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        super.onOpen(db)
+                        runCatching { db.execSQL("PRAGMA foreign_keys = ON") }
+                    }
+                })
+                .build()
         }
     }
 }
