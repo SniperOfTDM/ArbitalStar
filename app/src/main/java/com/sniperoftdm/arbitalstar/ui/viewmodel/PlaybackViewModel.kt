@@ -1024,6 +1024,21 @@ class PlaybackViewModel(
         spatialEngine.setHrtfPinnaScale(profile.pinnaScale)
     }
 
+    /** Live audition of a pinna scale during the 30-second ear test without saving a half-finished profile. */
+    fun previewHrtfPinnaScale(scale: Float) {
+        spatialEngine.setHrtfPinnaScale(scale.coerceIn(0.80f, 1.25f))
+    }
+
+    /** Restores the persisted ear profile scale (e.g. if the 30-second test is cancelled or abandoned). */
+    fun restorePersistedEarProfile() {
+        spatialEngine.setHrtfPinnaScale(settingsStore.settings.value.hrtfEarProfile.pinnaScale)
+    }
+
+    /** Resets the ear profile back to the nominal MIT KEMAR Balanced (1.00x) default. */
+    fun resetHrtfEarProfileToDefault() {
+        setHrtfEarProfile(com.sniperoftdm.arbitalstar.app.HrtfEarProfile.BALANCED)
+    }
+
     fun setHrtfDataset(dataset: com.sniperoftdm.arbitalstar.app.HrtfDataset) {
         settingsStore.setHrtfDataset(dataset)
         spatialEngine.setHrtfDataset(dataset.nativeIndex)

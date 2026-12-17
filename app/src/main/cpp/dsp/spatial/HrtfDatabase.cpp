@@ -194,7 +194,10 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
         return;
     }
 
-    // Linearly resample 48 kHz HRIR taps when track plays at 44.1 kHz / 96 kHz or pinna-scaled
+    // Linearly resample HRIR taps when track plays at 44.1/96 kHz or pinna-scaled (0.80..1.25).
+    // Preserve broadband energy across pinna scales using sqrt(pinna) * (srcSr/dstSr) so 0.80x and 1.25x stay balanced.
+    const float srScale = srcSr / dstSr;
+    const float gainNorm = srScale * std::sqrt(clampedPinna);
     for (int i = 0; i < irLength; ++i) {
         float srcPos = static_cast<float>(i) * rateRatio;
         int idx0 = static_cast<int>(srcPos);
@@ -216,8 +219,8 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
                 r1 += nearest[j]->rightIr[idx1] * w;
             }
         }
-        outLeftIr[i] = (l0 + (l1 - l0) * frac) * rateRatio;
-        outRightIr[i] = (r0 + (r1 - r0) * frac) * rateRatio;
+        outLeftIr[i] = (l0 + (l1 - l0) * frac) * gainNorm;
+        outRightIr[i] = (r0 + (r1 - r0) * frac) * gainNorm;
     }
 }
 

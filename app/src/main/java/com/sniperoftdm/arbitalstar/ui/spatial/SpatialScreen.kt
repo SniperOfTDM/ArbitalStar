@@ -126,10 +126,21 @@ fun SpatialScreen(
 
     var earTestSecondsLeft by remember { mutableIntStateOf(0) }
     var earTestJob by remember { mutableStateOf<Job?>(null) }
+    var earTestCandidate by remember { mutableStateOf<HrtfEarProfile?>(null) }
     var datasetPreviewLabel by remember { mutableStateOf<String?>(null) }
     var datasetPreviewJob by remember { mutableStateOf<Job?>(null) }
     var acousticTunerExpanded by remember { mutableStateOf(false) }
     var extensionsTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
+
+    // If the user leaves SpatialScreen mid-ear-test without locking, revert the temporary preview scale
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            if (earTestSecondsLeft > 0) {
+                earTestJob?.cancel()
+                playbackViewModel.restorePersistedEarProfile()
+            }
+        }
+    }
 
     val accent = LocalArtworkPalette.current.accent
     val scope = rememberCoroutineScope()
@@ -1194,6 +1205,7 @@ fun SpatialScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val shownEarProfile = if (earTestSecondsLeft > 0) (earTestCandidate ?: activeEarProfile) else activeEarProfile
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "EAR PROFILE · TUNED TO YOUR EARS",
@@ -1203,52 +1215,77 @@ fun SpatialScreen(
                                 letterSpacing = 1.0.sp
                             )
                             Text(
-                                text = "${activeEarProfile.label} · ${activeEarProfile.subtitle}",
+                                text = "${shownEarProfile.label} · ${shownEarProfile.subtitle}",
                                 color = GlassClayTokens.TextSecondary,
                                 fontSize = 11.sp
                             )
                         }
-                        ClayButton(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (earTestSecondsLeft > 0) {
-                                    earTestJob?.cancel()
-                                    earTestJob = null
-                                    earTestSecondsLeft = 0
-                                    spatialViewModel.selectChoreography(SpatialChoreography.MANUAL)
-                                } else {
-                                    if (!isHrtfEnabled) spatialViewModel.setHrtfEnabled(true)
-                                    spatialViewModel.setEnhancedElevation(true)
-                                    if (activeChoreography != SpatialChoreography.DOME_FLYOVER) {
-                                        spatialViewModel.selectChoreography(SpatialChoreography.DOME_FLYOVER)
-                                    }
-                                    earTestJob?.cancel()
-                                    earTestJob = scope.launch {
-                                        for (sec in 30 downTo 1) {
-                                            earTestSecondsLeft = sec
-                                            delay(1000L)
-                                        }
-                                        earTestSecondsLeft = 0
-                                        spatialViewModel.selectChoreography(SpatialChoreography.MANUAL)
-                                    }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (earTestSecondsLeft == 0 && activeEarProfile != HrtfEarProfile.BALANCED) {
+                                ClayButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        playbackViewModel.resetHrtfEarProfileToDefault()
+                                    },
+                                    cornerRadius = 999.dp,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = "Reset",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-                            },
-                            isAccent = earTestSecondsLeft > 0,
-                            cornerRadius = 999.dp,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (earTestSecondsLeft > 0) "Lock (${earTestSecondsLeft}s)" else "30s Ear Test",
-                                color = if (earTestSecondsLeft > 0) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            }
+                            ClayButton(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (earTestSecondsLeft > 0) {
+                                        // Commit the chosen candidate ONLY when the user explicitly locks or finishes
+                                        earTestJob?.cancel()
+                                        earTestJob = null
+                                        earTestSecondsLeft = 0
+                                        earTestCandidate?.let { playbackViewModel.setHrtfEarProfile(it) }
+                                        earTestCandidate = null
+                                        spatialViewModel.selectChoreography(SpatialChoreography.MANUAL)
+                                    } else {
+                                        if (!isHrtfEnabled) spatialViewModel.setHrtfEnabled(true)
+                                        spatialViewModel.setEnhancedElevation(true)
+                                        if (activeChoreography != SpatialChoreography.DOME_FLYOVER) {
+                                            spatialViewModel.selectChoreography(SpatialChoreography.DOME_FLYOVER)
+                                        }
+                                        earTestCandidate = activeEarProfile
+                                        earTestJob?.cancel()
+                                        earTestJob = scope.launch {
+                                            for (sec in 30 downTo 1) {
+                                                earTestSecondsLeft = sec
+                                                delay(1000L)
+                                            }
+                                            earTestSecondsLeft = 0
+                                            earTestCandidate?.let { playbackViewModel.setHrtfEarProfile(it) }
+                                            earTestCandidate = null
+                                            spatialViewModel.selectChoreography(SpatialChoreography.MANUAL)
+                                        }
+                                    }
+                                },
+                                isAccent = earTestSecondsLeft > 0,
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (earTestSecondsLeft > 0) "Lock (${earTestSecondsLeft}s)" else "30s Ear Test",
+                                    color = if (earTestSecondsLeft > 0) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
 
                     if (earTestSecondsLeft > 0) {
                         Text(
-                            text = "Tap A – E as the sound flies overhead — pick the profile that feels tallest & most outside your head.",
+                            text = "Tap A – E as the sound flies overhead — changes only save when you tap Lock or the timer finishes.",
                             color = accent.copy(alpha = 0.92f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium
@@ -1260,12 +1297,19 @@ fun SpatialScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val tags = listOf("A", "B", "C", "D", "E")
+                        val highlightedProfile = if (earTestSecondsLeft > 0) (earTestCandidate ?: activeEarProfile) else activeEarProfile
                         HrtfEarProfile.entries.forEachIndexed { idx, profile ->
-                            val selected = activeEarProfile == profile
+                            val selected = highlightedProfile == profile
                             ClayButton(
                                 onClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    playbackViewModel.setHrtfEarProfile(profile)
+                                    if (earTestSecondsLeft > 0) {
+                                        // Preview live without persisting mid-test so killing the app never leaves a half-saved profile
+                                        earTestCandidate = profile
+                                        playbackViewModel.previewHrtfPinnaScale(profile.pinnaScale)
+                                    } else {
+                                        playbackViewModel.setHrtfEarProfile(profile)
+                                    }
                                 },
                                 isHighlighted = selected,
                                 cornerRadius = 13.dp,
