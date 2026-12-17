@@ -132,9 +132,10 @@ fun SpatialScreen(
     var acousticTunerExpanded by remember { mutableStateOf(false) }
     var extensionsTab by remember { mutableStateOf<ExtensionHubTab?>(null) }
 
-    // If the user leaves SpatialScreen mid-ear-test without locking, revert the temporary preview scale
+    // If the user leaves SpatialScreen mid-ear-test or while holding Stereo A/B, restore cleanly
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
+            spatialViewModel.setCompareStereoHeld(false)
             if (earTestSecondsLeft > 0) {
                 earTestJob?.cancel()
                 playbackViewModel.restorePersistedEarProfile()
@@ -522,8 +523,11 @@ fun SpatialScreen(
                                         awaitFirstDown(requireUnconsumed = false)
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         spatialViewModel.setCompareStereoHeld(true)
-                                        waitForUpOrCancellation()
-                                        spatialViewModel.setCompareStereoHeld(false)
+                                        try {
+                                            waitForUpOrCancellation()
+                                        } finally {
+                                            spatialViewModel.setCompareStereoHeld(false)
+                                        }
                                     }
                                 }
                                 .padding(horizontal = 11.dp, vertical = 6.dp),

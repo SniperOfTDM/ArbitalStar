@@ -392,22 +392,24 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
                && mHrtfLoaded.load(std::memory_order_acquire)
                && numChannels == 2;
 
-    if (!active && mBypassCrossfadeFramesLeft <= 0 && !mWasActive) {
+    if (!active && mBypassMix <= 0.0f) {
+        // Keep smoothed orb coordinates tracking live position even during Stereo A/B bypass
+        // so releasing hold-to-compare resumes at the exact orb position with zero jump.
+        mSmoothPosX = mPosX.load(std::memory_order_relaxed);
+        mSmoothPosY = mPosY.load(std::memory_order_relaxed);
+        mSmoothPosZ = mPosZ.load(std::memory_order_relaxed);
+        mSmoothPosInitialized = true;
         return;
     }
 
     if (numFrames <= 0) return;
 
-    if (active && !mWasActive) {
+    // Only clear delay/filter state when fading up from complete bypass (mBypassMix == 0.0).
+    // Mid-crossfade rapid toggles reverse smoothly without ever wiping wet history or popping.
+    if (active && mBypassMix <= 0.0f) {
         resetFilterStates();
-        mBypassCrossfadeFramesLeft = mBypassCrossfadeFramesTotal;
-        mLastAzimuth = -1000.0f;
-        mLastElevation = -1000.0f;
-        mSmoothPosInitialized = false;
-    } else if (!active && mWasActive) {
-        mBypassCrossfadeFramesLeft = mBypassCrossfadeFramesTotal;
+        mForceHrirRefresh = true;
     }
-    mWasActive = active;
 
     // Slice large Bluetooth/A2DP bursts into 256-frame (~5.3 ms) sub-blocks
     constexpr int32_t kSubBlockFrames = 256;
@@ -732,18 +734,19 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         float wetL = (spatialL + (side * mSmoothedSideMix) + (mRoomLpL * roomMix)) * roomHeadroom + subRecombineL;
         float wetR = (spatialR - (side * mSmoothedSideMix) + (mRoomLpR * roomMix)) * roomHeadroom + subRecombineR;
 
-        if (mBypassCrossfadeFramesLeft > 0) {
-            float t = 1.0f - static_cast<float>(mBypassCrossfadeFramesLeft) /
-                      static_cast<float>(std::max(1, mBypassCrossfadeFramesTotal));
-            float wetMix = active
-                ? std::sin(t * static_cast<float>(M_PI) * 0.5f)
-                : std::cos(t * static_cast<float>(M_PI) * 0.5f);
-            float dryMix = active
-                ? std::cos(t * static_cast<float>(M_PI) * 0.5f)
-                : std::sin(t * static_cast<float>(M_PI) * 0.5f);
+        const float targetBypassMix = active ? 1.0f : 0.0f;
+        const float bypassStep = 1.0f / static_cast<float>(std::max(1, mBypassCrossfadeFramesTotal));
+        if (mBypassMix != targetBypassMix) {
+            if (mBypassMix < targetBypassMix) {
+                mBypassMix = std::min(1.0f, mBypassMix + bypassStep);
+            } else {
+                mBypassMix = std::max(0.0f, mBypassMix - bypassStep);
+            }
+            float angle = mBypassMix * (static_cast<float>(M_PI) * 0.5f);
+            float wetMix = std::sin(angle);
+            float dryMix = std::cos(angle);
             buffer[i * 2]     = wetL * wetMix + dryL * dryMix;
             buffer[i * 2 + 1] = wetR * wetMix + dryR * dryMix;
-            mBypassCrossfadeFramesLeft--;
         } else if (active) {
             buffer[i * 2]     = wetL;
             buffer[i * 2 + 1] = wetR;

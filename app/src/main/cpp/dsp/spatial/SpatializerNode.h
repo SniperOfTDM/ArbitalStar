@@ -221,8 +221,7 @@ private:
     float mSmoothedBassAnchor = 0.0f;
     float mSmoothedShoulderTap = 40.0f;
 
-    bool mWasActive = false;
-    int mBypassCrossfadeFramesLeft = 0;
+    float mBypassMix = 0.0f;
     int mBypassCrossfadeFramesTotal = 0;
 
     int mSampleRate = 48000;
