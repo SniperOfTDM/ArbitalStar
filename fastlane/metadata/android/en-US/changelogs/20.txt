@@ -1,0 +1,5 @@
+ArbitalStar v1.5.0 — Battle-Hardened & Stress-Tested:
+- Hardened 70 real-world scenarios across gapless 44.1/48/96 kHz handoffs, lock-free playback races, 128/256-tap HRTF hot-swaps, and fuzzed/truncated HRTF binary bounds checks.
+- Tightened in-app updater trust boundary (exact active signer SHA-256 match, anti-downgrade, pre-install integrity check, HTTPS-only redirects, and clear F-Droid/GitHub key-conflict messaging).
+- Added atomic ID3v2.3 tag editing with SD/read-only protection, captive-portal/offline-safe resumable lyrics fetching, 8000 px OOM-safe artwork decoding, and thermal/battery-aware waveform parsing.
+- Added Reduced Glass Effects auto-fallback for low-RAM/older GPUs, WCAG auto-contrast for pure yellow/white/black covers, Android 14+ selected audio file picking, and 22 native C++ DSP/UBSan torture tests.
