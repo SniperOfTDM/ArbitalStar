@@ -176,6 +176,8 @@ void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
     mLastAzimuth = -1000.0f;
     mLastElevation = -1000.0f;
     mLastSlot = -1;
+    mHrirsInitialized = false;
+    mForceHrirRefresh = true;
 
     mHrtfLoaded.store(true, std::memory_order_release);
 }
@@ -364,8 +366,7 @@ void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
     if (mSampleRate != validSr) {
         mSampleRate = validSr;
         configureElevationFilters(mSampleRate);
-        mLastAzimuth = -1000.0f;
-        mLastElevation = -1000.0f;
+        mForceHrirRefresh = true;
     }
     mCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kCrossfadeTimeMs / 1000.0f)));
     mBypassCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kBypassCrossfadeTimeMs / 1000.0f)));
@@ -457,11 +458,13 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     const uint32_t gen = mDatasetGeneration.load(std::memory_order_acquire);
     const bool datasetChanged = (slot != mLastSlot) || (gen != mLastGeneration);
 
-    if (active && (dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg || pinnaChanged || datasetChanged || spreadChanged)) {
+    if (active && (mForceHrirRefresh || dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg || pinnaChanged || datasetChanged || spreadChanged)) {
         // Announce slot read so concurrent external reloads never overwrite an in-use slot
         mAudioReadingSlot.store(slot, std::memory_order_release);
         if (mSlotLoaded[slot].load(std::memory_order_acquire)) {
-            bool firstInit = (mLastAzimuth < -500.0f);
+            bool firstInit = !mHrirsInitialized;
+            mHrirsInitialized = true;
+            mForceHrirRefresh = false;
             mLastAzimuth = target.azimuthDeg;
             mLastElevation = target.elevationDeg;
             mLastPinnaScale = pinnaScale;
@@ -470,7 +473,10 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
             mLastGeneration = gen;
 
             const int dbIrLen = std::clamp(static_cast<int>(mHrtfDbs[slot].getIrLength()), 64, kMaxIrLength);
-            mActiveIrLength = (dbIrLen > 128) ? 256 : 128;
+            const float dbSr = static_cast<float>(std::max<uint32_t>(8000, mHrtfDbs[slot].getSampleRate()));
+            const float effRateRatio = (dbSr / sr) * std::clamp(pinnaScale, 0.80f, 1.25f);
+            const int effTaps = static_cast<int>(std::ceil(static_cast<float>(dbIrLen) / std::max(effRateRatio, 0.25f)));
+            mActiveIrLength = (effTaps > 128) ? 256 : 128;
 
             if (!firstInit) {
                 if (mCrossfadeFramesLeft > 0) {

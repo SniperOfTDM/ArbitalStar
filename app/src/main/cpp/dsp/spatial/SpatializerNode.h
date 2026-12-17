@@ -123,8 +123,8 @@ private:
     std::atomic<uint32_t> mDatasetGeneration{0};
 
     static constexpr int kMaxIrLength = 256;
-    static constexpr int kRoomDelaySize = 4096;     // power-of-two ring (~85 ms @ 48 kHz) for 4-tap room
-    static constexpr int kShoulderDelaySize = 256;  // power-of-two ring for ~0.85 ms shoulder bounce
+    static constexpr int kRoomDelaySize = 8192;     // power-of-two ring (~85 ms @ 96 kHz, ~170 ms @ 48 kHz)
+    static constexpr int kShoulderDelaySize = 512;  // power-of-two ring for ~0.85 ms shoulder bounce up to 192 kHz
 
     // Doubled contiguous stereo histories so 128/256-tap FIR convolution reads linearly without modulo
     std::array<float, kMaxIrLength * 2> mHistL{};
@@ -198,6 +198,8 @@ private:
     float mLastSpreadDeg = 30.0f;
     int mLastSlot = -1;
     uint32_t mLastGeneration = 0;
+    bool mHrirsInitialized = false;
+    bool mForceHrirRefresh = true;
 
     float mLowpassStateL = 0.0f;
     float mLowpassStateR = 0.0f;

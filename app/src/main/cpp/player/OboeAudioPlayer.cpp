@@ -13,9 +13,9 @@
 namespace arbiter {
 
 OboeAudioPlayer::OboeAudioPlayer() {
-    // Pre-allocate dual 3-second @ 48 kHz stereo ring buffers for zero-alloc gapless handoff
-    mBuffers[0] = std::make_unique<RingAudioBuffer>(48000 * 3);
-    mBuffers[1] = std::make_unique<RingAudioBuffer>(48000 * 3);
+    // Pre-allocate dual 4-second @ 48 kHz (2-second @ 96 kHz) stereo ring buffers for zero-alloc gapless handoff
+    mBuffers[0] = std::make_unique<RingAudioBuffer>(96000 * 2);
+    mBuffers[1] = std::make_unique<RingAudioBuffer>(96000 * 2);
     mResampleBuf.resize(kResampleCapacityFrames * 2, 0.0f);
 
     auto gainNode = std::make_unique<GainNode>();
