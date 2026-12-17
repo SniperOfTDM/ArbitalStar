@@ -170,6 +170,7 @@ class PlaybackViewModel(
     private var waveformJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var batchLyricsJob: Job? = null
+    private val batchLyricsCheckedIds = mutableSetOf<Long>()
     private var preloadedNextTrackId: Long = Long.MIN_VALUE
     @Volatile
     private var preloadedGaplessUid: String? = null
@@ -631,9 +632,17 @@ class PlaybackViewModel(
                 return@launch
             }
 
+            // If previous run finished every track, start a fresh pass; otherwise resume from unchecked tracks
+            if (batchLyricsCheckedIds.size >= allTracks.size) {
+                batchLyricsCheckedIds.clear()
+            }
+
             var processed = 0
             var found = 0
             var skipped = 0
+            var consecutiveNetFailures = 0
+            var pausedForNetwork: String? = null
+
             _batchLyrics.value = BatchLyricsState(
                 isRunning = true,
                 processed = 0,
@@ -645,31 +654,71 @@ class PlaybackViewModel(
 
             for (track in allTracks) {
                 if (!isActive) break
+                if (batchLyricsCheckedIds.contains(track.id)) {
+                    skipped++
+                    processed++
+                    _batchLyrics.value = _batchLyrics.value.copy(processed = processed, skipped = skipped)
+                    continue
+                }
+
                 _batchLyrics.value = _batchLyrics.value.copy(currentTitle = track.title)
 
                 val existing = withContext(Dispatchers.IO) {
                     LyricsExtractor.loadForTrack(track, overridesStore)
                 }
                 if (existing != null && existing.isSynced) {
+                    batchLyricsCheckedIds.add(track.id)
                     skipped++
                 } else {
-                    val fetched = LrcLibClient.fetchLyrics(
+                    val outcome = LrcLibClient.fetchLyricsWithStatus(
                         title = track.title,
                         artist = track.artistName,
                         album = track.albumName,
                         durationMs = track.durationMs
                     )
-                    val best = fetched?.bestLyrics
-                    if (!best.isNullOrBlank()) {
-                        withContext(Dispatchers.IO) {
-                            overridesStore.saveCustomLyrics(track, best)
+                    when (outcome) {
+                        is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.Found -> {
+                            consecutiveNetFailures = 0
+                            batchLyricsCheckedIds.add(track.id)
+                            val best = outcome.result.bestLyrics
+                            if (!best.isNullOrBlank()) {
+                                withContext(Dispatchers.IO) {
+                                    overridesStore.saveCustomLyrics(track, best)
+                                }
+                                found++
+                                if (queueManager.currentItem.value?.track?.id == track.id) {
+                                    _currentLyrics.value = LyricsExtractor.parseLrc(best)
+                                }
+                            }
+                            delay(240L)
                         }
-                        found++
-                        if (queueManager.currentItem.value?.track?.id == track.id) {
-                            _currentLyrics.value = LyricsExtractor.parseLrc(best)
+                        is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.NotFound -> {
+                            consecutiveNetFailures = 0
+                            batchLyricsCheckedIds.add(track.id)
+                            delay(240L)
+                        }
+                        is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.RateLimited -> {
+                            // Back off politely instead of hammering LRCLib or draining battery
+                            delay(outcome.retryAfterSec.coerceIn(2, 20) * 1_000L)
+                            continue
+                        }
+                        else -> {
+                            consecutiveNetFailures++
+                            if (consecutiveNetFailures >= 3) {
+                                pausedForNetwork = when (outcome) {
+                                    is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.CaptivePortal ->
+                                        "Paused · Captive Wi-Fi portal detected ($processed/${allTracks.size} — tap to resume)"
+                                    is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.Timeout ->
+                                        "Paused · Network too slow ($processed/${allTracks.size} — tap to resume)"
+                                    else ->
+                                        "Paused · Offline ($processed/${allTracks.size} — tap to resume)"
+                                }
+                                break
+                            }
+                            delay(750L * consecutiveNetFailures)
+                            continue
                         }
                     }
-                    delay(180L)
                 }
 
                 processed++
@@ -680,13 +729,18 @@ class PlaybackViewModel(
                 )
             }
 
+            if (pausedForNetwork == null && isActive && processed >= allTracks.size) {
+                batchLyricsCheckedIds.clear()
+            }
+
             _batchLyrics.value = BatchLyricsState(
                 isRunning = false,
                 processed = processed,
                 total = allTracks.size,
                 found = found,
                 skipped = skipped,
-                finishedSummary = "Done · $found fetched, $skipped already synced (${allTracks.size} total)"
+                finishedSummary = pausedForNetwork
+                    ?: "Done · $found fetched, $skipped already synced (${allTracks.size} total)"
             )
         }
     }

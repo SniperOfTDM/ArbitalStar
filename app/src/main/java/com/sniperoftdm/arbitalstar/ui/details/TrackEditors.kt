@@ -139,27 +139,45 @@ fun LyricsEditorPane(
                             if (isFetching) return@ClayButton
                             isFetching = true
                             scope.launch {
-                                val result = LrcLibClient.fetchLyrics(
+                                val outcome = LrcLibClient.fetchLyricsWithStatus(
                                     title = track.title,
                                     artist = track.artistName,
                                     album = track.albumName,
                                     durationMs = track.durationMs
                                 )
                                 isFetching = false
-                                val best = result?.bestLyrics
-                                if (!best.isNullOrBlank()) {
-                                    // Found automatically — stay in-app, save immediately, and say Done!
-                                    lyricsText = best
-                                    playbackViewModel.saveTrackLyrics(track, best)
-                                    val kind = if (result.hasSynced) "Synced lyrics" else "Lyrics"
-                                    onShowToast("Done · $kind loaded from LRCLib")
-                                } else {
-                                    // Empty search result — open LRCLib in browser and watch clipboard on return
-                                    awaitingBrowserClipboard = true
-                                    onShowToast("Not found automatically · Opening LRCLib (copy synced LRC)")
-                                    val url = LrcLibClient.buildBrowserSearchUrl(track.title, track.artistName)
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                when (outcome) {
+                                    is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.Found -> {
+                                        val best = outcome.result.bestLyrics
+                                        if (!best.isNullOrBlank()) {
+                                            lyricsText = best
+                                            playbackViewModel.saveTrackLyrics(track, best)
+                                            val kind = if (outcome.result.hasSynced) "Synced lyrics" else "Lyrics"
+                                            onShowToast("Done · $kind loaded from LRCLib")
+                                        }
+                                    }
+                                    is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.Offline -> {
+                                        onShowToast("Offline · Check your internet connection")
+                                    }
+                                    is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.CaptivePortal -> {
+                                        onShowToast("Wi-Fi sign-in required (captive portal detected)")
+                                    }
+                                    is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.Timeout -> {
+                                        onShowToast("LRCLib timed out · Connection is too slow right now")
+                                    }
+                                    is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.RateLimited -> {
+                                        onShowToast("LRCLib is busy · Try again in ${outcome.retryAfterSec}s")
+                                    }
+                                    is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.Error -> {
+                                        onShowToast("Lyrics lookup failed · ${outcome.message}")
+                                    }
+                                    is com.sniperoftdm.arbitalstar.extractors.LrcLibOutcome.NotFound -> {
+                                        awaitingBrowserClipboard = true
+                                        onShowToast("Not found automatically · Opening LRCLib (copy synced LRC)")
+                                        val url = LrcLibClient.buildBrowserSearchUrl(track.title, track.artistName)
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        }
                                     }
                                 }
                             }
