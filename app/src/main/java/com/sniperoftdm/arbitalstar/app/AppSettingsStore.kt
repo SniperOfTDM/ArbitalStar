@@ -122,6 +122,9 @@ data class AppSettings(
     val roomSize: Float = 1.0f,
     val roomDamping: Float = 0.34f,
     val bassAnchorEnabled: Boolean = false,
+    val eqEnabled: Boolean = false,
+    val eqBandGainsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    val eqPresetName: String = "Flat",
     val gaplessPlaybackEnabled: Boolean = true,
     val hasSeenOnboarding: Boolean = false,
     val uiThemeStyle: UiThemeStyle = UiThemeStyle.GLASS_CLAY,
@@ -292,6 +295,38 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(bassAnchorEnabled = enabled)
     }
 
+    fun setEqEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_EQ_ENABLED, enabled).apply()
+        _settings.value = _settings.value.copy(eqEnabled = enabled)
+    }
+
+    fun setEqBandGain(bandIndex: Int, gainDb: Float) {
+        val current = _settings.value.eqBandGainsDb.toMutableList()
+        while (current.size < 5) current.add(0f)
+        if (bandIndex !in current.indices) return
+        val clamped = gainDb.coerceIn(-12f, 12f)
+        current[bandIndex] = clamped
+        prefs.edit()
+            .putString(KEY_EQ_BAND_GAINS, current.joinToString(","))
+            .putString(KEY_EQ_PRESET_NAME, "Custom")
+            .apply()
+        _settings.value = _settings.value.copy(eqBandGainsDb = current, eqPresetName = "Custom")
+    }
+
+    fun setEqProfile(enabled: Boolean, gainsDb: List<Float>, presetName: String) {
+        val normalized = List(5) { idx -> gainsDb.getOrElse(idx) { 0f }.coerceIn(-12f, 12f) }
+        prefs.edit()
+            .putBoolean(KEY_EQ_ENABLED, enabled)
+            .putString(KEY_EQ_BAND_GAINS, normalized.joinToString(","))
+            .putString(KEY_EQ_PRESET_NAME, presetName)
+            .apply()
+        _settings.value = _settings.value.copy(
+            eqEnabled = enabled,
+            eqBandGainsDb = normalized,
+            eqPresetName = presetName
+        )
+    }
+
     fun setActiveExternalHrtf(path: String?, name: String?) {
         prefs.edit()
             .putString(KEY_EXT_HRTF_PATH, path)
@@ -431,6 +466,13 @@ class AppSettingsStore(context: Context) {
         val roomSize = prefs.getFloat(KEY_ROOM_SIZE, 1.0f).coerceIn(0.50f, 2.20f)
         val roomDamping = prefs.getFloat(KEY_ROOM_DAMPING, 0.34f).coerceIn(0.15f, 0.60f)
         val bassAnchorEnabled = prefs.getBoolean(KEY_BASS_ANCHOR, false)
+        val eqEnabled = prefs.getBoolean(KEY_EQ_ENABLED, false)
+        val eqBandGainsDb = run {
+            val raw = prefs.getString(KEY_EQ_BAND_GAINS, null)
+            val parsed = raw?.split(',')?.mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
+            if (parsed != null && parsed.size == 5) parsed else listOf(0f, 0f, 0f, 0f, 0f)
+        }
+        val eqPresetName = prefs.getString(KEY_EQ_PRESET_NAME, "Flat")?.ifBlank { "Flat" } ?: "Flat"
         val gaplessEnabled = prefs.getBoolean(KEY_GAPLESS_PLAYBACK, true)
         val hasSeenOnboarding = prefs.getBoolean(KEY_HAS_SEEN_ONBOARDING, false)
         val themeStyle = runCatching {
@@ -476,6 +518,9 @@ class AppSettingsStore(context: Context) {
             roomSize = roomSize,
             roomDamping = roomDamping,
             bassAnchorEnabled = bassAnchorEnabled,
+            eqEnabled = eqEnabled,
+            eqBandGainsDb = eqBandGainsDb,
+            eqPresetName = eqPresetName,
             gaplessPlaybackEnabled = gaplessEnabled,
             hasSeenOnboarding = hasSeenOnboarding,
             uiThemeStyle = themeStyle,
@@ -515,6 +560,9 @@ class AppSettingsStore(context: Context) {
         private const val KEY_ROOM_SIZE = "spatial_room_size"
         private const val KEY_ROOM_DAMPING = "spatial_room_damping"
         private const val KEY_BASS_ANCHOR = "spatial_bass_anchor"
+        private const val KEY_EQ_ENABLED = "eq_enabled"
+        private const val KEY_EQ_BAND_GAINS = "eq_band_gains_db"
+        private const val KEY_EQ_PRESET_NAME = "eq_preset_name"
         private const val KEY_GAPLESS_PLAYBACK = "gapless_playback_enabled"
         private const val KEY_HAS_SEEN_ONBOARDING = "has_seen_onboarding"
         private const val KEY_UI_THEME_STYLE = "ui_theme_style"

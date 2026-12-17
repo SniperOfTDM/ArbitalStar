@@ -2,6 +2,7 @@ package com.sniperoftdm.arbitalstar.ui.viewmodel
 
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
+import com.sniperoftdm.arbitalstar.app.AppSettingsStore
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialVisualizationState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +25,8 @@ data class EqPreset(
 }
 
 class EqViewModel(
-    private val spatialEngine: SpatialEngine
+    private val spatialEngine: SpatialEngine,
+    private val settingsStore: AppSettingsStore? = null
 ) : ViewModel() {
 
     val eqEnabled: StateFlow<Boolean> = spatialEngine.eqEnabled
@@ -48,17 +50,22 @@ class EqViewModel(
         EqPreset("IEM Studio", floatArrayOf(1.6f, -1.4f, 0.8f, 1.8f, 0.6f))
     )
 
-    private val _activePresetName = MutableStateFlow(inferPresetName(spatialEngine.eqBandGainsDb.value))
+    private val _activePresetName = MutableStateFlow(
+        settingsStore?.settings?.value?.eqPresetName?.takeIf { it.isNotBlank() }
+            ?: inferPresetName(spatialEngine.eqBandGainsDb.value)
+    )
     val activePresetName: StateFlow<String> = _activePresetName.asStateFlow()
 
     fun setEnabled(enabled: Boolean) {
         spatialEngine.setEqEnabled(enabled)
+        settingsStore?.setEqEnabled(enabled)
     }
 
     fun setBandGain(bandIndex: Int, gainDb: Float) {
         if (bandIndex !in bandFrequenciesHz.indices) return
         val clamped = gainDb.coerceIn(MIN_DB, MAX_DB)
         spatialEngine.setEqBandGain(bandIndex, clamped)
+        settingsStore?.setEqBandGain(bandIndex, clamped)
         _activePresetName.value = CUSTOM_PRESET_NAME
     }
 
@@ -67,16 +74,23 @@ class EqViewModel(
             spatialEngine.setEqEnabled(true)
         }
         _activePresetName.value = preset.name
-        preset.gainsDb.forEachIndexed { idx, gain ->
-            if (idx in bandFrequenciesHz.indices) {
-                spatialEngine.setEqBandGain(idx, gain.coerceIn(MIN_DB, MAX_DB))
-            }
+        val clamped = List(bandFrequenciesHz.size) { idx ->
+            preset.gainsDb.getOrElse(idx) { 0f }.coerceIn(MIN_DB, MAX_DB)
         }
+        clamped.forEachIndexed { idx, gain ->
+            spatialEngine.setEqBandGain(idx, gain)
+        }
+        settingsStore?.setEqProfile(enabled = true, gainsDb = clamped, presetName = preset.name)
     }
 
     fun resetEq() {
         spatialEngine.resetEq()
         _activePresetName.value = "Flat"
+        settingsStore?.setEqProfile(
+            enabled = eqEnabled.value,
+            gainsDb = List(bandFrequenciesHz.size) { 0f },
+            presetName = "Flat"
+        )
     }
 
     fun pollVisualizationState(): SpatialVisualizationState =

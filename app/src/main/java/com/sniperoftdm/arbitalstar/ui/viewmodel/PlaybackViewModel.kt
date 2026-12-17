@@ -207,6 +207,12 @@ class PlaybackViewModel(
         spatialEngine.setRoomSize(initialSettings.roomSize)
         spatialEngine.setRoomDamping(initialSettings.roomDamping)
         spatialEngine.setBassAnchorEnabled(initialSettings.bassAnchorEnabled)
+        spatialEngine.setEqEnabled(initialSettings.eqEnabled)
+        initialSettings.eqBandGainsDb.forEachIndexed { idx, gain ->
+            if (idx in spatialEngine.eqBandFrequenciesHz.indices) {
+                spatialEngine.setEqBandGain(idx, gain)
+            }
+        }
         spatialEngine.setGaplessEnabled(initialSettings.gaplessPlaybackEnabled)
 
         // Permanently mark this device as having local music once any real track is detected
@@ -1251,6 +1257,7 @@ class PlaybackViewModel(
                 spatialEngine.setEqBandGain(idx, gain)
             }
         }
+        settingsStore.setEqProfile(enabled = true, gainsDb = profile.gainsDb, presetName = profile.name)
     }
 
     fun applySoundstagePreset(preset: com.sniperoftdm.arbitalstar.app.CommunitySoundstagePreset) {
@@ -1272,6 +1279,7 @@ class PlaybackViewModel(
                     spatialEngine.setEqBandGain(idx, gain)
                 }
             }
+            settingsStore.setEqProfile(enabled = true, gainsDb = preset.eqGainsDb, presetName = preset.name)
         }
         // If user has the recommended HRTF pack installed, activate it automatically
         val installedPath = extensionsManager.installedPackPath(preset.recommendedHrtf)

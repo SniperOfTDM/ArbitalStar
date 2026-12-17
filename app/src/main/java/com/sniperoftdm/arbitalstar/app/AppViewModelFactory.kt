@@ -32,7 +32,8 @@ class AppViewModelFactory(
             ) as T
 
             modelClass.isAssignableFrom(EqViewModel::class.java) -> EqViewModel(
-                spatialEngine = container.spatialEngine
+                spatialEngine = container.spatialEngine,
+                settingsStore = container.settingsStore
             ) as T
 
             modelClass.isAssignableFrom(SpatialViewModel::class.java) -> SpatialViewModel(
