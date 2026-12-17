@@ -105,6 +105,7 @@ class OboeSpatialEngine(
     private val _audioGlazeEnabled = MutableStateFlow(true)
     override val audioGlazeEnabled: StateFlow<Boolean> = _audioGlazeEnabled.asStateFlow()
 
+    private val pfdLock = Any()
     private var currentPfd: ParcelFileDescriptor? = null
     private var preloadedPfd: ParcelFileDescriptor? = null
     private var algorithmicJob: Job? = null
@@ -277,25 +278,32 @@ class OboeSpatialEngine(
         }
         val length = pfd.statSize.takeIf { it > 0L } ?: Long.MAX_VALUE
         val ok = bridge.preloadNext(pfd.fd, 0L, length)
-        if (ok) {
-            preloadedPfd = pfd
-        } else {
-            runCatching { pfd.close() }
+        synchronized(pfdLock) {
+            if (ok) {
+                runCatching { preloadedPfd?.close() }
+                preloadedPfd = pfd
+            } else {
+                runCatching { pfd.close() }
+            }
         }
         return ok
     }
 
     override fun clearPreloadedNextTrack() {
         bridge.clearPreloadedNext()
-        runCatching { preloadedPfd?.close() }
-        preloadedPfd = null
+        synchronized(pfdLock) {
+            runCatching { preloadedPfd?.close() }
+            preloadedPfd = null
+        }
     }
 
     override fun setGaplessEnabled(enabled: Boolean) {
         bridge.setGaplessEnabled(enabled)
         if (!enabled) {
-            runCatching { preloadedPfd?.close() }
-            preloadedPfd = null
+            synchronized(pfdLock) {
+                runCatching { preloadedPfd?.close() }
+                preloadedPfd = null
+            }
         }
     }
 
@@ -649,9 +657,11 @@ class OboeSpatialEngine(
                 if (playing) {
                     if (bridge.consumeGaplessTransition()) {
                         // Promote preloaded FD to current FD and sync duration/position with zero audio pause
-                        closeCurrentPfd()
-                        currentPfd = preloadedPfd
-                        preloadedPfd = null
+                        synchronized(pfdLock) {
+                            runCatching { currentPfd?.close() }
+                            currentPfd = preloadedPfd
+                            preloadedPfd = null
+                        }
                         _durationMs.value = bridge.getDurationMs()
                         _positionMs.value = bridge.getPositionMs()
                         completionNotified = false
@@ -738,8 +748,10 @@ class OboeSpatialEngine(
     }
 
     private fun closeCurrentPfd() {
-        runCatching { currentPfd?.close() }
-        currentPfd = null
+        synchronized(pfdLock) {
+            runCatching { currentPfd?.close() }
+            currentPfd = null
+        }
     }
 
     private fun interpolate(

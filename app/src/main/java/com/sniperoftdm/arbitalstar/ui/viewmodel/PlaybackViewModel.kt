@@ -164,13 +164,17 @@ class PlaybackViewModel(
     val batchWaveforms: StateFlow<BackgroundWaveformParseState> = backgroundWaveformParser.state
 
     private val engineMutex = Mutex()
+    private val preloadMutex = Mutex()
     private var loadTrackJob: Job? = null
+    private var preloadJob: Job? = null
     private var waveformJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var batchLyricsJob: Job? = null
     private var preloadedNextTrackId: Long = Long.MIN_VALUE
     @Volatile
     private var preloadedGaplessUid: String? = null
+    @Volatile
+    private var preloadGeneration: Long = 0L
     @Volatile
     private var isCalibrationPingActive: Boolean = false
     private var savedBeforePingSpreadDeg: Float = 30f
@@ -386,15 +390,28 @@ class PlaybackViewModel(
             }
         }
 
-        // Seamless next-track waveform preloader: generates next track's waveform once <= 30s remain
+        // Seamless next-track waveform + gapless preloader: reacts to position, queue edits, shuffle/repeat, and settings
         backgroundScope.launch {
-            combine(positionMs, durationMs, queueState) { pos, dur, q ->
-                Triple(pos, dur, q)
-            }.collect { (pos, dur, q) ->
+            combine(
+                positionMs,
+                durationMs,
+                queueState,
+                appSettings,
+                _sleepTimer
+            ) { pos, dur, q, settings, sleep ->
+                arrayOf(pos, dur, q, settings.gaplessPlaybackEnabled, settings.progressBarStyle, sleep.stopAfterCurrentTrack)
+            }.collect { parts ->
+                val pos = parts[0] as Long
+                val dur = parts[1] as Long
+                val q = parts[2] as QueueState
+                val gaplessEnabled = parts[3] as Boolean
+                val barStyle = parts[4] as ProgressBarStyle
+                val stopAfterCurrent = parts[5] as Boolean
+
                 val activeDur = if (dur > 0L) dur else q.currentItem?.track?.durationMs ?: 0L
                 val remainingMs = activeDur - pos
                 val nextTrack = q.nextItem?.track
-                if (appSettings.value.progressBarStyle == ProgressBarStyle.ADAPTIVE_WAVEFORM &&
+                if (barStyle == ProgressBarStyle.ADAPTIVE_WAVEFORM &&
                     nextTrack != null &&
                     nextTrack.id != q.currentItem?.track?.id &&
                     activeDur > 0L &&
@@ -409,26 +426,18 @@ class PlaybackViewModel(
 
                 // Sample-accurate gapless pre-decoder: pre-stage next track when <= 8s remain
                 val nextItem = q.nextItem
-                val canGapless = appSettings.value.gaplessPlaybackEnabled &&
+                val canGapless = gaplessEnabled &&
                     q.repeatMode != RepeatMode.ONE &&
-                    !_sleepTimer.value.stopAfterCurrentTrack &&
+                    !stopAfterCurrent &&
+                    !isCalibrationPingActive &&
                     nextItem != null &&
                     nextItem.uid != q.currentItem?.uid &&
                     activeDur > 0L
 
-                if (canGapless && remainingMs in 500L..GAPLESS_PRELOAD_WINDOW_MS && preloadedGaplessUid != nextItem.uid) {
-                    preloadedGaplessUid = nextItem.uid
-                    launch(Dispatchers.IO) {
-                        val ok = spatialEngine.preloadNextTrack(nextItem.track.contentUri)
-                        if (!ok && preloadedGaplessUid == nextItem.uid) {
-                            preloadedGaplessUid = null
-                        }
-                    }
+                if (canGapless && remainingMs in 500L..GAPLESS_PRELOAD_WINDOW_MS && preloadedGaplessUid != nextItem!!.uid) {
+                    scheduleGaplessPreload(nextItem)
                 } else if (preloadedGaplessUid != null && (nextItem == null || nextItem.uid != preloadedGaplessUid || !canGapless)) {
-                    preloadedGaplessUid = null
-                    launch(Dispatchers.IO) {
-                        spatialEngine.clearPreloadedNextTrack()
-                    }
+                    clearGaplessPreloadAsync()
                 }
             }
         }
@@ -838,7 +847,75 @@ class PlaybackViewModel(
         }
     }
 
+    private fun scheduleGaplessPreload(target: QueueItem) {
+        val gen = ++preloadGeneration
+        preloadedGaplessUid = target.uid
+        preloadJob?.cancel()
+        preloadJob = backgroundScope.launch {
+            preloadMutex.withLock {
+                if (gen != preloadGeneration) return@withLock
+                val qNow = queueManager.state.value
+                val stillValidBefore = appSettings.value.gaplessPlaybackEnabled &&
+                    qNow.repeatMode != RepeatMode.ONE &&
+                    !_sleepTimer.value.stopAfterCurrentTrack &&
+                    qNow.nextItem?.uid == target.uid
+                if (!stillValidBefore) {
+                    if (preloadedGaplessUid == target.uid) preloadedGaplessUid = null
+                    withContext(Dispatchers.IO) { spatialEngine.clearPreloadedNextTrack() }
+                    return@withLock
+                }
+
+                val ok = withContext(Dispatchers.IO) {
+                    spatialEngine.preloadNextTrack(target.track.contentUri)
+                }
+
+                // Re-verify queue/settings AFTER IO preroll in case shuffle, repeat, gapless, or queue order changed mid-load
+                val qAfter = queueManager.state.value
+                val stillValidAfter = ok &&
+                    gen == preloadGeneration &&
+                    appSettings.value.gaplessPlaybackEnabled &&
+                    qAfter.repeatMode != RepeatMode.ONE &&
+                    !_sleepTimer.value.stopAfterCurrentTrack &&
+                    qAfter.nextItem?.uid == target.uid
+                if (!stillValidAfter) {
+                    if (preloadedGaplessUid == target.uid) preloadedGaplessUid = null
+                    if (ok) {
+                        withContext(Dispatchers.IO) { spatialEngine.clearPreloadedNextTrack() }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clearGaplessPreloadAsync() {
+        val gen = ++preloadGeneration
+        preloadedGaplessUid = null
+        preloadJob?.cancel()
+        preloadJob = backgroundScope.launch {
+            preloadMutex.withLock {
+                if (gen != preloadGeneration) return@withLock
+                withContext(Dispatchers.IO) {
+                    spatialEngine.clearPreloadedNextTrack()
+                }
+            }
+        }
+    }
+
+    private fun invalidateStaleGaplessPreload() {
+        val q = queueManager.state.value
+        val nextUid = q.nextItem?.uid
+        val valid = appSettings.value.gaplessPlaybackEnabled &&
+            q.repeatMode != RepeatMode.ONE &&
+            !_sleepTimer.value.stopAfterCurrentTrack &&
+            nextUid != null &&
+            nextUid == preloadedGaplessUid
+        if (!valid && preloadedGaplessUid != null) {
+            clearGaplessPreloadAsync()
+        }
+    }
+
     fun next() {
+        clearGaplessPreloadAsync()
         queueManager.next(userInitiated = true)
     }
 
@@ -847,6 +924,7 @@ class PlaybackViewModel(
             spatialEngine.seekTo(0L)
             queueManager.savePosition(0L)
         } else {
+            clearGaplessPreloadAsync()
             queueManager.previous()
         }
     }
@@ -863,31 +941,38 @@ class PlaybackViewModel(
     }
 
     fun jumpTo(index: Int) {
+        clearGaplessPreloadAsync()
         queueManager.jumpTo(index)
     }
 
     fun addNext(track: Track) {
         queueManager.addNext(track)
+        invalidateStaleGaplessPreload()
     }
 
     fun enqueue(tracks: List<Track>) {
         queueManager.enqueue(tracks)
+        invalidateStaleGaplessPreload()
     }
 
     fun removeAt(index: Int) {
         queueManager.removeAt(index)
+        invalidateStaleGaplessPreload()
     }
 
     fun move(fromIndex: Int, toIndex: Int) {
         queueManager.move(fromIndex, toIndex)
+        invalidateStaleGaplessPreload()
     }
 
     fun toggleShuffle() {
         queueManager.toggleShuffle()
+        invalidateStaleGaplessPreload()
     }
 
     fun cycleRepeat() {
         queueManager.cycleRepeatMode()
+        invalidateStaleGaplessPreload()
     }
 
     fun setAudioBalance(balance: Float) {
@@ -1164,7 +1249,9 @@ class PlaybackViewModel(
     fun setGaplessPlaybackEnabled(enabled: Boolean) {
         settingsStore.setGaplessPlaybackEnabled(enabled)
         spatialEngine.setGaplessEnabled(enabled)
-        if (!enabled) preloadedGaplessUid = null
+        if (!enabled) {
+            clearGaplessPreloadAsync()
+        }
     }
 
     fun applySlowedAnd8D() {
