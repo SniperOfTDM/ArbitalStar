@@ -433,7 +433,16 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
 
     // Sync dynamic decoder sample rate (e.g. HE-AAC / SBR reporting 24 kHz in header then 48 kHz after decode)
     const int liveDecSr = activeDecoder->getSampleRate();
-    if (liveDecSr > 0 && liveDecSr != mDecoderSampleRate.load(std::memory_order_relaxed)) {
+    const int prevDecSr = mDecoderSampleRate.load(std::memory_order_relaxed);
+    if (liveDecSr > 0 && liveDecSr != prevDecSr) {
+        // Fold already-played frames into mBasePositionMs before changing sample rate so position never jumps
+        if (prevDecSr > 0) {
+            const int64_t played = mPlayedFrames.exchange(0, std::memory_order_acq_rel);
+            if (played > 0) {
+                const int64_t deltaMs = (played * 1000LL) / prevDecSr;
+                mBasePositionMs.fetch_add(deltaMs, std::memory_order_acq_rel);
+            }
+        }
         mDecoderSampleRate.store(liveDecSr, std::memory_order_release);
     }
 
@@ -446,42 +455,113 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
     const double effectiveStep = static_cast<double>(speed) * srRatio;
 
     bool gaplessFlippedInBlock = false;
+    bool gaplessRateChanged = false;
+    int newTrackSr = decSr;
     size_t newTrackFramesRead = 0;
+
+    // Helper: try flipping atomically from finished active slot to preloaded standby slot
+    auto tryGaplessFlip = [&]() -> bool {
+        if (!activeDecoder || !activeBuf) return false;
+        if (!activeDecoder->isFinished() || activeBuf->getAvailableFrames() > 0) return false;
+        if (!mGaplessEnabled.load(std::memory_order_relaxed)) return false;
+        if (!mNextReady.exchange(false, std::memory_order_acq_rel)) return false;
+
+        int nextSlot = 1 - activeSlot;
+        int nextSr = mSlotSampleRate[nextSlot].load(std::memory_order_acquire);
+        if (mDecoders[nextSlot]) {
+            int liveNextSr = mDecoders[nextSlot]->getSampleRate();
+            if (liveNextSr > 0) nextSr = liveNextSr;
+        }
+        if (nextSr <= 0) nextSr = 48000;
+        mActiveSlot.store(nextSlot, std::memory_order_release);
+        activeSlot = nextSlot;
+        activeDecoder = mDecoders[activeSlot].get();
+        activeBuf = mBuffers[activeSlot].get();
+        mDurationMs.store(mSlotDurationMs[activeSlot].load(std::memory_order_acquire), std::memory_order_release);
+        mDecoderSampleRate.store(nextSr, std::memory_order_release);
+        mBasePositionMs.store(0, std::memory_order_release);
+        mPlayedFrames.store(0, std::memory_order_release);
+        mGaplessSwitched.store(true, std::memory_order_release);
+        if (mNormalizerNode) {
+            mNormalizerNode->onTrackBoundary();
+        }
+        gaplessFlippedInBlock = true;
+        gaplessRateChanged = (nextSr != decSr);
+        newTrackSr = nextSr;
+        newTrackFramesRead = 0;
+        return true;
+    };
 
     // Helper: read stereo frames from active ring buffer, seamlessly flipping to preloaded next track on exact EOS sample
     auto readGaplessAware = [&](float* dst, size_t count, int32_t ch, bool allowSameBlockFill) -> size_t {
         size_t got = activeBuf->read(dst, count, ch);
-        if (got < count && activeDecoder->isFinished() && activeBuf->getAvailableFrames() == 0) {
-            if (mGaplessEnabled.load(std::memory_order_relaxed) &&
-                mNextReady.exchange(false, std::memory_order_acq_rel)) {
-                int nextSlot = 1 - activeSlot;
-                int nextSr = mSlotSampleRate[nextSlot].load(std::memory_order_acquire);
-                if (mDecoders[nextSlot]) {
-                    int liveNextSr = mDecoders[nextSlot]->getSampleRate();
-                    if (liveNextSr > 0) nextSr = liveNextSr;
-                }
-                mActiveSlot.store(nextSlot, std::memory_order_release);
-                activeSlot = nextSlot;
-                activeDecoder = mDecoders[activeSlot].get();
-                activeBuf = mBuffers[activeSlot].get();
-                mDurationMs.store(mSlotDurationMs[activeSlot].load(std::memory_order_acquire), std::memory_order_release);
-                mDecoderSampleRate.store(nextSr > 0 ? nextSr : 48000, std::memory_order_release);
-                mBasePositionMs.store(0, std::memory_order_release);
-                mPlayedFrames.store(0, std::memory_order_release);
-                mGaplessSwitched.store(true, std::memory_order_release);
-                gaplessFlippedInBlock = true;
-                newTrackFramesRead = 0;
-
-                // Only stitch Track 2 samples into this exact block when sample rates match;
-                // if rates differ (e.g. 44.1 kHz -> 48 kHz), let the next callback resample at Track 2's exact ratio.
-                if (allowSameBlockFill && activeBuf && (nextSr <= 0 || nextSr == decSr)) {
-                    size_t more = activeBuf->read(dst + got * static_cast<size_t>(ch), count - got, ch);
-                    newTrackFramesRead = more;
-                    got += more;
-                }
+        if (got < count && tryGaplessFlip()) {
+            // Only stitch Track 2 samples directly into the same input buffer when sample rates match;
+            // if rates differ (e.g. 44.1 kHz <-> 48 kHz or 96 kHz), caller renders the remainder at Track 2's exact ratio.
+            if (allowSameBlockFill && activeBuf && !gaplessRateChanged) {
+                size_t more = activeBuf->read(dst + got * static_cast<size_t>(ch), count - got, ch);
+                newTrackFramesRead = more;
+                got += more;
             }
         }
         return got;
+    };
+
+    // Helper: render `outCount` stereo frames from the newly-flipped Track 2 at its exact sample rate & speed,
+    // ensuring zero silence frames or boundary clicks when crossing e.g. 44.1 kHz <-> 48 kHz <-> 96 kHz.
+    auto renderFlippedTail = [&](float* outPtr, int32_t outCount) {
+        if (outCount <= 0 || !activeBuf || numChannels != 2) return;
+        const double tailRatio = (newTrackSr > 0 && outSr > 0)
+            ? (static_cast<double>(newTrackSr) / static_cast<double>(outSr))
+            : 1.0;
+        const double tailStep = static_cast<double>(speed) * tailRatio;
+        mResampleCachedFrames = 0;
+        mResamplePhase = 0.0;
+
+        if (std::fabs(tailStep - 1.0) < 1e-4) {
+            size_t got = activeBuf->read(outPtr, static_cast<size_t>(outCount), 2);
+            mPlayedFrames.store(static_cast<int64_t>(got), std::memory_order_release);
+            if (static_cast<int32_t>(got) < outCount) {
+                std::fill(outPtr + got * 2, outPtr + static_cast<size_t>(outCount) * 2, 0.0f);
+            }
+            return;
+        }
+
+        size_t need = static_cast<size_t>(std::ceil(static_cast<double>(outCount) * tailStep)) + 2;
+        if (need > kResampleCapacityFrames) need = kResampleCapacityFrames;
+        size_t got = activeBuf->read(mResampleBuf.data(), need, 2);
+        mResampleCachedFrames = got;
+        for (int32_t i = 0; i < outCount; ++i) {
+            size_t idx = static_cast<size_t>(mResamplePhase);
+            float frac = static_cast<float>(mResamplePhase - static_cast<double>(idx));
+            float l = 0.0f;
+            float r = 0.0f;
+            if (idx + 1 < mResampleCachedFrames) {
+                const float* p0 = &mResampleBuf[idx * 2];
+                const float* p1 = &mResampleBuf[(idx + 1) * 2];
+                l = p0[0] + (p1[0] - p0[0]) * frac;
+                r = p0[1] + (p1[1] - p0[1]) * frac;
+                mResamplePhase += tailStep;
+            } else if (idx < mResampleCachedFrames) {
+                l = mResampleBuf[idx * 2];
+                r = mResampleBuf[idx * 2 + 1];
+                mResamplePhase += tailStep;
+            }
+            outPtr[i * 2] = l;
+            outPtr[i * 2 + 1] = r;
+        }
+        size_t consumed = std::min(static_cast<size_t>(mResamplePhase), mResampleCachedFrames);
+        if (consumed > 0) {
+            size_t remaining = mResampleCachedFrames - consumed;
+            if (remaining > 0) {
+                std::memmove(mResampleBuf.data(),
+                             mResampleBuf.data() + consumed * 2,
+                             remaining * 2 * sizeof(float));
+            }
+            mResampleCachedFrames = remaining;
+            mResamplePhase -= static_cast<double>(consumed);
+        }
+        mPlayedFrames.store(static_cast<int64_t>(consumed), std::memory_order_release);
     };
 
     if (std::fabs(effectiveStep - 1.0) < 1e-4 || numChannels != 2) {
@@ -504,13 +584,19 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         size_t framesRead = (need > 0)
             ? readGaplessAware(floatData + written * static_cast<size_t>(numChannels), need, numChannels, true)
             : 0;
-        if (gaplessFlippedInBlock) {
+        size_t totalWritten = written + framesRead;
+
+        if (gaplessFlippedInBlock && gaplessRateChanged && numChannels == 2 &&
+            static_cast<int32_t>(totalWritten) < numFrames) {
+            // Immediately stitch Track 2 at its exact sample rate with zero silence gap
+            renderFlippedTail(floatData + totalWritten * 2, numFrames - static_cast<int32_t>(totalWritten));
+            totalWritten = static_cast<size_t>(numFrames);
+        } else if (gaplessFlippedInBlock) {
             mPlayedFrames.store(static_cast<int64_t>(newTrackFramesRead), std::memory_order_release);
         } else {
             mPlayedFrames.fetch_add(static_cast<int64_t>(framesRead), std::memory_order_relaxed);
         }
 
-        size_t totalWritten = written + framesRead;
         if (static_cast<int32_t>(totalWritten) < numFrames) {
             if (activeDecoder && !activeDecoder->isFinished()) {
                 mUnderrunCount.fetch_add(1, std::memory_order_relaxed);
@@ -542,41 +628,58 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
             }
         }
 
+        bool tailRenderedInBlock = false;
         for (int32_t i = 0; i < numFrames; ++i) {
             size_t idx = static_cast<size_t>(mResamplePhase);
             float frac = static_cast<float>(mResamplePhase - static_cast<double>(idx));
-            float l = 0.0f;
-            float r = 0.0f;
             if (idx + 1 < mResampleCachedFrames) {
                 const float* p0 = &mResampleBuf[idx * 2];
                 const float* p1 = &mResampleBuf[(idx + 1) * 2];
-                l = p0[0] + (p1[0] - p0[0]) * frac;
-                r = p0[1] + (p1[1] - p0[1]) * frac;
+                floatData[i * 2] = p0[0] + (p1[0] - p0[0]) * frac;
+                floatData[i * 2 + 1] = p0[1] + (p1[1] - p0[1]) * frac;
                 mResamplePhase += step;
             } else if (idx < mResampleCachedFrames) {
-                l = mResampleBuf[idx * 2];
-                r = mResampleBuf[idx * 2 + 1];
+                floatData[i * 2] = mResampleBuf[idx * 2];
+                floatData[i * 2 + 1] = mResampleBuf[idx * 2 + 1];
                 mResamplePhase += step;
+            } else {
+                // Track 1 cache exhausted mid-block! If we flipped (or can flip now) to a different sample rate,
+                // render the rest of this block directly from Track 2 at its exact step.
+                if (gaplessFlippedInBlock || tryGaplessFlip()) {
+                    renderFlippedTail(floatData + i * 2, numFrames - i);
+                    tailRenderedInBlock = true;
+                } else {
+                    std::fill(floatData + i * 2, floatData + numFrames * 2, 0.0f);
+                }
+                break;
             }
-            floatData[i * 2] = l;
-            floatData[i * 2 + 1] = r;
         }
 
-        size_t consumed = std::min(static_cast<size_t>(mResamplePhase), mResampleCachedFrames);
-        if (consumed > 0) {
-            size_t remaining = mResampleCachedFrames - consumed;
-            if (remaining > 0) {
-                std::memmove(mResampleBuf.data(),
-                             mResampleBuf.data() + consumed * 2,
-                             remaining * 2 * sizeof(float));
+        if (!tailRenderedInBlock) {
+            size_t consumed = std::min(static_cast<size_t>(mResamplePhase), mResampleCachedFrames);
+            if (consumed > 0) {
+                size_t remaining = mResampleCachedFrames - consumed;
+                if (remaining > 0) {
+                    std::memmove(mResampleBuf.data(),
+                                 mResampleBuf.data() + consumed * 2,
+                                 remaining * 2 * sizeof(float));
+                }
+                mResampleCachedFrames = remaining;
+                mResamplePhase -= static_cast<double>(consumed);
             }
-            mResampleCachedFrames = remaining;
-            mResamplePhase -= static_cast<double>(consumed);
-            if (gaplessFlippedInBlock) {
+            if (gaplessFlippedInBlock && gaplessRateChanged) {
+                // Track 1 finished filling this block using its remaining cached frames;
+                // flush any tiny leftover sub-frame tail cleanly so Track 2 starts at 0:00 next block.
+                if (mResampleCachedFrames <= 2) {
+                    mResampleCachedFrames = 0;
+                    mResamplePhase = 0.0;
+                }
+                mPlayedFrames.store(0, std::memory_order_release);
+            } else if (gaplessFlippedInBlock) {
                 // Only count Track 2 frames consumed, never Track 1's drained tail
                 size_t newConsumed = (consumed > prevCached) ? std::min(consumed - prevCached, newTrackFramesRead) : 0;
                 mPlayedFrames.store(static_cast<int64_t>(newConsumed), std::memory_order_release);
-            } else {
+            } else if (consumed > 0) {
                 mPlayedFrames.fetch_add(static_cast<int64_t>(consumed), std::memory_order_relaxed);
             }
         }

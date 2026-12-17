@@ -29,6 +29,15 @@ public:
         mCurrentGain = 1.0f;
     }
 
+    // Called from the audio thread on a gapless track flip so high makeup gain from a quiet track
+    // never blasts the opening transient of a loud next track.
+    void onTrackBoundary() {
+        if (mCurrentGain > 1.0f) {
+            mCurrentGain = 1.0f;
+        }
+        mMeanSquare = std::max(mMeanSquare, kTargetRms * kTargetRms);
+    }
+
     bool wantsProcessWhenBypassed() const override { return true; }
 
     void process(float* buffer, int32_t numFrames, int32_t numChannels) override {
