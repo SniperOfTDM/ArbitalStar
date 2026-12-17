@@ -23,6 +23,7 @@ public:
     int getSampleRate() const { return mSampleRate.load(std::memory_order_acquire); }
     int64_t getDurationMs() const { return mDurationMs; }
     bool isFinished() const { return mFinished.load(std::memory_order_acquire); }
+    bool isSeekPending() const { return mSeekRequested.load(std::memory_order_acquire); }
     uint64_t getDecodedFrames() const { return mDecodedFrames.load(std::memory_order_acquire); }
     bool hadDecodeError() const { return mHadDecodeError.load(std::memory_order_acquire); }
 

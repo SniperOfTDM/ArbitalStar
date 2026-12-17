@@ -444,14 +444,16 @@ void OboeAudioPlayer::stop() {
 void OboeAudioPlayer::seekTo(int64_t positionMs) {
     int64_t duration = mDurationMs.load(std::memory_order_acquire);
     int64_t target = (duration > 0) ? std::clamp(positionMs, int64_t{0}, duration) : std::max(int64_t{0}, positionMs);
-    mBasePositionMs.store(target, std::memory_order_release);
-    mPlayedFrames.store(0, std::memory_order_release);
-    mResetResampler.store(true, std::memory_order_release);
     std::lock_guard<std::mutex> lock(mStreamMutex);
     int slot = mActiveSlot.load(std::memory_order_acquire);
     if (mDecoders[slot]) {
+        // Set mSeekRequested BEFORE zeroing played frames so onAudioReady immediately stops
+        // reading pre-seek audio from the ring buffer and never skews the new position.
         mDecoders[slot]->seekTo(target);
     }
+    mBasePositionMs.store(target, std::memory_order_release);
+    mPlayedFrames.store(0, std::memory_order_release);
+    mResetResampler.store(true, std::memory_order_release);
 }
 
 void OboeAudioPlayer::setVolume(float volume) {
@@ -467,7 +469,8 @@ void OboeAudioPlayer::setBalance(float balance) {
 }
 
 void OboeAudioPlayer::setPlaybackSpeed(float speed) {
-    mPlaybackSpeed.store(std::clamp(speed, 0.5f, 2.0f), std::memory_order_relaxed);
+    float safe = std::isfinite(speed) ? std::clamp(speed, 0.5f, 2.0f) : 1.0f;
+    mPlaybackSpeed.store(safe, std::memory_order_relaxed);
 }
 
 void OboeAudioPlayer::setNormalizationEnabled(bool enabled) {
@@ -556,7 +559,12 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
 
     if (mStopping.load(std::memory_order_acquire) ||
         !mIsPlaying.load(std::memory_order_acquire) ||
-        !activeDecoder) {
+        !activeDecoder ||
+        activeDecoder->isSeekPending()) {
+        if (activeDecoder && activeDecoder->isSeekPending()) {
+            mResampleCachedFrames = 0;
+            mResamplePhase = 0.0;
+        }
         std::fill(floatData, floatData + totalSamples, 0.0f);
         mRmsLeft.store(0.0f, std::memory_order_relaxed);
         mRmsRight.store(0.0f, std::memory_order_relaxed);
