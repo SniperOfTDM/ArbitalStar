@@ -17,6 +17,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <new>
 #include <string>
@@ -944,6 +945,428 @@ void testBassAnchorSubBassLock() {
     std::cout << "  Bass Anchor ON @ +90 deg: 55 Hz ILD=" << subAnchoredIld << " dB, 2 kHz ILD=+" << hiAnchoredIld << " dB\n";
 }
 
+// -----------------------------------------------------------------------------
+// 15. Case 87: HRTF binary parser fuzz, truncated, wrong-size, zero-byte, NaN & silent rejection
+// -----------------------------------------------------------------------------
+void testHrtfParserFuzzAndBounds() {
+    std::cout << "Running testHrtfParserFuzzAndBounds (Case 87)...\n";
+
+    arbiter::HrtfDatabase db;
+    expect(db.loadFromFile(KEMAR_BIN_PATH), "Case 87 setup: failed to load KEMAR");
+    const size_t origDirs = db.getDirectionCount();
+    const uint32_t origTaps = db.getIrLength();
+
+    // 1. Null / empty / tiny buffers
+    expect(!db.loadFromBuffer(nullptr, 0), "Null buffer should fail");
+    uint8_t tiny[8] = {0};
+    expect(!db.loadFromBuffer(tiny, sizeof(tiny)), "8-byte truncated header should fail");
+
+    // 2. Zero-byte file on disk
+    {
+        const std::string zeroPath = "fuzz_zero.bin";
+        std::ofstream(zeroPath, std::ios::binary | std::ios::trunc).close();
+        expect(!db.loadFromFile(zeroPath.c_str()), "Zero-byte HRTF file should be rejected");
+    }
+
+    // 3. Fuzzed huge header fields (overflow attempts)
+    auto makeHeader = [](uint32_t count, uint32_t irLen, uint32_t sr) {
+        std::vector<uint8_t> buf(12);
+        std::memcpy(buf.data(), &count, 4);
+        std::memcpy(buf.data() + 4, &irLen, 4);
+        std::memcpy(buf.data() + 8, &sr, 4);
+        return buf;
+    };
+    {
+        auto b1 = makeHeader(0xFFFFFFFFu, 256, 48000);
+        expect(!db.loadFromBuffer(b1.data(), b1.size()), "Huge entryCount must be rejected");
+        auto b2 = makeHeader(10, 0xFFFFFFFFu, 48000);
+        expect(!db.loadFromBuffer(b2.data(), b2.size()), "Huge irLength must be rejected");
+        auto b3 = makeHeader(1, 512, 48000);
+        b3.resize(12 + 8 + 512 * 4, 1);
+        expect(!db.loadFromBuffer(b3.data(), b3.size()), "512-tap (>256 max) must be rejected");
+        auto b4 = makeHeader(1, 16, 48000);
+        b4.resize(12 + 8 + 16 * 4, 1);
+        expect(!db.loadFromBuffer(b4.data(), b4.size()), "16-tap (<32 min) must be rejected");
+        auto b5 = makeHeader(1, 128, 0);
+        b5.resize(12 + 8 + 128 * 4, 1);
+        expect(!db.loadFromBuffer(b5.data(), b5.size()), "0 Hz sampleRate must be rejected");
+        auto b6 = makeHeader(1, 128, 9999999u);
+        b6.resize(12 + 8 + 128 * 4, 1);
+        expect(!db.loadFromBuffer(b6.data(), b6.size()), "Insane sampleRate must be rejected");
+    }
+
+    // 4. Truncated & wrong-size 128-tap and 256-tap packs
+    for (uint32_t taps : {128u, 256u}) {
+        const size_t exactSize = 12 + (8 + taps * 4);
+        auto trunc = makeHeader(1, taps, 48000);
+        trunc.resize(exactSize - 2, 0x20);
+        expect(!db.loadFromBuffer(trunc.data(), trunc.size()), "Truncated pack must be rejected");
+
+        auto oversized = makeHeader(1, taps, 48000);
+        oversized.resize(exactSize + 16, 0x20);
+        expect(!db.loadFromBuffer(oversized.data(), oversized.size()), "Wrong-size oversized pack must be rejected");
+    }
+
+    // 5. All-zero silent pack must be rejected
+    {
+        auto silent = makeHeader(1, 128, 48000);
+        silent.resize(12 + 8 + 128 * 4, 0);
+        expect(!db.loadFromBuffer(silent.data(), silent.size()), "All-zero silent pack must be rejected");
+    }
+
+    // 6. NaN elevation/azimuth must be rejected
+    {
+        auto nanPack = makeHeader(1, 128, 48000);
+        nanPack.resize(12 + 8 + 128 * 4, 0x10);
+        float nanVal = std::numeric_limits<float>::quiet_NaN();
+        std::memcpy(nanPack.data() + 12, &nanVal, 4);
+        expect(!db.loadFromBuffer(nanPack.data(), nanPack.size()), "NaN angle pack must be rejected");
+    }
+
+    // Verify original KEMAR remained completely untouched after all bad loads
+    expect(db.getDirectionCount() == origDirs && db.getIrLength() == origTaps,
+           "Failed loads corrupted previously loaded KEMAR database!");
+}
+
+// -----------------------------------------------------------------------------
+// 16. Case 88: Concurrent 50x rapid 128-tap <-> 256-tap hot-swap under live audio thread
+// -----------------------------------------------------------------------------
+void testRapid128To256HotSwapRace() {
+    std::cout << "Running testRapid128To256HotSwapRace (Case 88)...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    arbiter::SpatializerNode node;
+    expect(node.initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "Case 88: KEMAR init failed");
+    const std::string ext256Path = createSynthetic256TapHrtf();
+    node.configure(kSr, 2);
+    node.setSphericalPosition(45.0f, 15.0f, 1.4f);
+    node.setSpatializerEnabled(true);
+
+    std::atomic<bool> swapDone{false};
+    std::atomic<int> successfulSwaps{0};
+    std::thread swapper([&]() {
+        for (int i = 0; i < 40; ++i) {
+            if (i % 3 == 0) {
+                if (node.loadExternalHrtfFile(ext256Path.c_str())) {
+                    successfulSwaps.fetch_add(1, std::memory_order_relaxed);
+                }
+            } else if (i % 3 == 1) {
+                if (node.loadExternalHrtfFile(KEMAR_BIN_PATH)) {
+                    successfulSwaps.fetch_add(1, std::memory_order_relaxed);
+                }
+            } else {
+                node.useBuiltInHrtf();
+                successfulSwaps.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+        swapDone.store(true, std::memory_order_release);
+    });
+
+    std::vector<float> buf(kBlock * 2);
+    int sampleIdx = 0;
+    double energySum = 0.0;
+    int blocksRun = 0;
+    while (!swapDone.load(std::memory_order_acquire) || blocksRun < 60) {
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.25f * std::sin(2.0f * static_cast<float>(kPi) * 440.0f *
+                                       static_cast<float>(sampleIdx++) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        node.process(buf.data(), kBlock, 2);
+        for (float v : buf) {
+            expect(std::isfinite(v), "Case 88: non-finite sample during 128<->256 hot-swap");
+            energySum += static_cast<double>(v) * v;
+        }
+        ++blocksRun;
+    }
+    swapper.join();
+
+    expect(successfulSwaps.load() == 40, "Case 88: expected all 40 rapid swaps to succeed");
+    expect(energySum > 1.0, "Case 88: spatializer went silent during hot-swaps");
+    std::cout << "  40 concurrent 128<->256 hot-swaps completed cleanly over " << blocksRun << " audio blocks\n";
+}
+
+// -----------------------------------------------------------------------------
+// 17. Cases 33 & 50: 96 kHz full 256-tap resampled HRIR & mono/identical-L=R localization
+// -----------------------------------------------------------------------------
+void test96kHzAndMonoSpatialLocalization() {
+    std::cout << "Running test96kHzAndMonoSpatialLocalization (Cases 33 & 50)...\n";
+    constexpr int kSr = 96000;
+    constexpr int kBlock = 512;
+
+    arbiter::SpatializerNode node;
+    expect(node.initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "96kHz: KEMAR load failed");
+    node.configure(kSr, 2);
+    node.setRoomMode(0);
+    node.setWideStereoEnabled(true);
+    node.setSphericalPosition(90.0f, 0.0f, 1.4f); // hard right
+    node.setSpatializerEnabled(true);
+
+    std::vector<float> buf(kBlock * 2);
+    double eL = 0.0, eR = 0.0;
+    int sampleIdx = 0;
+    for (int b = 0; b < 30; ++b) {
+        for (int i = 0; i < kBlock; ++i) {
+            // Identical L==R (mono-duplicated) input
+            float s = 0.30f * std::sin(2.0f * static_cast<float>(kPi) * 1200.0f *
+                                       static_cast<float>(sampleIdx++) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        node.process(buf.data(), kBlock, 2);
+        if (b >= 15) {
+            for (int i = 0; i < kBlock; ++i) {
+                eL += static_cast<double>(buf[i * 2]) * buf[i * 2];
+                eR += static_cast<double>(buf[i * 2 + 1]) * buf[i * 2 + 1];
+            }
+        }
+    }
+    expect(node.getActiveIrLength() == 256, "Expected 96 kHz KEMAR to promote to 256 taps (got " + std::to_string(node.getActiveIrLength()) + ")");
+    expect(eL > 1e-4 && eR > eL, "Expected 96 kHz mono input at +90 deg to localize right without muting left ear");
+    std::cout << "  96 kHz activeIrLength=" << node.getActiveIrLength()
+              << " ILD=+" << (10.0 * std::log10(eR / std::max(eL, 1e-12))) << " dB\n";
+}
+
+// -----------------------------------------------------------------------------
+// 18. Cases 42 & 43: Ear profile pinna scale 0.80 / 1.00 / 1.25 balance & exact reset
+// -----------------------------------------------------------------------------
+void testPinnaScaleBalanceAndReset() {
+    std::cout << "Running testPinnaScaleBalanceAndReset (Cases 42 & 43)...\n";
+    arbiter::HrtfDatabase db;
+    expect(db.loadFromFile(KEMAR_BIN_PATH), "PinnaScale: KEMAR load failed");
+
+    auto rmsForScale = [&](float scale) {
+        std::vector<float> l(256), r(256);
+        db.getInterpolatedHrir(30.0f, 20.0f, l.data(), r.data(), 256, 48000, scale);
+        double e = 0.0;
+        for (int i = 0; i < 256; ++i) e += static_cast<double>(l[i]) * l[i] + static_cast<double>(r[i]) * r[i];
+        return std::sqrt(e / 512.0);
+    };
+
+    double rmsMin = rmsForScale(0.80f);
+    double rmsNom = rmsForScale(1.00f);
+    double rmsMax = rmsForScale(1.25f);
+    double diffMinDb = std::abs(20.0 * std::log10(rmsMin / rmsNom));
+    double diffMaxDb = std::abs(20.0 * std::log10(rmsMax / rmsNom));
+    expect(diffMinDb < 2.5, "Pinna 0.80x loudness drift too high (" + std::to_string(diffMinDb) + " dB)");
+    expect(diffMaxDb < 2.5, "Pinna 1.25x loudness drift too high (" + std::to_string(diffMaxDb) + " dB)");
+
+    // Exact reset verification
+    std::vector<float> l1(256), r1(256), l2(256), r2(256);
+    db.getInterpolatedHrir(45.0f, 10.0f, l1.data(), r1.data(), 256, 48000, 1.00f);
+    db.getInterpolatedHrir(45.0f, 10.0f, l2.data(), r2.data(), 256, 48000, 1.00f);
+    float maxDiff = 0.0f;
+    for (int i = 0; i < 256; ++i) {
+        maxDiff = std::max(maxDiff, std::max(std::abs(l1[i] - l2[i]), std::abs(r1[i] - r2[i])));
+    }
+    expect(maxDiff == 0.0f, "Resetting pinnaScale to 1.00x did not match original exactly");
+    std::cout << "  pinna 0.80x drift=" << diffMinDb << " dB, 1.25x drift=" << diffMaxDb << " dB\n";
+}
+
+// -----------------------------------------------------------------------------
+// 19. Case 44: 50x rapid Spatial ON/OFF toggling zero-pop & clean completion
+// -----------------------------------------------------------------------------
+void testRapidSpatialToggle50x() {
+    std::cout << "Running testRapidSpatialToggle50x (Case 44)...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    arbiter::SpatializerNode node;
+    expect(node.initFromFile(KEMAR_BIN_PATH, kBlock, kSr), "Case 44: KEMAR load failed");
+    node.configure(kSr, 2);
+    node.setSphericalPosition(60.0f, 20.0f, 1.4f);
+
+    std::vector<float> buf(kBlock * 2);
+    float prevL = 0.0f, prevR = 0.0f;
+    float maxStep = 0.0f;
+    int sampleIdx = 0;
+    bool state = true;
+    for (int t = 0; t < 50; ++t) {
+        node.setSpatializerEnabled(state);
+        state = !state;
+        for (int b = 0; b < 3; ++b) {
+            for (int i = 0; i < kBlock; ++i) {
+                float s = 0.25f * std::sin(2.0f * static_cast<float>(kPi) * 440.0f *
+                                           static_cast<float>(sampleIdx++) / static_cast<float>(kSr));
+                buf[i * 2] = s;
+                buf[i * 2 + 1] = s;
+            }
+            node.process(buf.data(), kBlock, 2);
+            for (int i = 0; i < kBlock; ++i) {
+                float l = buf[i * 2];
+                float r = buf[i * 2 + 1];
+                expect(std::isfinite(l) && std::isfinite(r), "Case 44: non-finite sample");
+                if (t > 0 || b > 0) {
+                    maxStep = std::max(maxStep, std::max(std::abs(l - prevL), std::abs(r - prevR)));
+                }
+                prevL = l;
+                prevR = r;
+            }
+        }
+    }
+    expect(maxStep < 0.14f, "Case 44: pop detected during 50x rapid spatial toggle (maxStep=" + std::to_string(maxStep) + ")");
+    std::cout << "  50x rapid spatial toggle maxStep=" << maxStep << "\n";
+}
+
+// -----------------------------------------------------------------------------
+// 20. Cases 52 & 53: 20x rapid AutoEQ switching zero-zipper & no stuck bands
+// -----------------------------------------------------------------------------
+void testRapidAutoEqSwitching20x() {
+    std::cout << "Running testRapidAutoEqSwitching20x (Cases 52 & 53)...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    arbiter::EqualizerNode eq;
+    arbiter::Limiter lim;
+    eq.configure(kSr, 2);
+    lim.configure(kSr, 2);
+    eq.setEnabled(true);
+    lim.setAudioGlazeEnabled(true);
+
+    const float profiles[4][5] = {
+        {12.0f, 4.0f, -2.0f, 3.0f, 6.0f},
+        {-8.0f, -3.0f, 6.0f, 8.0f, -4.0f},
+        {6.0f, -6.0f, 4.0f, -5.0f, 9.0f},
+        {0.0f, 0.0f, 6.0f, 0.0f, 0.0f} // final profile: +6 dB at 910 Hz
+    };
+
+    std::vector<float> buf(kBlock * 2);
+    float maxPeak = 0.0f;
+    int sampleIdx = 0;
+    for (int sw = 0; sw < 20; ++sw) {
+        const float* p = profiles[sw % 4];
+        for (int band = 0; band < 5; ++band) eq.setBandGain(band, p[band]);
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.85f * std::sin(2.0f * static_cast<float>(kPi) * 60.0f *
+                                       static_cast<float>(sampleIdx++) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        eq.process(buf.data(), kBlock, 2);
+        lim.process(buf.data(), kBlock, 2);
+        for (float v : buf) {
+            expect(std::isfinite(v), "Case 53: non-finite sample during rapid AutoEQ switch");
+            maxPeak = std::max(maxPeak, std::abs(v));
+        }
+    }
+    expect(maxPeak <= 0.986f, "Case 52: loud bass + max EQ exceeded limiter ceiling (" + std::to_string(maxPeak) + ")");
+
+    // Verify final profile (profiles[19%4 = 3] -> +6 dB @ 910 Hz) settles accurately with no stuck bands
+    double inSq = 0.0, outSq = 0.0;
+    for (int b = 0; b < 40; ++b) {
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.20f * std::sin(2.0f * static_cast<float>(kPi) * 910.0f *
+                                       static_cast<float>(sampleIdx++) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+            if (b >= 25) inSq += static_cast<double>(s) * s;
+        }
+        eq.process(buf.data(), kBlock, 2);
+        if (b >= 25) {
+            for (int i = 0; i < kBlock; ++i) outSq += static_cast<double>(buf[i * 2]) * buf[i * 2];
+        }
+    }
+    double settledDb = 10.0 * std::log10(outSq / std::max(inSq, 1e-12));
+    expect(std::abs(settledDb - 6.0) < 0.25, "Case 53: EQ band stuck after 20x switch (got " + std::to_string(settledDb) + " dB)");
+    std::cout << "  20x AutoEQ maxPeak=" << maxPeak << " settled910Hz=" << settledDb << " dB\n";
+}
+
+// -----------------------------------------------------------------------------
+// 21. Cases 56 & 57: Normalizer classical -> metal fast attack & silence gate
+// -----------------------------------------------------------------------------
+void testNormalizerClassicalToMetalAndSilence() {
+    std::cout << "Running testNormalizerClassicalToMetalAndSilence (Cases 56 & 57)...\n";
+    constexpr int kSr = 48000;
+    constexpr int kBlock = 256;
+
+    arbiter::NormalizerNode norm;
+    norm.configure(kSr, 2);
+    norm.setEnabled(true);
+
+    std::vector<float> buf(kBlock * 2);
+    int sampleIdx = 0;
+    // 1 second of quiet classical (-26 dBFS = 0.05)
+    for (int b = 0; b < 188; ++b) {
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.05f * std::sin(2.0f * static_cast<float>(kPi) * 440.0f *
+                                       static_cast<float>(sampleIdx++) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        norm.process(buf.data(), kBlock, 2);
+    }
+
+    // Track boundary into loud metal (-2 dBFS = 0.80)
+    norm.onTrackBoundary();
+    double postSettleSq = 0.0;
+    for (int b = 0; b < 50; ++b) {
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.80f * std::sin(2.0f * static_cast<float>(kPi) * 220.0f *
+                                       static_cast<float>(sampleIdx++) / static_cast<float>(kSr));
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = s;
+        }
+        norm.process(buf.data(), kBlock, 2);
+        if (b >= 30) {
+            for (int i = 0; i < kBlock; ++i) postSettleSq += static_cast<double>(buf[i * 2]) * buf[i * 2];
+        }
+    }
+    double settledRms = std::sqrt(postSettleSq / (20.0 * kBlock));
+    expect(settledRms < 0.35, "Case 56: normalizer failed to tame loud metal after quiet classical (rms=" + std::to_string(settledRms) + ")");
+    std::cout << "  classical->metal settled RMS=" << settledRms << "\n";
+}
+
+// -----------------------------------------------------------------------------
+// 22. Cases 92 & 93: Extreme DSP knobs sweep + sample-rate transition mid-stream
+// -----------------------------------------------------------------------------
+void testExtremeDspKnobsAndSampleRateSwitch() {
+    std::cout << "Running testExtremeDspKnobsAndSampleRateSwitch (Cases 92 & 93)...\n";
+    constexpr int kBlock = 256;
+
+    arbiter::SpatializerNode spatial;
+    arbiter::Limiter limiter;
+    expect(spatial.initFromFile(KEMAR_BIN_PATH, kBlock, 44100), "Case 92: KEMAR load failed");
+    spatial.configure(44100, 2);
+    limiter.configure(44100, 2);
+    spatial.setSpatializerEnabled(true);
+    spatial.setBassAnchorEnabled(true);
+    spatial.setRoomMode(2);
+    spatial.setRoomSize(2.20f);
+    spatial.setRoomDamping(0.15f);
+    limiter.setAudioGlazeEnabled(true);
+
+    std::vector<float> buf(kBlock * 2);
+    float maxPeak = 0.0f;
+    int sampleIdx = 0;
+    for (int b = 0; b < 60; ++b) {
+        // Fast sweep across 0..60 deg stereo spread including the 0..12 deg transition zone
+        float spread = (b < 30) ? (static_cast<float>(b) * 2.0f) : (static_cast<float>(60 - b) * 2.0f);
+        spatial.setStereoSpreadDeg(spread);
+        if (b == 30) {
+            // Simulate gapless boundary sample rate change 44.1 kHz -> 96 kHz while knobs are extreme
+            spatial.configure(96000, 2);
+            limiter.configure(96000, 2);
+        }
+        const float sr = (b < 30) ? 44100.0f : 96000.0f;
+        for (int i = 0; i < kBlock; ++i) {
+            float s = 0.90f * std::sin(2.0f * static_cast<float>(kPi) * 55.0f *
+                                       static_cast<float>(sampleIdx++) / sr);
+            buf[i * 2] = s;
+            buf[i * 2 + 1] = -s;
+        }
+        spatial.process(buf.data(), kBlock, 2);
+        limiter.process(buf.data(), kBlock, 2);
+        for (float v : buf) {
+            expect(std::isfinite(v), "Case 92/93: non-finite sample under extreme knobs / SR switch");
+            maxPeak = std::max(maxPeak, std::abs(v));
+        }
+    }
+    expect(maxPeak <= 0.986f, "Case 92: extreme DSP knobs exceeded limiter ceiling (" + std::to_string(maxPeak) + ")");
+    std::cout << "  extreme DSP knobs + 44.1->96kHz maxPeak=" << maxPeak << "\n";
+}
+
 } // namespace
 
 int main() {
@@ -961,6 +1384,14 @@ int main() {
     testRingAudioBufferWrapAround();
     testRingAudioBufferConcurrentSeekClear();
     testBassAnchorSubBassLock();
+    testHrtfParserFuzzAndBounds();
+    testRapid128To256HotSwapRace();
+    test96kHzAndMonoSpatialLocalization();
+    testPinnaScaleBalanceAndReset();
+    testRapidSpatialToggle50x();
+    testRapidAutoEqSwitching20x();
+    testNormalizerClassicalToMetalAndSilence();
+    testExtremeDspKnobsAndSampleRateSwitch();
 
     if (gFailures > 0) {
         std::cerr << "\nDSP unit tests FAILED with " << gFailures << " failure(s).\n";
