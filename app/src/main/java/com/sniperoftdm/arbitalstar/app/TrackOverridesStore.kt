@@ -153,7 +153,12 @@ class TrackOverridesStore(context: Context) {
         bumpRevision()
     }
 
+    fun isLyricsCleared(trackId: Long): Boolean {
+        return prefs.getBoolean(lyricsClearedKey(trackId), false)
+    }
+
     fun getCustomLyricsRaw(trackId: Long): String? {
+        if (isLyricsCleared(trackId)) return null
         val file = File(lyricsDir, "lyrics_$trackId.lrc")
         if (!file.isFile) return null
         return runCatching { file.readText(Charsets.UTF_8) }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -167,8 +172,7 @@ class TrackOverridesStore(context: Context) {
         val trimmed = rawLyrics.trim()
         val internalFile = File(lyricsDir, "lyrics_${track.id}.lrc")
         if (trimmed.isEmpty()) {
-            runCatching { internalFile.delete() }
-            bumpRevision()
+            clearCustomLyrics(track)
             return false
         }
 
@@ -183,6 +187,8 @@ class TrackOverridesStore(context: Context) {
         }.getOrDefault(false)
         if (tmpInternal.exists()) runCatching { tmpInternal.delete() }
         if (!wroteInternal) return false
+
+        prefs.edit().remove(lyricsClearedKey(track.id)).apply()
 
         // Best-effort sidecar write alongside local file
         var wroteSidecar = false
@@ -199,6 +205,8 @@ class TrackOverridesStore(context: Context) {
 
     fun clearCustomLyrics(track: Track) {
         runCatching { File(lyricsDir, "lyrics_${track.id}.lrc").delete() }
+        // Persist a tombstone so mismatched sidecar/online lyrics do not silently reappear after clearing
+        prefs.edit().putBoolean(lyricsClearedKey(track.id), true).apply()
         bumpRevision()
     }
 
@@ -209,6 +217,7 @@ class TrackOverridesStore(context: Context) {
     private fun tagKey(trackId: Long) = "tags_$trackId"
     private fun coverModeKey(trackId: Long) = "cover_mode_$trackId"
     private fun coverPathKey(trackId: Long) = "cover_path_$trackId"
+    private fun lyricsClearedKey(trackId: Long) = "lyrics_cleared_$trackId"
 
     companion object {
         private const val PREFS_NAME = "arbiter_track_overrides"

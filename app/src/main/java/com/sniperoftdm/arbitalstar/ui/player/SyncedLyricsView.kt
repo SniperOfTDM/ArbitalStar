@@ -120,9 +120,19 @@ fun SyncedLyricsPane(
         }
     }
 
-    // Viewport-centered smooth auto-alignment whenever active line changes or browsing ends
+    val prevActiveIdxHolder = remember(lyrics) { object { var value = -1 } }
+
+    // Viewport-centered smooth auto-alignment whenever active line changes or browsing ends.
+    // On large seeks (jumping > 6 lines forward or backward), snap instantaneously to avoid stutter.
     LaunchedEffect(activeIdx, userBrowsing, lyrics, isExpanded) {
         if (lyrics == null || !lyrics.isSynced || activeIdx !in lyrics.lines.indices) return@LaunchedEffect
+        val prevIdx = prevActiveIdxHolder.value
+        val jumpDistance = if (prevIdx >= 0) abs(activeIdx - prevIdx) else 0
+        prevActiveIdxHolder.value = activeIdx
+
+        if (jumpDistance > 6 && !isDragged) {
+            userBrowsing = false
+        }
         if (userBrowsing || isDragged) return@LaunchedEffect
 
         val layoutInfo = listState.layoutInfo
@@ -132,9 +142,9 @@ fun SyncedLyricsPane(
         val activeItem = layoutInfo.visibleItemsInfo.find { it.index == activeIdx }
         val lineDuration = (lyrics.lines[activeIdx].endTimestampMs - lyrics.lines[activeIdx].timestampMs)
             .coerceAtLeast(300L)
-        val scrollDuration = (lineDuration / 2L).coerceIn(240L, 680L).toInt()
+        val scrollDuration = (lineDuration / 2L).coerceIn(220L, 640L).toInt()
 
-        if (activeItem != null) {
+        if (activeItem != null && jumpDistance <= 6) {
             val targetOffset = (viewportHeight * 0.44f) - (activeItem.size / 2f)
             val delta = activeItem.offset - targetOffset
             if (abs(delta) > 4f) {
@@ -143,6 +153,12 @@ fun SyncedLyricsPane(
                     animationSpec = tween(durationMillis = scrollDuration, easing = FastOutSlowInEasing)
                 )
             }
+        } else if (jumpDistance > 6) {
+            val targetOffset = (viewportHeight * 0.44f).toInt()
+            listState.scrollToItem(
+                index = activeIdx,
+                scrollOffset = -targetOffset
+            )
         } else {
             val targetOffset = (viewportHeight * 0.44f).toInt()
             listState.animateScrollToItem(

@@ -42,6 +42,9 @@ object LyricsExtractor {
         track: Track,
         overridesStore: TrackOverridesStore? = null
     ): TrackLyrics? = withContext(Dispatchers.IO) {
+        if (overridesStore?.isLyricsCleared(track.id) == true) {
+            return@withContext null
+        }
         overridesStore?.getCustomLyricsRaw(track.id)?.let { raw ->
             parseLrc(raw)?.let { return@withContext it }
         }
@@ -87,6 +90,7 @@ object LyricsExtractor {
         track: Track,
         overridesStore: TrackOverridesStore? = null
     ): String {
+        if (overridesStore?.isLyricsCleared(track.id) == true) return ""
         overridesStore?.getCustomLyricsRaw(track.id)?.let { return it }
         if (track.filePath.isNotBlank()) {
             val base = File(track.filePath).absolutePath.substringBeforeLast('.')
@@ -249,15 +253,20 @@ object LyricsExtractor {
     fun activeLineIndex(lyrics: TrackLyrics, positionMs: Long): Int {
         if (!lyrics.isSynced || lyrics.lines.isEmpty()) return -1
         val adjustedPos = positionMs + lyrics.offsetMs + 120L
-        var idx = -1
-        for (i in lyrics.lines.indices) {
-            if (lyrics.lines[i].timestampMs <= adjustedPos) {
-                idx = i
+        val lines = lyrics.lines
+        var lo = 0
+        var hi = lines.lastIndex
+        var ans = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (lines[mid].timestampMs <= adjustedPos) {
+                ans = mid
+                lo = mid + 1
             } else {
-                break
+                hi = mid - 1
             }
         }
-        return idx
+        return ans
     }
 
     private fun demoOrbitalLyrics(): TrackLyrics = parseLrc(
