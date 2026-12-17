@@ -25,7 +25,10 @@ public:
         // Gentle 18 Hz high-pass DC blocker to remove subsonic mud that wastes limiter headroom
         mDcCoeff = std::exp(-2.0f * 3.14159265f * 18.0f / sr);
         mSmoothCoeff = 1.0f - std::exp(-1.0f / (0.025f * sr));
-        reset();
+        if (!mConfiguredOnce) {
+            reset();
+            mConfiguredOnce = true;
+        }
     }
 
     void reset() {
@@ -52,22 +55,36 @@ public:
             mGlazeMix += mSmoothCoeff * (targetGlaze - mGlazeMix);
             const float glaze = mGlazeMix;
 
-            if (numChannels == 2 && glaze > 0.001f) {
-                float inL = buffer[i * 2];
-                float inR = buffer[i * 2 + 1];
+            // Keep 18 Hz DC blocker state hot continuously so toggling Audio Glaze ON/OFF under
+            // heavy EQ + Spatial boost never injects a stale DC transient crackle.
+            if (numChannels == 2) {
+                float inL = std::isfinite(buffer[i * 2]) ? buffer[i * 2] : 0.0f;
+                float inR = std::isfinite(buffer[i * 2 + 1]) ? buffer[i * 2 + 1] : 0.0f;
                 float hpL = inL - mDcPrevInL + dcR * mDcPrevOutL;
                 float hpR = inR - mDcPrevInR + dcR * mDcPrevOutR;
+                if (std::fabs(hpL) < 1e-15f) hpL = 0.0f;
+                if (std::fabs(hpR) < 1e-15f) hpR = 0.0f;
                 mDcPrevInL = inL;
                 mDcPrevOutL = hpL;
                 mDcPrevInR = inR;
                 mDcPrevOutR = hpR;
-                buffer[i * 2] = inL + glaze * (hpL - inL);
-                buffer[i * 2 + 1] = inR + glaze * (hpR - inR);
+                if (glaze > 0.0005f) {
+                    buffer[i * 2] = inL + glaze * (hpL - inL);
+                    buffer[i * 2 + 1] = inR + glaze * (hpR - inR);
+                } else {
+                    buffer[i * 2] = inL;
+                    buffer[i * 2 + 1] = inR;
+                }
             }
 
             float peak = 0.0f;
             for (int32_t ch = 0; ch < numChannels; ++ch) {
-                peak = std::max(peak, std::fabs(buffer[i * numChannels + ch]));
+                float s = buffer[i * numChannels + ch];
+                if (!std::isfinite(s)) {
+                    s = 0.0f;
+                    buffer[i * numChannels + ch] = 0.0f;
+                }
+                peak = std::max(peak, std::fabs(s));
             }
 
             const float releaseCoeff = mBaseReleaseCoeff + glaze * (mGlazeReleaseCoeff - mBaseReleaseCoeff);
@@ -118,6 +135,7 @@ private:
     float mDcPrevOutL = 0.0f;
     float mDcPrevInR = 0.0f;
     float mDcPrevOutR = 0.0f;
+    bool mConfiguredOnce = false;
 };
 
 } // namespace arbiter

@@ -18,9 +18,12 @@ public:
     void configure(int32_t sampleRate, int32_t channels) override {
         (void)channels;
         float sr = static_cast<float>(std::max(8000, sampleRate));
-        mRmsCoeff = std::exp(-1.0f / (0.350f * sr));
-        mGainAttackCoeff = std::exp(-1.0f / (0.045f * sr));
-        mGainReleaseCoeff = std::exp(-1.0f / (0.280f * sr));
+        // Asymmetric RMS detector: fast upward attack (~32 ms) catches loud metal after quiet classical,
+        // slow downward release (~380 ms) keeps dynamics musical without pumping.
+        mRmsAttackCoeff = std::exp(-1.0f / (0.032f * sr));
+        mRmsReleaseCoeff = std::exp(-1.0f / (0.380f * sr));
+        mGainAttackCoeff = std::exp(-1.0f / (0.028f * sr));
+        mGainReleaseCoeff = std::exp(-1.0f / (0.300f * sr));
         reset();
     }
 
@@ -55,14 +58,18 @@ public:
             }
             frameSq *= invCh;
 
-            mMeanSquare = mRmsCoeff * mMeanSquare + (1.0f - mRmsCoeff) * frameSq;
+            const float rmsCoeff = (frameSq > mMeanSquare) ? mRmsAttackCoeff : mRmsReleaseCoeff;
+            mMeanSquare = rmsCoeff * mMeanSquare + (1.0f - rmsCoeff) * frameSq;
+            if (mMeanSquare < 1e-12f || !std::isfinite(mMeanSquare)) {
+                mMeanSquare = 0.0f;
+            }
             float rms = std::sqrt(std::max(mMeanSquare, 1e-9f));
 
             float targetGain = 1.0f;
             if (enabled) {
                 if (rms > kNoiseGateLowRms) {
                     float rawTarget = std::clamp(kTargetRms / rms, kMinGain, kMaxGain);
-                    // Soft-knee blend near the silence threshold so quiet intros never pump abruptly
+                    // Soft-knee blend near the silence threshold so quiet intros & hidden tracks never pump
                     float gateBlend = std::clamp(
                         (rms - kNoiseGateLowRms) / (kNoiseGateFullRms - kNoiseGateLowRms),
                         0.0f,
@@ -76,6 +83,7 @@ public:
 
             float coeff = (targetGain < mCurrentGain) ? mGainAttackCoeff : mGainReleaseCoeff;
             mCurrentGain = targetGain + coeff * (mCurrentGain - targetGain);
+            if (!std::isfinite(mCurrentGain)) mCurrentGain = 1.0f;
 
             for (int32_t ch = 0; ch < numChannels; ++ch) {
                 buffer[i * numChannels + ch] *= mCurrentGain;
@@ -85,13 +93,14 @@ public:
 
 private:
     static constexpr float kTargetRms = 0.21f;         // ~ -13.5 dBFS RMS target
-    static constexpr float kNoiseGateLowRms = 0.008f;  // Below ~-42 dBFS: hold unity, never boost noise floor
-    static constexpr float kNoiseGateFullRms = 0.032f; // Above ~-30 dBFS: full ReplayGain tracking
+    static constexpr float kNoiseGateLowRms = 0.012f;  // Below ~-38.4 dBFS: hold unity, never boost noise floor
+    static constexpr float kNoiseGateFullRms = 0.042f; // Above ~-27.5 dBFS: full ReplayGain tracking
     static constexpr float kMinGain = 0.45f;           // ~ -7 dB
     static constexpr float kMaxGain = 2.15f;           // ~ +6.6 dB
 
-    float mRmsCoeff = 0.9999f;
-    float mGainAttackCoeff = 0.9995f;
+    float mRmsAttackCoeff = 0.9993f;
+    float mRmsReleaseCoeff = 0.9999f;
+    float mGainAttackCoeff = 0.9993f;
     float mGainReleaseCoeff = 0.9999f;
     float mMeanSquare = 0.0f;
     float mCurrentGain = 1.0f;
