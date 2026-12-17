@@ -130,8 +130,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            var promptedInstallPermVersion by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(updateState) {
-                if (updateState is AppUpdateState.NeedsInstallPermission) {
+                val s = updateState
+                if (s is AppUpdateState.NeedsInstallPermission && promptedInstallPermVersion != s.info.versionName) {
+                    promptedInstallPermVersion = s.info.versionName
                     showUpdateSheet = true
                 }
             }

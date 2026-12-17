@@ -102,6 +102,8 @@ class AppUpdateManager(
     private var lastInstallingApkPath: String? = null
     @Volatile
     private var userCancelledInstallVersion: String? = null
+    @Volatile
+    private var rateLimitBackoffUntilMs: Long = 0L
 
     val isEnabled: Boolean get() = BuildConfig.ENABLE_SELF_UPDATER
     val currentVersionName: String get() = BuildConfig.VERSION_NAME
@@ -144,6 +146,7 @@ class AppUpdateManager(
         val now = System.currentTimeMillis()
         if (!manual) {
             if (!settings.autoCheckUpdates) return
+            if (now < rateLimitBackoffUntilMs) return
             val elapsed = now - settings.lastUpdateCheckMs
             if (settings.lastUpdateCheckMs > 0L && elapsed < settings.updateCheckInterval.intervalMs) {
                 return
@@ -203,6 +206,8 @@ class AppUpdateManager(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                // Record attempt timestamp even on failure so periodic auto-checks back off instead of hammering GitHub
+                settingsStore.setLastUpdateCheckMs(System.currentTimeMillis())
                 if (manual) {
                     _state.value = AppUpdateState.Error(e.message ?: "Failed to check for updates")
                 } else {
@@ -247,6 +252,7 @@ class AppUpdateManager(
             _state.value = AppUpdateState.Available(info, waitingForWifi = false)
             return
         }
+        userCancelledInstallVersion = null
         scope.launch {
             installApkInternal(info, file)
         }
@@ -421,6 +427,8 @@ class AppUpdateManager(
                 _state.value = AppUpdateState.UpToDate(System.currentTimeMillis())
             }
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                // User cancelled system installer dialog: remember so auto-install never prompts in a loop
+                userCancelledInstallVersion = info?.versionName
                 if (info != null && path != null && File(path).exists()) {
                     _state.value = AppUpdateState.ReadyToInstall(info, path)
                 } else {
@@ -441,6 +449,15 @@ class AppUpdateManager(
         return try {
             val code = conn.responseCode
             if (code == 403 || code == 429) {
+                val now = System.currentTimeMillis()
+                val resetEpochSec = conn.getHeaderField("X-RateLimit-Reset")?.trim()?.toLongOrNull()
+                val retryAfterSec = conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+                val backoffUntil = when {
+                    resetEpochSec != null && resetEpochSec * 1000L > now -> resetEpochSec * 1000L
+                    retryAfterSec != null && retryAfterSec > 0L -> now + retryAfterSec * 1000L
+                    else -> now + 15L * 60L * 1000L
+                }
+                rateLimitBackoffUntilMs = backoffUntil.coerceAtMost(now + 2L * 60L * 60L * 1000L)
                 throw IllegalStateException("GitHub rate limit reached — please try again later.")
             }
             if (code !in 200..299) {
