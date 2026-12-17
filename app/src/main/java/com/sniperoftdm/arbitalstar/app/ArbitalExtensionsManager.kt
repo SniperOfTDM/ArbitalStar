@@ -743,7 +743,7 @@ class ArbitalExtensionsManager(context: Context) {
         val (count, taps, sr) = readHrtfHeader(file)
         if (count !in 1..20_000 || taps !in 32..256 || sr !in 8000..384_000) return false
         val expectedBytes = 12L + count.toLong() * (8L + taps.toLong() * 4L)
-        return expectedBytes in 13L..MAX_HRTF_FILE_BYTES && len >= expectedBytes
+        return expectedBytes in 13L..MAX_HRTF_FILE_BYTES && len == expectedBytes
     }
 
     private fun sha256(file: File): String {

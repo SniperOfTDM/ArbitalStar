@@ -6,8 +6,12 @@
 
 namespace arbiter {
 
+bool HrtfDatabase::loadFromBuffer(const uint8_t* ptr, size_t len) {
+    return parseBuffer(ptr, len);
+}
+
 bool HrtfDatabase::parseBuffer(const uint8_t* ptr, size_t len) {
-    if (!ptr || len < 12) return false;
+    if (!ptr || len < 12 || len > kMaxFileBytes) return false;
 
     uint32_t entryCount = 0;
     uint32_t irLength = 0;
@@ -16,50 +20,89 @@ bool HrtfDatabase::parseBuffer(const uint8_t* ptr, size_t len) {
     std::memcpy(&irLength, ptr, 4); ptr += 4;
     std::memcpy(&sampleRate, ptr, 4); ptr += 4;
 
-    if (entryCount == 0 || entryCount > 20000 || irLength < 32 || irLength > 512) {
+    if (entryCount < kMinEntryCount || entryCount > kMaxEntryCount ||
+        irLength < kMinIrLength || irLength > kMaxIrLength ||
+        sampleRate < kMinSampleRate || sampleRate > kMaxSampleRate) {
         return false;
     }
 
-    size_t entryBytes = 8 + static_cast<size_t>(irLength) * sizeof(int16_t) * 2;
-    if (12 + static_cast<size_t>(entryCount) * entryBytes > len) {
+    // Overflow-safe 64-bit byte size calculation; require exact file size to reject truncated or wrong-size packs
+    const uint64_t irBytesPerEar = static_cast<uint64_t>(irLength) * sizeof(int16_t);
+    const uint64_t entryBytes = 8ULL + irBytesPerEar * 2ULL;
+    const uint64_t requiredBytes = 12ULL + static_cast<uint64_t>(entryCount) * entryBytes;
+    if (requiredBytes > static_cast<uint64_t>(kMaxFileBytes) ||
+        static_cast<uint64_t>(len) != requiredBytes) {
         return false;
     }
 
-    mIrLength = irLength;
-    mSampleRate = (sampleRate > 0) ? sampleRate : 48000;
     constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
-    mEntries.resize(entryCount);
+    // Parse into a temporary vector so a malformed dataset never corrupts an already-loaded database
+    std::vector<HrirEntry> parsed;
+    parsed.resize(entryCount);
+
+    int32_t maxAbsTap = 0;
     for (uint32_t i = 0; i < entryCount; ++i) {
-        std::memcpy(&mEntries[i].elevationDeg, ptr, 4); ptr += 4;
-        std::memcpy(&mEntries[i].azimuthDeg, ptr, 4); ptr += 4;
+        float elDeg = 0.0f;
+        float azDeg = 0.0f;
+        std::memcpy(&elDeg, ptr, 4); ptr += 4;
+        std::memcpy(&azDeg, ptr, 4); ptr += 4;
 
-        float elRad = mEntries[i].elevationDeg * kDegToRad;
-        float azRad = mEntries[i].azimuthDeg * kDegToRad;
+        if (!std::isfinite(elDeg) || !std::isfinite(azDeg) ||
+            elDeg < -180.0f || elDeg > 180.0f ||
+            azDeg < -720.0f || azDeg > 720.0f) {
+            return false;
+        }
+
+        parsed[i].elevationDeg = elDeg;
+        parsed[i].azimuthDeg = azDeg;
+
+        float elRad = elDeg * kDegToRad;
+        float azRad = azDeg * kDegToRad;
         float cosEl = std::cos(elRad);
-        mEntries[i].ux = cosEl * std::sin(azRad);
-        mEntries[i].uy = std::sin(elRad);
-        mEntries[i].uz = -cosEl * std::cos(azRad);
+        parsed[i].ux = cosEl * std::sin(azRad);
+        parsed[i].uy = std::sin(elRad);
+        parsed[i].uz = -cosEl * std::cos(azRad);
 
-        mEntries[i].leftIr.resize(mIrLength);
-        std::memcpy(mEntries[i].leftIr.data(), ptr, mIrLength * sizeof(int16_t));
-        ptr += mIrLength * sizeof(int16_t);
+        parsed[i].leftIr.resize(irLength);
+        std::memcpy(parsed[i].leftIr.data(), ptr, static_cast<size_t>(irBytesPerEar));
+        ptr += static_cast<size_t>(irBytesPerEar);
 
-        mEntries[i].rightIr.resize(mIrLength);
-        std::memcpy(mEntries[i].rightIr.data(), ptr, mIrLength * sizeof(int16_t));
-        ptr += mIrLength * sizeof(int16_t);
+        parsed[i].rightIr.resize(irLength);
+        std::memcpy(parsed[i].rightIr.data(), ptr, static_cast<size_t>(irBytesPerEar));
+        ptr += static_cast<size_t>(irBytesPerEar);
+
+        if (maxAbsTap == 0) {
+            for (uint32_t t = 0; t < irLength; ++t) {
+                int32_t l = std::abs(static_cast<int32_t>(parsed[i].leftIr[t]));
+                int32_t r = std::abs(static_cast<int32_t>(parsed[i].rightIr[t]));
+                if (l > maxAbsTap) maxAbsTap = l;
+                if (r > maxAbsTap) maxAbsTap = r;
+            }
+        }
     }
+
+    // Reject completely zeroed/silent packs so spatial playback never goes mute
+    if (maxAbsTap == 0) {
+        return false;
+    }
+
+    mEntries = std::move(parsed);
+    mIrLength = irLength;
+    mSampleRate = sampleRate;
     return true;
 }
 
 #ifdef __ANDROID__
 bool HrtfDatabase::loadFromAsset(AAssetManager* mgr, const char* path) {
-    if (!mgr || !path) return false;
+    if (!mgr || !path || path[0] == '\0') return false;
     AAsset* asset = AAssetManager_open(mgr, path, AASSET_MODE_BUFFER);
     if (!asset) return false;
 
     const auto* buf = static_cast<const uint8_t*>(AAsset_getBuffer(asset));
     off_t len = AAsset_getLength(asset);
-    bool ok = len > 0 && parseBuffer(buf, static_cast<size_t>(len));
+    bool ok = len >= 12 &&
+              static_cast<uint64_t>(len) <= static_cast<uint64_t>(kMaxFileBytes) &&
+              parseBuffer(buf, static_cast<size_t>(len));
 
     AAsset_close(asset);
     return ok;
@@ -67,16 +110,24 @@ bool HrtfDatabase::loadFromAsset(AAssetManager* mgr, const char* path) {
 #endif
 
 bool HrtfDatabase::loadFromFile(const char* path) {
-    if (!path) return false;
+    if (!path || path[0] == '\0') return false;
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file.is_open()) return false;
 
-    std::streamsize len = file.tellg();
-    if (len < 12) return false;
+    const std::streampos pos = file.tellg();
+    if (pos == std::streampos(-1)) return false;
+    const auto len = static_cast<int64_t>(pos);
+    if (len < 12 || static_cast<uint64_t>(len) > static_cast<uint64_t>(kMaxFileBytes)) {
+        return false;
+    }
     file.seekg(0, std::ios::beg);
+    if (!file.good()) return false;
 
     std::vector<uint8_t> buf(static_cast<size_t>(len));
-    if (!file.read(reinterpret_cast<char*>(buf.data()), len)) return false;
+    if (!file.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(len)) ||
+        file.gcount() != static_cast<std::streamsize>(len)) {
+        return false;
+    }
 
     return parseBuffer(buf.data(), buf.size());
 }
@@ -152,13 +203,16 @@ void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
 void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
                                        float* outLeftIr, float* outRightIr, int irLength,
                                        int targetSampleRate, float pinnaScale) const {
-    if (mEntries.empty() || irLength <= 0 || mIrLength == 0) {
-        if (irLength > 0) {
-            std::memset(outLeftIr, 0, static_cast<size_t>(irLength) * sizeof(float));
-            std::memset(outRightIr, 0, static_cast<size_t>(irLength) * sizeof(float));
-        }
+    if (!outLeftIr || !outRightIr || irLength <= 0) return;
+    if (mEntries.empty() || mIrLength == 0) {
+        std::memset(outLeftIr, 0, static_cast<size_t>(irLength) * sizeof(float));
+        std::memset(outRightIr, 0, static_cast<size_t>(irLength) * sizeof(float));
         return;
     }
+
+    if (!std::isfinite(azimuthDeg)) azimuthDeg = 0.0f;
+    if (!std::isfinite(elevationDeg)) elevationDeg = 0.0f;
+    if (!std::isfinite(pinnaScale)) pinnaScale = 1.0f;
 
     const HrirEntry* nearest[4] = {nullptr, nullptr, nullptr, nullptr};
     float weights[4] = {0.0f, 0.0f, 0.0f, 0.0f};

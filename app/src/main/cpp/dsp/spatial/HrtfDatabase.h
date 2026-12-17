@@ -29,6 +29,7 @@ public:
     bool loadFromAsset(AAssetManager* mgr, const char* path);
 #endif
     bool loadFromFile(const char* path);
+    bool loadFromBuffer(const uint8_t* ptr, size_t len);
 
     void getInterpolatedHrir(float azimuthDeg, float elevationDeg,
                              float* outLeftIr, float* outRightIr, int irLength,
@@ -38,6 +39,14 @@ public:
     uint32_t getSampleRate() const { return mSampleRate; }
     uint32_t getIrLength() const { return mIrLength; }
     size_t getDirectionCount() const { return mEntries.size(); }
+
+    static constexpr uint32_t kMinEntryCount = 1;
+    static constexpr uint32_t kMaxEntryCount = 20000;
+    static constexpr uint32_t kMinIrLength = 32;
+    static constexpr uint32_t kMaxIrLength = 256;
+    static constexpr uint32_t kMinSampleRate = 8000;
+    static constexpr uint32_t kMaxSampleRate = 384000;
+    static constexpr size_t kMaxFileBytes = 32ULL * 1024ULL * 1024ULL;
 
 private:
     std::vector<HrirEntry> mEntries;
