@@ -135,7 +135,6 @@ void SpatializerNode::configureElevationFilters(int sampleRate) {
     mSubLpL.configure(100.0f, sr);
     mSubLpR.configure(100.0f, sr);
     mElevSmoothCoeff = 1.0f - std::exp(-1.0f / (0.028f * sr));
-    mSmoothedShoulderTap = std::clamp(sr * 0.00085f, 8.0f, static_cast<float>(kShoulderDelaySize - 4));
 }
 
 void SpatializerNode::resetFilterStates() {
@@ -169,6 +168,7 @@ void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
     (void)maxBlockSize;
     mSampleRate = (sampleRate > 0) ? sampleRate : 48000;
     configureElevationFilters(mSampleRate);
+    mSmoothedShoulderTap = std::clamp(static_cast<float>(mSampleRate) * 0.00085f, 8.0f, static_cast<float>(kShoulderDelaySize - 4));
     resetFilterStates();
 
     mCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kCrossfadeTimeMs / 1000.0f)));
@@ -310,6 +310,7 @@ void SpatializerNode::setAudioGlazeEnabled(bool enabled) {
 }
 
 void SpatializerNode::setPinnaScale(float scale) {
+    if (!std::isfinite(scale)) return;
     mPinnaScale.store(std::clamp(scale, 0.80f, 1.25f), std::memory_order_relaxed);
 }
 
@@ -331,6 +332,7 @@ void SpatializerNode::setWideStereoEnabled(bool enabled) {
 }
 
 void SpatializerNode::setStereoSpreadDeg(float spreadDeg) {
+    if (!std::isfinite(spreadDeg)) return;
     mStereoSpreadDeg.store(std::clamp(spreadDeg, 0.0f, 60.0f), std::memory_order_relaxed);
 }
 
@@ -350,10 +352,12 @@ void SpatializerNode::setRoomMode(int mode) {
 }
 
 void SpatializerNode::setRoomSize(float sizeScale) {
+    if (!std::isfinite(sizeScale)) return;
     mRoomSizeScale.store(std::clamp(sizeScale, 0.50f, 2.20f), std::memory_order_relaxed);
 }
 
 void SpatializerNode::setRoomDamping(float dampingAlpha) {
+    if (!std::isfinite(dampingAlpha)) return;
     mRoomDampingAlpha.store(std::clamp(dampingAlpha, 0.15f, 0.60f), std::memory_order_relaxed);
 }
 
@@ -465,8 +469,10 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     const float pinnaScale = mPinnaScale.load(std::memory_order_relaxed);
     const bool pinnaChanged = std::abs(pinnaScale - mLastPinnaScale) > 0.005f;
     const float spreadDeg = std::clamp(mStereoSpreadDeg.load(std::memory_order_relaxed), 0.0f, 60.0f);
-    const bool spreadChanged = std::abs(spreadDeg - mLastSpreadDeg) > 0.5f;
-    const bool wideStereo = (spreadDeg >= 1.0f);
+    const bool spreadChanged = std::abs(spreadDeg - mLastSpreadDeg) > 0.35f;
+    // Continuous transition from Point 8D (0 deg) into Dual-Source Stereo (12..60 deg) with zero gain jump
+    const float wideFrac = std::clamp(spreadDeg / 12.0f, 0.0f, 1.0f);
+    const bool wideStereo = (spreadDeg > 0.05f);
 
     int slot = mActiveSlot.load(std::memory_order_acquire);
     if (slot < 0 || slot >= kNumSlots || !mSlotLoaded[slot].load(std::memory_order_acquire)) {
@@ -525,7 +531,9 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
             }
 
             if (wideStereo) {
-                // True Dual-Source Stereo Binaural: virtual speakers at +/-spreadDeg * cos(el)
+                // Smooth Dual-Source Stereo Binaural: virtual speakers at +/-spreadDeg * cos(el)
+                // Gain smoothly interpolates from 0.50 (Point 8D at 0 deg) to kWideStereoGain (12..60 deg)
+                const float dualGain = 0.50f + (kWideStereoGain - 0.50f) * wideFrac;
                 float elRad = target.elevationDeg * (static_cast<float>(M_PI) / 180.0f);
                 float effSpread = spreadDeg * std::max(0.0f, std::cos(elRad));
                 float azL = wrap360(target.azimuthDeg - effSpread);
@@ -536,8 +544,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
                                                    kMaxIrLength, mSampleRate, pinnaScale);
                 for (int k = 0; k < kMaxIrLength; ++k) {
                     int rev = kMaxIrLength - 1 - k;
-                    mRevIrTargetLL[k] = mTempLeftIr[rev] * kWideStereoGain;
-                    mRevIrTargetLR[k] = mTempRightIr[rev] * kWideStereoGain;
+                    mRevIrTargetLL[k] = mTempLeftIr[rev] * dualGain;
+                    mRevIrTargetLR[k] = mTempRightIr[rev] * dualGain;
                 }
 
                 mHrtfDbs[slot].getInterpolatedHrir(azR, target.elevationDeg,
@@ -545,8 +553,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
                                                    kMaxIrLength, mSampleRate, pinnaScale);
                 for (int k = 0; k < kMaxIrLength; ++k) {
                     int rev = kMaxIrLength - 1 - k;
-                    mRevIrTargetRL[k] = mTempLeftIr[rev] * kWideStereoGain;
-                    mRevIrTargetRR[k] = mTempRightIr[rev] * kWideStereoGain;
+                    mRevIrTargetRL[k] = mTempLeftIr[rev] * dualGain;
+                    mRevIrTargetRR[k] = mTempRightIr[rev] * dualGain;
                 }
             } else {
                 // Point 8D mode: tight single-point spatialized orb
@@ -581,9 +589,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     const float distAlpha = getDistanceLowpassAlpha(target.distance);
     const float targetElevNorm = std::clamp(target.elevationDeg / 90.0f, -1.0f, 1.0f);
     const float targetEnhMix = mEnhancedElevation.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
-    const float targetSideMix = wideStereo
-        ? 0.0f
-        : (kStereoSideBlend * std::clamp(1.1f - target.distance * 0.12f, 0.5f, 1.0f));
+    const float targetSideMix = (1.0f - wideFrac) *
+        (kStereoSideBlend * std::clamp(1.1f - target.distance * 0.12f, 0.5f, 1.0f));
     const float targetKemarChar = (slot == 0) ? 1.0f : 0.0f;
     const float targetBassAnchor = mBassAnchor.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
 
@@ -752,11 +759,12 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         const float roomMix = mSmoothedRoomWet * distRoomScale * datasetRoomFactor;
         const float roomHeadroom = 1.0f / (1.0f + 0.22f * roomMix);
 
-        // Recombine anchored stereo sub-bass (< 100 Hz) if Bass Anchor is enabled
-        const float subRecombineL = subL * anchor * distGain;
-        const float subRecombineR = subR * anchor * distGain;
-        float wetL = (spatialL + (side * mSmoothedSideMix) + (mRoomLpL * roomMix)) * roomHeadroom + subRecombineL;
-        float wetR = (spatialR - (side * mSmoothedSideMix) + (mRoomLpR * roomMix)) * roomHeadroom + subRecombineR;
+        // Recombine anchored stereo sub-bass (< 100 Hz) with matched headroom so extreme Bass Anchor + 60 deg spread + Hall never pumps the limiter
+        const float anchorHeadroom = 1.0f / (1.0f + 0.08f * anchor);
+        const float subRecombineL = subL * anchor * distGain * roomHeadroom * anchorHeadroom;
+        const float subRecombineR = subR * anchor * distGain * roomHeadroom * anchorHeadroom;
+        float wetL = (spatialL + (side * mSmoothedSideMix) + (mRoomLpL * roomMix)) * roomHeadroom * anchorHeadroom + subRecombineL;
+        float wetR = (spatialR - (side * mSmoothedSideMix) + (mRoomLpR * roomMix)) * roomHeadroom * anchorHeadroom + subRecombineR;
 
         const float targetBypassMix = active ? 1.0f : 0.0f;
         const float bypassStep = 1.0f / static_cast<float>(std::max(1, mBypassCrossfadeFramesTotal));

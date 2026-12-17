@@ -367,8 +367,14 @@ class MainActivity : ComponentActivity() {
         appContainer.updateManager.resumePendingInstallIfPermitted()
     }
 
+    override fun onPause() {
+        super.onPause()
+        appContainer.settingsStore.flushSync()
+    }
+
     override fun onStop() {
         super.onStop()
+        appContainer.settingsStore.flushSync()
         playbackViewModel.savePositionNow()
     }
 }

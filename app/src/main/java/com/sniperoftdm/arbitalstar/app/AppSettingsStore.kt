@@ -1,12 +1,19 @@
 package com.sniperoftdm.arbitalstar.app
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 @Immutable
@@ -173,9 +180,55 @@ data class AppSettings(
 class AppSettingsStore(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pendingCommitJob: Job? = null
 
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+
+    /**
+     * Atomically flushes all critical DSP & user preferences to disk via SharedPreferences.commit()
+     * (which writes to a backup XML, fsyncs, and atomically replaces the settings file so a process
+     * kill mid-write never loses knob values or resets everything).
+     */
+    fun flushSync() {
+        pendingCommitJob?.cancel()
+        val s = _settings.value
+        runCatching {
+            prefs.edit()
+                .putFloat(KEY_AUDIO_BALANCE, s.audioBalance)
+                .putFloat(KEY_PLAYBACK_SPEED, s.playbackSpeed)
+                .putBoolean(KEY_NORMALIZATION, s.normalizationEnabled)
+                .putBoolean(KEY_AUDIO_GLAZE, s.audioGlazeEnabled)
+                .putString(KEY_HRTF_EAR_PROFILE, s.hrtfEarProfile.name)
+                .putString(KEY_HRTF_DATASET, s.hrtfDataset.name)
+                .putBoolean(KEY_WIDE_STEREO_SPATIAL, s.wideStereoSpatial)
+                .putFloat(KEY_STEREO_SPREAD_DEG, s.stereoSpreadDeg)
+                .putString(KEY_SPATIAL_ROOM_MODE, s.spatialRoomMode.name)
+                .putFloat(KEY_ROOM_SIZE, s.roomSize)
+                .putFloat(KEY_ROOM_DAMPING, s.roomDamping)
+                .putBoolean(KEY_BASS_ANCHOR, s.bassAnchorEnabled)
+                .putBoolean(KEY_EQ_ENABLED, s.eqEnabled)
+                .putString(KEY_EQ_BAND_GAINS, s.eqBandGainsDb.joinToString(","))
+                .putString(KEY_EQ_PRESET_NAME, s.eqPresetName)
+                .putBoolean(KEY_GAPLESS_PLAYBACK, s.gaplessPlaybackEnabled)
+                .putString(KEY_UI_THEME_STYLE, s.uiThemeStyle.name)
+                .commit()
+        }
+    }
+
+    private fun scheduleDebouncedCommit() {
+        pendingCommitJob?.cancel()
+        pendingCommitJob = persistScope.launch {
+            delay(160L)
+            flushSync()
+        }
+    }
+
+    private fun SharedPreferences.Editor.commitAtomic() {
+        // commit() guarantees an atomic write-and-fsync so killing the app right after a toggle never loses it
+        commit()
+    }
 
     fun setShowAudioQualityBadge(show: Boolean) {
         prefs.edit().putBoolean(KEY_SHOW_QUALITY_BADGE, show).apply()
@@ -188,24 +241,28 @@ class AppSettingsStore(context: Context) {
     }
 
     fun setAudioBalance(balance: Float) {
+        if (!balance.isFinite()) return
         val clamped = balance.coerceIn(-1f, 1f)
         prefs.edit().putFloat(KEY_AUDIO_BALANCE, clamped).apply()
         _settings.value = _settings.value.copy(audioBalance = clamped)
+        scheduleDebouncedCommit()
     }
 
     fun setPlaybackSpeed(speed: Float) {
+        if (!speed.isFinite()) return
         val clamped = speed.coerceIn(0.5f, 2.0f)
         prefs.edit().putFloat(KEY_PLAYBACK_SPEED, clamped).apply()
         _settings.value = _settings.value.copy(playbackSpeed = clamped)
+        scheduleDebouncedCommit()
     }
 
     fun setNormalizationEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_NORMALIZATION, enabled).apply()
+        prefs.edit().putBoolean(KEY_NORMALIZATION, enabled).commitAtomic()
         _settings.value = _settings.value.copy(normalizationEnabled = enabled)
     }
 
     fun setAudioGlazeEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_AUDIO_GLAZE, enabled).apply()
+        prefs.edit().putBoolean(KEY_AUDIO_GLAZE, enabled).commitAtomic()
         _settings.value = _settings.value.copy(audioGlazeEnabled = enabled)
     }
 
@@ -241,11 +298,12 @@ class AppSettingsStore(context: Context) {
         prefs.edit()
             .putBoolean(KEY_WIDE_STEREO_SPATIAL, enabled)
             .putFloat(KEY_STEREO_SPREAD_DEG, spread)
-            .apply()
+            .commitAtomic()
         _settings.value = _settings.value.copy(wideStereoSpatial = enabled, stereoSpreadDeg = spread)
     }
 
     fun setStereoSpreadDeg(spreadDeg: Float) {
+        if (!spreadDeg.isFinite()) return
         val clamped = spreadDeg.coerceIn(0f, 60f)
         val wide = clamped >= 1f
         prefs.edit()
@@ -253,6 +311,7 @@ class AppSettingsStore(context: Context) {
             .putBoolean(KEY_WIDE_STEREO_SPATIAL, wide)
             .apply()
         _settings.value = _settings.value.copy(stereoSpreadDeg = clamped, wideStereoSpatial = wide)
+        scheduleDebouncedCommit()
     }
 
     fun setSpatialRoomMode(mode: SpatialRoomMode) {
@@ -270,7 +329,7 @@ class AppSettingsStore(context: Context) {
             .putString(KEY_SPATIAL_ROOM_MODE, mode.name)
             .putFloat(KEY_ROOM_SIZE, defSize)
             .putFloat(KEY_ROOM_DAMPING, defDamp)
-            .apply()
+            .commitAtomic()
         _settings.value = _settings.value.copy(
             spatialRoomMode = mode,
             roomSize = defSize,
@@ -279,28 +338,33 @@ class AppSettingsStore(context: Context) {
     }
 
     fun setRoomSize(size: Float) {
+        if (!size.isFinite()) return
         val clamped = size.coerceIn(0.50f, 2.20f)
         prefs.edit().putFloat(KEY_ROOM_SIZE, clamped).apply()
         _settings.value = _settings.value.copy(roomSize = clamped)
+        scheduleDebouncedCommit()
     }
 
     fun setRoomDamping(damping: Float) {
+        if (!damping.isFinite()) return
         val clamped = damping.coerceIn(0.15f, 0.60f)
         prefs.edit().putFloat(KEY_ROOM_DAMPING, clamped).apply()
         _settings.value = _settings.value.copy(roomDamping = clamped)
+        scheduleDebouncedCommit()
     }
 
     fun setBassAnchorEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BASS_ANCHOR, enabled).apply()
+        prefs.edit().putBoolean(KEY_BASS_ANCHOR, enabled).commitAtomic()
         _settings.value = _settings.value.copy(bassAnchorEnabled = enabled)
     }
 
     fun setEqEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_EQ_ENABLED, enabled).apply()
+        prefs.edit().putBoolean(KEY_EQ_ENABLED, enabled).commitAtomic()
         _settings.value = _settings.value.copy(eqEnabled = enabled)
     }
 
     fun setEqBandGain(bandIndex: Int, gainDb: Float) {
+        if (!gainDb.isFinite()) return
         val current = _settings.value.eqBandGainsDb.toMutableList()
         while (current.size < 5) current.add(0f)
         if (bandIndex !in current.indices) return
@@ -311,15 +375,19 @@ class AppSettingsStore(context: Context) {
             .putString(KEY_EQ_PRESET_NAME, "Custom")
             .apply()
         _settings.value = _settings.value.copy(eqBandGainsDb = current, eqPresetName = "Custom")
+        scheduleDebouncedCommit()
     }
 
     fun setEqProfile(enabled: Boolean, gainsDb: List<Float>, presetName: String) {
-        val normalized = List(5) { idx -> gainsDb.getOrElse(idx) { 0f }.coerceIn(-12f, 12f) }
+        val normalized = List(5) { idx ->
+            val v = gainsDb.getOrElse(idx) { 0f }
+            if (v.isFinite()) v.coerceIn(-12f, 12f) else 0f
+        }
         prefs.edit()
             .putBoolean(KEY_EQ_ENABLED, enabled)
             .putString(KEY_EQ_BAND_GAINS, normalized.joinToString(","))
             .putString(KEY_EQ_PRESET_NAME, presetName)
-            .apply()
+            .commitAtomic()
         _settings.value = _settings.value.copy(
             eqEnabled = enabled,
             eqBandGainsDb = normalized,
@@ -438,64 +506,81 @@ class AppSettingsStore(context: Context) {
         )
     }
 
+    private fun safeBoolean(key: String, def: Boolean): Boolean =
+        runCatching { prefs.getBoolean(key, def) }.getOrDefault(def)
+
+    private fun safeFloat(key: String, def: Float): Float =
+        runCatching { prefs.getFloat(key, def) }.getOrDefault(def).let { if (it.isFinite()) it else def }
+
+    private fun safeInt(key: String, def: Int): Int =
+        runCatching { prefs.getInt(key, def) }.getOrDefault(def)
+
+    private fun safeLong(key: String, def: Long): Long =
+        runCatching { prefs.getLong(key, def) }.getOrDefault(def)
+
+    private fun safeString(key: String, def: String?): String? =
+        runCatching { prefs.getString(key, def) }.getOrDefault(def)
+
     private fun load(): AppSettings {
-        val showQuality = prefs.getBoolean(KEY_SHOW_QUALITY_BADGE, true)
-        val randomize = prefs.getBoolean(KEY_RANDOMIZE_WHEEL, false)
-        val balance = prefs.getFloat(KEY_AUDIO_BALANCE, 0f).coerceIn(-1f, 1f)
-        val speed = prefs.getFloat(KEY_PLAYBACK_SPEED, 1f).coerceIn(0.5f, 2.0f)
-        val normalization = prefs.getBoolean(KEY_NORMALIZATION, false)
-        val audioGlaze = prefs.getBoolean(KEY_AUDIO_GLAZE, true)
-        val minDurationSec = prefs.getInt(KEY_MIN_TRACK_DURATION_SEC, 0).coerceIn(0, 300)
-        val hasVerifiedLocalLibrary = prefs.getBoolean(KEY_HAS_VERIFIED_LOCAL_LIBRARY, false)
-        val barStyleName = prefs.getString(KEY_PROGRESS_BAR_STYLE, ProgressBarStyle.ADAPTIVE_WAVEFORM.name)
+        val showQuality = safeBoolean(KEY_SHOW_QUALITY_BADGE, true)
+        val randomize = safeBoolean(KEY_RANDOMIZE_WHEEL, false)
+        val balance = safeFloat(KEY_AUDIO_BALANCE, 0f).coerceIn(-1f, 1f)
+        val speed = safeFloat(KEY_PLAYBACK_SPEED, 1f).coerceIn(0.5f, 2.0f)
+        val normalization = safeBoolean(KEY_NORMALIZATION, false)
+        val audioGlaze = safeBoolean(KEY_AUDIO_GLAZE, true)
+        val minDurationSec = safeInt(KEY_MIN_TRACK_DURATION_SEC, 0).coerceIn(0, 300)
+        val hasVerifiedLocalLibrary = safeBoolean(KEY_HAS_VERIFIED_LOCAL_LIBRARY, false)
+        val barStyleName = safeString(KEY_PROGRESS_BAR_STYLE, ProgressBarStyle.ADAPTIVE_WAVEFORM.name)
         val barStyle = runCatching { ProgressBarStyle.valueOf(barStyleName ?: "") }
             .getOrDefault(ProgressBarStyle.ADAPTIVE_WAVEFORM)
-        val earProfileName = prefs.getString(KEY_HRTF_EAR_PROFILE, HrtfEarProfile.BALANCED.name)
+        val earProfileName = safeString(KEY_HRTF_EAR_PROFILE, HrtfEarProfile.BALANCED.name)
         val earProfile = runCatching { HrtfEarProfile.valueOf(earProfileName ?: "") }
             .getOrDefault(HrtfEarProfile.BALANCED)
-        val datasetName = prefs.getString(KEY_HRTF_DATASET, HrtfDataset.MIT_KEMAR_DF.name)
+        val datasetName = safeString(KEY_HRTF_DATASET, HrtfDataset.MIT_KEMAR_DF.name)
         val hrtfDataset = runCatching { HrtfDataset.valueOf(datasetName ?: "") }
             .getOrDefault(HrtfDataset.MIT_KEMAR_DF)
-        val extPath = prefs.getString(KEY_EXT_HRTF_PATH, null)?.takeIf { it.isNotBlank() }
-        val extName = prefs.getString(KEY_EXT_HRTF_NAME, null)?.takeIf { it.isNotBlank() }
-        val wideStereoSpatial = prefs.getBoolean(KEY_WIDE_STEREO_SPATIAL, true)
-        val stereoSpreadDeg = prefs.getFloat(KEY_STEREO_SPREAD_DEG, if (wideStereoSpatial) 30f else 0f).coerceIn(0f, 60f)
-        val roomModeName = prefs.getString(KEY_SPATIAL_ROOM_MODE, SpatialRoomMode.STUDIO.name)
+        val extPath = safeString(KEY_EXT_HRTF_PATH, null)?.takeIf { it.isNotBlank() }
+        val extName = safeString(KEY_EXT_HRTF_NAME, null)?.takeIf { it.isNotBlank() }
+        val wideStereoSpatial = safeBoolean(KEY_WIDE_STEREO_SPATIAL, true)
+        val stereoSpreadDeg = safeFloat(KEY_STEREO_SPREAD_DEG, if (wideStereoSpatial) 30f else 0f).coerceIn(0f, 60f)
+        val roomModeName = safeString(KEY_SPATIAL_ROOM_MODE, SpatialRoomMode.STUDIO.name)
         val spatialRoomMode = runCatching { SpatialRoomMode.valueOf(roomModeName ?: "") }
             .getOrDefault(SpatialRoomMode.STUDIO)
-        val roomSize = prefs.getFloat(KEY_ROOM_SIZE, 1.0f).coerceIn(0.50f, 2.20f)
-        val roomDamping = prefs.getFloat(KEY_ROOM_DAMPING, 0.34f).coerceIn(0.15f, 0.60f)
-        val bassAnchorEnabled = prefs.getBoolean(KEY_BASS_ANCHOR, false)
-        val eqEnabled = prefs.getBoolean(KEY_EQ_ENABLED, false)
+        val roomSize = safeFloat(KEY_ROOM_SIZE, 1.0f).coerceIn(0.50f, 2.20f)
+        val roomDamping = safeFloat(KEY_ROOM_DAMPING, 0.34f).coerceIn(0.15f, 0.60f)
+        val bassAnchorEnabled = safeBoolean(KEY_BASS_ANCHOR, false)
+        val eqEnabled = safeBoolean(KEY_EQ_ENABLED, false)
         val eqBandGainsDb = run {
-            val raw = prefs.getString(KEY_EQ_BAND_GAINS, null)
-            val parsed = raw?.split(',')?.mapNotNull { it.trim().toFloatOrNull()?.coerceIn(-12f, 12f) }
+            val raw = safeString(KEY_EQ_BAND_GAINS, null)
+            val parsed = raw?.split(',')?.mapNotNull {
+                it.trim().toFloatOrNull()?.takeIf { f -> f.isFinite() }?.coerceIn(-12f, 12f)
+            }
             if (parsed != null && parsed.size == 5) parsed else listOf(0f, 0f, 0f, 0f, 0f)
         }
-        val eqPresetName = prefs.getString(KEY_EQ_PRESET_NAME, "Flat")?.ifBlank { "Flat" } ?: "Flat"
-        val gaplessEnabled = prefs.getBoolean(KEY_GAPLESS_PLAYBACK, true)
-        val hasSeenOnboarding = prefs.getBoolean(KEY_HAS_SEEN_ONBOARDING, false)
+        val eqPresetName = safeString(KEY_EQ_PRESET_NAME, "Flat")?.ifBlank { "Flat" } ?: "Flat"
+        val gaplessEnabled = safeBoolean(KEY_GAPLESS_PLAYBACK, true)
+        val hasSeenOnboarding = safeBoolean(KEY_HAS_SEEN_ONBOARDING, false)
         val themeStyle = runCatching {
-            UiThemeStyle.valueOf(prefs.getString(KEY_UI_THEME_STYLE, UiThemeStyle.GLASS_CLAY.name) ?: "")
+            UiThemeStyle.valueOf(safeString(KEY_UI_THEME_STYLE, UiThemeStyle.GLASS_CLAY.name) ?: "")
         }.getOrDefault(UiThemeStyle.GLASS_CLAY)
         val lgAccentMode = runCatching {
-            LiquidGlassAccentMode.valueOf(prefs.getString(KEY_LG_ACCENT_MODE, LiquidGlassAccentMode.IOS_SEMANTIC.name) ?: "")
+            LiquidGlassAccentMode.valueOf(safeString(KEY_LG_ACCENT_MODE, LiquidGlassAccentMode.IOS_SEMANTIC.name) ?: "")
         }.getOrDefault(LiquidGlassAccentMode.IOS_SEMANTIC)
         val lgNavStyle = runCatching {
-            LiquidGlassNavStyle.valueOf(prefs.getString(KEY_LG_NAV_STYLE, LiquidGlassNavStyle.ROTARY_WHEEL.name) ?: "")
+            LiquidGlassNavStyle.valueOf(safeString(KEY_LG_NAV_STYLE, LiquidGlassNavStyle.ROTARY_WHEEL.name) ?: "")
         }.getOrDefault(LiquidGlassNavStyle.ROTARY_WHEEL)
-        val lgIslandPill = prefs.getBoolean(KEY_LG_ISLAND_PILL, true)
-        val autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
+        val lgIslandPill = safeBoolean(KEY_LG_ISLAND_PILL, true)
+        val autoCheckUpdates = safeBoolean(KEY_AUTO_CHECK_UPDATES, true)
         val updateInterval = runCatching {
-            UpdateCheckInterval.valueOf(prefs.getString(KEY_UPDATE_CHECK_INTERVAL, UpdateCheckInterval.HOURLY.name) ?: "")
+            UpdateCheckInterval.valueOf(safeString(KEY_UPDATE_CHECK_INTERVAL, UpdateCheckInterval.HOURLY.name) ?: "")
         }.getOrDefault(UpdateCheckInterval.HOURLY)
-        val autoDownloadUpdates = prefs.getBoolean(KEY_AUTO_DOWNLOAD_UPDATES, true)
-        val autoDownloadWifiOnly = prefs.getBoolean(KEY_AUTO_DOWNLOAD_WIFI_ONLY, true)
-        val autoInstallUpdates = prefs.getBoolean(KEY_AUTO_INSTALL_UPDATES, false)
-        val skippedUpdateVersion = prefs.getString(KEY_SKIPPED_UPDATE_VERSION, null)?.takeIf { it.isNotBlank() }
-        val lastUpdateCheckMs = prefs.getLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+        val autoDownloadUpdates = safeBoolean(KEY_AUTO_DOWNLOAD_UPDATES, true)
+        val autoDownloadWifiOnly = safeBoolean(KEY_AUTO_DOWNLOAD_WIFI_ONLY, true)
+        val autoInstallUpdates = safeBoolean(KEY_AUTO_INSTALL_UPDATES, false)
+        val skippedUpdateVersion = safeString(KEY_SKIPPED_UPDATE_VERSION, null)?.takeIf { it.isNotBlank() }
+        val lastUpdateCheckMs = safeLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
-            prefs.getLong(routeColorKey(route), def)
+            safeLong(routeColorKey(route), def)
         }
         return AppSettings(
             showAudioQualityBadge = showQuality,
