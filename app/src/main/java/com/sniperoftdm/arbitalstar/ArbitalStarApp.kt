@@ -20,6 +20,7 @@ class ArbitalStarApp : Application() {
         val aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
         container.artworkLoader.trimCache(aggressive = aggressive)
+        container.artistArtLoader.trimCache(aggressive = aggressive)
         container.waveformExtractor.trimCache(aggressive = aggressive)
     }
 
@@ -27,6 +28,7 @@ class ArbitalStarApp : Application() {
         super.onLowMemory()
         if (!::container.isInitialized) return
         container.artworkLoader.trimCache(aggressive = true)
+        container.artistArtLoader.trimCache(aggressive = true)
         container.waveformExtractor.trimCache(aggressive = true)
     }
 }

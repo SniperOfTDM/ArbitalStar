@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import com.sniperoftdm.arbitalstar.ArbitalStarApp
 import com.sniperoftdm.arbitalstar.MainActivity
@@ -40,10 +41,17 @@ class PlaybackMediaService : Service() {
     private var lastPostedSignature: NotificationSignature? = null
     private var lastNotifyElapsedMs: Long = 0L
     private var pendingRefreshRunnable: Runnable? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        wakeLock = runCatching {
+            val pm = getSystemService(PowerManager::class.java)
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ArbitalStar:PlaybackWakeLock")?.apply {
+                setReferenceCounted(false)
+            }
+        }.getOrNull()
         activeInstance = this
     }
 
@@ -72,7 +80,7 @@ class PlaybackMediaService : Service() {
         ) ?: controller.currentIsPlaying
 
         refreshNotificationOnMain(isPlaying)
-        return START_NOT_STICKY
+        return if (isPlaying) START_STICKY else START_NOT_STICKY
     }
 
     /**
@@ -138,6 +146,7 @@ class PlaybackMediaService : Service() {
         )
 
         if (isPlaying) {
+            acquireWakeLockSafe()
             if (isForeground) {
                 notifySafe(notification)
             } else {
@@ -157,6 +166,7 @@ class PlaybackMediaService : Service() {
                 }
             }
         } else {
+            releaseWakeLockSafe()
             if (isForeground) {
                 stopForegroundCompat(removeNotification = false)
             }
@@ -183,12 +193,29 @@ class PlaybackMediaService : Service() {
 
     override fun onDestroy() {
         cancelPendingRefresh()
+        releaseWakeLockSafe()
         lastPostedSignature = null
         if (activeInstance === this) {
             activeInstance = null
         }
         stopForegroundCompat(removeNotification = true)
         super.onDestroy()
+    }
+
+    private fun acquireWakeLockSafe() {
+        runCatching {
+            // Rolling 60-minute timeout (re-extended on track/state updates) prevents Bluetooth Doze dropouts without ever leaking
+            wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
+        }
+    }
+
+    private fun releaseWakeLockSafe() {
+        runCatching {
+            val wl = wakeLock
+            if (wl != null && wl.isHeld) {
+                wl.release()
+            }
+        }
     }
 
     private fun buildMediaNotification(
@@ -306,5 +333,6 @@ class PlaybackMediaService : Service() {
         private const val CHANNEL_ID = "arbital_now_playing"
         private const val NOTIFICATION_ID = 4201
         private const val MIN_NOTIFY_INTERVAL_MS = 220L
+        private const val WAKE_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
     }
 }

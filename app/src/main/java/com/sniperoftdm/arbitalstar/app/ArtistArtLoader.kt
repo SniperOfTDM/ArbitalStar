@@ -28,6 +28,14 @@ class ArtistArtLoader(context: Context) {
     private val memoryCache = object : LruCache<String, ImageBitmap>(64) {}
     private val failedLookups: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
+    fun trimCache(aggressive: Boolean) {
+        if (aggressive) {
+            memoryCache.evictAll()
+        } else {
+            memoryCache.trimToSize(16)
+        }
+    }
+
     fun getCached(artistName: String): ImageBitmap? {
         val key = normalizeArtistQuery(artistName)
         if (key.isEmpty()) return null

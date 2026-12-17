@@ -3,7 +3,12 @@ package com.sniperoftdm.arbitalstar.extractors
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
+import android.os.Process
 import androidx.core.app.NotificationCompat
 import com.sniperoftdm.arbitalstar.R
 import com.sniperoftdm.arbitalstar.library.LibraryRepository
@@ -49,6 +54,37 @@ class BackgroundWaveformParser(
 ) {
     private val notificationManager =
         context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+    private val powerManager =
+        context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+
+    private enum class ThermalPace(val maxWorkers: Int, val delayMs: Long) {
+        NORMAL(MAX_CONCURRENT_DECODERS, 10L),
+        THROTTLED(1, 160L),
+        HOT_PAUSE(0, 3_000L)
+    }
+
+    private fun evaluateThermalPace(): ThermalPace {
+        val pm = powerManager
+        if (pm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val status = runCatching { pm.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
+            if (status >= PowerManager.THERMAL_STATUS_SEVERE) return ThermalPace.HOT_PAUSE
+            if (status >= PowerManager.THERMAL_STATUS_MODERATE) return ThermalPace.THROTTLED
+        }
+
+        val batteryIntent = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
+        val tempTenthsC = batteryIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0
+        val tempC = tempTenthsC / 10f
+        val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+
+        if (tempC >= HOT_PAUSE_TEMP_C) return ThermalPace.HOT_PAUSE
+        if (tempC >= THROTTLE_TEMP_C) return ThermalPace.THROTTLED
+        if (pm?.isPowerSaveMode == true) return ThermalPace.THROTTLED
+        // While charging and cool, full speed; while unplugged on a warmish phone, gentle single-worker pacing
+        if (plugged == 0 && tempC >= 37.5f) return ThermalPace.THROTTLED
+        return ThermalPace.NORMAL
+    }
 
     private val _state = MutableStateFlow(
         BackgroundWaveformParseState(persistedStats = waveformExtractor.persistedStats())
@@ -101,8 +137,8 @@ class BackgroundWaveformParser(
             val parsed = AtomicInteger(0)
             val skipped = AtomicInteger(0)
             val lowStorageHit = AtomicBoolean(false)
+            val overheatedHit = AtomicBoolean(false)
             val workerCount = MAX_CONCURRENT_DECODERS.coerceAtMost(total)
-            val thermalYieldMs = if (total > 120) 15L else 0L
 
             _state.value = BackgroundWaveformParseState(
                 isRunning = true,
@@ -117,9 +153,38 @@ class BackgroundWaveformParser(
 
             try {
                 coroutineScope {
-                    repeat(workerCount) {
+                    repeat(workerCount) { workerIdx ->
                         launch(Dispatchers.IO) {
-                            while (isActive && !lowStorageHit.get()) {
+                            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                            while (isActive && !lowStorageHit.get() && !overheatedHit.get()) {
+                                // Thermal & battery-saver governor: pause when hot, throttle to 1 worker when warm
+                                var pace = evaluateThermalPace()
+                                if (pace == ThermalPace.HOT_PAUSE) {
+                                    var cooled = false
+                                    repeat(12) {
+                                        if (!isActive) return@launch
+                                        if (workerIdx == 0) {
+                                            _state.value = _state.value.copy(
+                                                currentTitle = "Cooling down (device warm)..."
+                                            )
+                                        }
+                                        delay(3_000L)
+                                        pace = evaluateThermalPace()
+                                        if (pace != ThermalPace.HOT_PAUSE) {
+                                            cooled = true
+                                            return@repeat
+                                        }
+                                    }
+                                    if (!cooled) {
+                                        overheatedHit.set(true)
+                                        break
+                                    }
+                                }
+                                if (workerIdx >= pace.maxWorkers) {
+                                    delay(250L)
+                                    continue
+                                }
+
                                 val idx = nextIdx.getAndIncrement()
                                 if (idx >= total) break
                                 val track = allTracks[idx]
@@ -138,8 +203,9 @@ class BackgroundWaveformParser(
                                         parsed.incrementAndGet()
                                         onTrackParsed(track)
                                     }
-                                    if (thermalYieldMs > 0L) {
-                                        delay(thermalYieldMs)
+                                    val yieldMs = if (total > 120) maxOf(pace.delayMs, 15L) else pace.delayMs
+                                    if (yieldMs > 0L) {
+                                        delay(yieldMs)
                                     }
                                 }
                                 val done = processed.incrementAndGet()
@@ -163,10 +229,13 @@ class BackgroundWaveformParser(
                 val finalStats = waveformExtractor.persistedStats()
                 val pFinal = parsed.get()
                 val sFinal = skipped.get()
-                val summary = if (lowStorageHit.get()) {
-                    "Stopped · Low device storage ($pFinal saved safely)"
-                } else {
-                    "Done · $pFinal parsed, $sFinal already saved ($total total)"
+                val summary = when {
+                    overheatedHit.get() ->
+                        "Paused · Phone got warm ($pFinal saved safely — tap Auto Parse to resume when cool)"
+                    lowStorageHit.get() ->
+                        "Stopped · Low device storage ($pFinal saved safely)"
+                    else ->
+                        "Done · $pFinal parsed, $sFinal already saved ($total total)"
                 }
                 _state.value = BackgroundWaveformParseState(
                     isRunning = false,
@@ -240,6 +309,8 @@ class BackgroundWaveformParser(
     companion object {
         private const val MAX_CONCURRENT_DECODERS = 3
         private const val MIN_FREE_STORAGE_BYTES = 8L * 1024L * 1024L // 8 MB safety margin
+        private const val THROTTLE_TEMP_C = 39.5f
+        private const val HOT_PAUSE_TEMP_C = 43.0f
         private const val CHANNEL_ID = "arbitalstar_waveform_parse"
         private const val NOTIF_ID = 4409
     }
