@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -40,13 +41,22 @@ class DefaultLibraryRepository(
 
     private val filterFlow = MutableStateFlow(initialFilter)
     private val manualRescanTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val _scanState = MutableStateFlow(LibraryScanState())
+    override val scanState: StateFlow<LibraryScanState> = _scanState.asStateFlow()
 
     private val scannedTracks: StateFlow<List<Track>> = combine(
         scanner.observeChanges(),
         filterFlow,
         manualRescanTrigger.onStart { emit(Unit) }
     ) { _, filter, _ ->
-        scanner.scanTracks(filter)
+        _scanState.value = LibraryScanState(isScanning = true, scannedCount = 0)
+        try {
+            scanner.scanTracks(filter) { count ->
+                _scanState.value = LibraryScanState(isScanning = true, scannedCount = count)
+            }
+        } finally {
+            _scanState.value = _scanState.value.copy(isScanning = false)
+        }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val rawTracks: StateFlow<List<Track>> = if (overridesStore != null) {

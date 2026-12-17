@@ -11,11 +11,18 @@ import com.sniperoftdm.arbitalstar.library.model.SortDirection
 import com.sniperoftdm.arbitalstar.library.model.Track
 import com.sniperoftdm.arbitalstar.library.model.TrackSort
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+
+data class LibraryScanState(
+    val isScanning: Boolean = false,
+    val scannedCount: Int = 0
+)
 
 /**
  * Flow-based public API for accessing and managing the local music library.
  */
 interface LibraryRepository {
+    val scanState: StateFlow<LibraryScanState>
     fun observeTracks(
         sort: TrackSort = TrackSort.TITLE,
         direction: SortDirection = SortDirection.ASCENDING

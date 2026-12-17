@@ -157,6 +157,7 @@ fun LibraryScreen(
     val searchQuery by libraryViewModel.searchQuery.collectAsStateWithLifecycle()
     val searchResult by libraryViewModel.searchResult.collectAsStateWithLifecycle()
     val resolvedDetail by libraryViewModel.resolvedDetail.collectAsStateWithLifecycle()
+    val scanState by libraryViewModel.scanState.collectAsStateWithLifecycle()
 
     val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
     val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
@@ -232,6 +233,32 @@ fun LibraryScreen(
                     libraryViewModel.clearSearch()
                 }
             )
+
+            if (scanState.isScanning) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(13.dp),
+                        strokeWidth = 1.8.dp,
+                        color = accent
+                    )
+                    Text(
+                        text = if (scanState.scannedCount > 0) {
+                            "Scanning library · ${scanState.scannedCount} tracks found..."
+                        } else {
+                            "Scanning local music library..."
+                        },
+                        color = accent.copy(alpha = 0.90f),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
 
             // Segmented Tab Switch with Sliding Clay Indicator
             LibrarySegmentedTabs(

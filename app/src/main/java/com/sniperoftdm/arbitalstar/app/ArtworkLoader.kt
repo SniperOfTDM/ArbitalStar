@@ -141,51 +141,94 @@ class ArtworkLoader(
     }
 
     private fun decodeFromContentUri(uri: Uri): Bitmap? {
-        return runCatching {
+        return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, bounds)
             }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val opts = BitmapFactory.Options().apply {
-                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, opts)
-            }
-        }.getOrNull()
+            val sample = computeSampleSize(bounds.outWidth, bounds.outHeight)
+            decodeUriWithSample(uri, sample, Bitmap.Config.ARGB_8888)
+        } catch (_: OutOfMemoryError) {
+            trimCache(aggressive = true)
+            runCatching { decodeUriWithSample(uri, 16, Bitmap.Config.RGB_565) }.getOrNull()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun decodeUriWithSample(uri: Uri, sample: Int, config: Bitmap.Config): Bitmap? {
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample.coerceAtLeast(1)
+            inPreferredConfig = config
+        }
+        return context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        }
     }
 
     private fun decodeFromBytes(bytes: ByteArray): Bitmap? {
-        return runCatching {
+        if (bytes.isEmpty() || bytes.size > MAX_RAW_ART_BYTES) return null
+        return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val sample = computeSampleSize(bounds.outWidth, bounds.outHeight)
             val opts = BitmapFactory.Options().apply {
-                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight)
+                inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        }.getOrNull()
+        } catch (_: OutOfMemoryError) {
+            trimCache(aggressive = true)
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = 16
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            } catch (_: Throwable) {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun decodeFromFile(file: File): Bitmap? {
-        return runCatching {
+        if (!file.isFile || file.length() <= 0L || file.length() > MAX_RAW_ART_BYTES) return null
+        return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val sample = computeSampleSize(bounds.outWidth, bounds.outHeight)
             val opts = BitmapFactory.Options().apply {
-                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight)
+                inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             BitmapFactory.decodeFile(file.absolutePath, opts)
-        }.getOrNull()
+        } catch (_: OutOfMemoryError) {
+            trimCache(aggressive = true)
+            try {
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = 16
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeFile(file.absolutePath, opts)
+            } catch (_: Throwable) {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun computeSampleSize(width: Int, height: Int): Int {
         var sample = 1
         var w = width
         var h = height
-        while (max(w, h) > MAX_DIM_PX * 2) {
+        // Ensure even 8000x8000 px album art downsamples cleanly to <= 512 px (~1 MB RAM)
+        while (max(w, h) > MAX_DIM_PX) {
             sample *= 2
             w /= 2
             h /= 2
@@ -237,6 +280,7 @@ class ArtworkLoader(
 
     companion object {
         private const val MAX_DIM_PX = 512
+        private const val MAX_RAW_ART_BYTES = 32 * 1024 * 1024
     }
 }
 

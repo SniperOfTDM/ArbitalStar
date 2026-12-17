@@ -142,6 +142,8 @@ class LibraryViewModel(
     val playlists: StateFlow<List<Playlist>> = libraryRepository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
+    val scanState: StateFlow<com.sniperoftdm.arbitalstar.library.LibraryScanState> = libraryRepository.scanState
+
     val folders: StateFlow<List<MusicFolder>> = tracks.map { list ->
         list.groupBy { track ->
             if (track.filePath.isBlank()) {

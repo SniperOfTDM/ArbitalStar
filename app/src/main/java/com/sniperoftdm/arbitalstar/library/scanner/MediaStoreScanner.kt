@@ -5,6 +5,7 @@ import android.database.ContentObserver
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.provider.MediaStore
 import com.sniperoftdm.arbitalstar.library.model.LibraryFilter
 import com.sniperoftdm.arbitalstar.library.model.Track
@@ -13,6 +14,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 /**
  * Scans device audio tracks from Android MediaStore and exposes change notifications as a Flow.
@@ -41,7 +43,14 @@ class MediaStoreScanner(
         }
     }
 
-    suspend fun scanTracks(filter: LibraryFilter = LibraryFilter()): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun scanTracks(
+        filter: LibraryFilter = LibraryFilter(),
+        onProgress: ((scannedCount: Int) -> Unit)? = null
+    ): List<Track> = withContext(Dispatchers.IO) {
+        // Keep library scanning at background priority so huge scans never stutter active audio playback
+        val prevPriority = runCatching { Process.getThreadPriority(Process.myTid()) }.getOrNull()
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+        try {
         val projection = buildProjection()
         val selection = buildString {
             append("${MediaStore.Audio.Media.IS_MUSIC} != 0")
@@ -60,6 +69,8 @@ class MediaStoreScanner(
                 "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
             )
         } catch (_: SecurityException) {
+            null
+        } catch (_: Exception) {
             null
         }
 
@@ -88,7 +99,13 @@ class MediaStoreScanner(
                 -1
             }
 
+            var scanned = 0
             while (c.moveToNext()) {
+                scanned++
+                if (scanned % 120 == 0) {
+                    onProgress?.invoke(results.size)
+                    yield()
+                }
                 val id = c.getLong(idIdx)
                 val filePath = if (dataIdx >= 0) c.getString(dataIdx).orEmpty() else ""
 
@@ -131,7 +148,13 @@ class MediaStoreScanner(
                 )
             }
         }
+        onProgress?.invoke(results.size)
         results
+        } finally {
+            if (prevPriority != null) {
+                runCatching { Process.setThreadPriority(prevPriority) }
+            }
+        }
     }
 
     private fun passesPathFilter(path: String, filter: LibraryFilter): Boolean {
