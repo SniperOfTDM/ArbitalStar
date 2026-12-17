@@ -200,44 +200,52 @@ class ArbitalExtensionsManager(context: Context) {
             val safeId = sanitizeId(id)
             val targetFile = File(targetDir, "$safeId.bin")
 
-            // Reuse verified file if already present
-            if (targetFile.exists() && isValidHrtfBin(targetFile) &&
-                (expectedSha256.isNullOrBlank() || sha256(targetFile).equals(expectedSha256, ignoreCase = true))
-            ) {
-                onProgress?.invoke(1f)
-                val hdr = readHrtfHeader(targetFile)
-                if (!toTempCache) saveInstalledMetadata(safeId, displayName, license)
-                return@runCatching InstalledHrtfPack(
-                    id = safeId,
-                    name = displayName,
-                    filePath = targetFile.absolutePath,
-                    directions = hdr.first,
-                    taps = hdr.second,
-                    sampleRate = hdr.third,
-                    sizeBytes = targetFile.length(),
-                    license = license
-                )
+            // Reuse verified file if already present; purge if corrupted/mismatched
+            if (targetFile.exists()) {
+                val cachedValid = isValidHrtfBin(targetFile) &&
+                    (expectedSha256.isNullOrBlank() || sha256(targetFile).equals(expectedSha256, ignoreCase = true))
+                if (cachedValid) {
+                    onProgress?.invoke(1f)
+                    val hdr = readHrtfHeader(targetFile)
+                    if (!toTempCache) saveInstalledMetadata(safeId, displayName, license)
+                    return@runCatching InstalledHrtfPack(
+                        id = safeId,
+                        name = displayName,
+                        filePath = targetFile.absolutePath,
+                        directions = hdr.first,
+                        taps = hdr.second,
+                        sampleRate = hdr.third,
+                        sizeBytes = targetFile.length(),
+                        license = license
+                    )
+                } else {
+                    runCatching { targetFile.delete() }
+                }
             }
 
             val url = normalizeBaseUrl(baseUrl) + relativePath.trimStart('/')
             val tmpPart = File(targetDir, "$safeId.bin.tmp")
-            httpDownloadToFile(url, tmpPart, onProgress)
+            runCatching { tmpPart.delete() }
+            try {
+                httpDownloadToFile(url, tmpPart, onProgress)
 
-            if (!isValidHrtfBin(tmpPart)) {
-                tmpPart.delete()
-                error("Downloaded file is not a valid ArbitalStar HRTF binary")
-            }
-            if (!expectedSha256.isNullOrBlank()) {
-                val actual = sha256(tmpPart)
-                if (!actual.equals(expectedSha256, ignoreCase = true)) {
-                    tmpPart.delete()
-                    error("SHA-256 verification failed for $displayName")
+                if (!expectedSha256.isNullOrBlank()) {
+                    val actual = sha256(tmpPart)
+                    if (!actual.equals(expectedSha256, ignoreCase = true)) {
+                        error("SHA-256 verification failed for $displayName")
+                    }
                 }
-            }
-            if (targetFile.exists()) targetFile.delete()
-            if (!tmpPart.renameTo(targetFile)) {
-                tmpPart.copyTo(targetFile, overwrite = true)
-                tmpPart.delete()
+                if (!isValidHrtfBin(tmpPart)) {
+                    error("Downloaded file is not a valid ArbitalStar HRTF binary")
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!tmpPart.renameTo(targetFile)) {
+                    tmpPart.copyTo(targetFile, overwrite = true)
+                    tmpPart.delete()
+                }
+            } catch (e: Throwable) {
+                runCatching { tmpPart.delete() }
+                throw e
             }
 
             val hdr = readHrtfHeader(targetFile)
@@ -330,32 +338,49 @@ class ArbitalExtensionsManager(context: Context) {
             runCatching {
                 val safeId = "local_${sanitizeId(displayName.ifBlank { "custom_hrtf" })}_${System.currentTimeMillis() % 10000}"
                 val tmp = File(hrtfDir, "$safeId.bin.tmp")
-                appContext.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(tmp).use { output -> input.copyTo(output) }
-                } ?: error("Could not read selected file")
+                try {
+                    appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(tmp).use { output ->
+                            val buf = ByteArray(16_384)
+                            var copied = 0L
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                copied += n
+                                if (copied > MAX_HRTF_FILE_BYTES) {
+                                    error("Selected HRTF file exceeds maximum supported size (32 MB)")
+                                }
+                                output.write(buf, 0, n)
+                            }
+                            output.flush()
+                        }
+                    } ?: error("Could not read selected file")
 
-                if (!isValidHrtfBin(tmp)) {
-                    tmp.delete()
-                    error("Selected file is not a valid ArbitalStar .bin HRTF dataset")
+                    if (!isValidHrtfBin(tmp)) {
+                        error("Selected file is not a valid ArbitalStar .bin HRTF dataset")
+                    }
+                    val dst = File(hrtfDir, "$safeId.bin")
+                    if (!tmp.renameTo(dst)) {
+                        tmp.copyTo(dst, overwrite = true)
+                        tmp.delete()
+                    }
+                    val cleanName = displayName.removeSuffix(".bin").ifBlank { "Custom HRTF" }
+                    saveInstalledMetadata(safeId, cleanName, "Local File")
+                    val hdr = readHrtfHeader(dst)
+                    InstalledHrtfPack(
+                        id = safeId,
+                        name = cleanName,
+                        filePath = dst.absolutePath,
+                        directions = hdr.first,
+                        taps = hdr.second,
+                        sampleRate = hdr.third,
+                        sizeBytes = dst.length(),
+                        license = "Local File"
+                    )
+                } catch (e: Throwable) {
+                    runCatching { tmp.delete() }
+                    throw e
                 }
-                val dst = File(hrtfDir, "$safeId.bin")
-                if (!tmp.renameTo(dst)) {
-                    tmp.copyTo(dst, overwrite = true)
-                    tmp.delete()
-                }
-                val cleanName = displayName.removeSuffix(".bin").ifBlank { "Custom HRTF" }
-                saveInstalledMetadata(safeId, cleanName, "Local File")
-                val hdr = readHrtfHeader(dst)
-                InstalledHrtfPack(
-                    id = safeId,
-                    name = cleanName,
-                    filePath = dst.absolutePath,
-                    directions = hdr.first,
-                    taps = hdr.second,
-                    sampleRate = hdr.third,
-                    sizeBytes = dst.length(),
-                    license = "Local File"
-                )
             }
         }
 
@@ -618,13 +643,41 @@ class ArbitalExtensionsManager(context: Context) {
         )
     }
 
-    private fun httpGetString(urlString: String): String {
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12_000
-            readTimeout = 18_000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "ArbitalStar-Android/1.2")
+    private fun validateDownloadUrl(url: URL) {
+        val scheme = url.protocol.lowercase()
+        val host = url.host.lowercase()
+        val isLocalTest = host == "localhost" || host == "127.0.0.1"
+        if (scheme != "https" && !(scheme == "http" && isLocalTest)) {
+            throw SecurityException("Refusing insecure non-HTTPS extension URL: ${url.protocol}")
         }
+    }
+
+    private fun openValidatedConnection(urlString: String, connectTimeoutMs: Int, readTimeoutMs: Int): HttpURLConnection {
+        var current = URL(urlString)
+        repeat(6) {
+            validateDownloadUrl(current)
+            val conn = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "ArbitalStar-Android/1.4")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) error("Redirect missing Location header")
+                current = URL(current, location)
+            } else {
+                return conn
+            }
+        }
+        error("Too many redirects while downloading extension")
+    }
+
+    private fun httpGetString(urlString: String): String {
+        val conn = openValidatedConnection(urlString, connectTimeoutMs = 12_000, readTimeoutMs = 18_000)
         try {
             val code = conn.responseCode
             if (code !in 200..299) error("HTTP $code for $urlString")
@@ -635,16 +688,14 @@ class ArbitalExtensionsManager(context: Context) {
     }
 
     private fun httpDownloadToFile(urlString: String, dst: File, onProgress: ((Float) -> Unit)?) {
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "ArbitalStar-Android/1.2")
-        }
+        val conn = openValidatedConnection(urlString, connectTimeoutMs = 15_000, readTimeoutMs = 30_000)
         try {
             val code = conn.responseCode
             if (code !in 200..299) error("HTTP $code for $urlString")
             val total = conn.contentLengthLong
+            if (total > MAX_HRTF_FILE_BYTES) {
+                error("Extension file exceeds maximum allowed size (32 MB)")
+            }
             var readTotal = 0L
             val buf = ByteArray(16_384)
             conn.inputStream.use { input ->
@@ -652,15 +703,26 @@ class ArbitalExtensionsManager(context: Context) {
                     while (true) {
                         val n = input.read(buf)
                         if (n <= 0) break
-                        output.write(buf, 0, n)
                         readTotal += n
+                        if (readTotal > MAX_HRTF_FILE_BYTES) {
+                            error("Extension download exceeded maximum allowed size (32 MB)")
+                        }
+                        output.write(buf, 0, n)
                         if (total > 0L) {
                             onProgress?.invoke((readTotal.toFloat() / total.toFloat()).coerceIn(0f, 1f))
                         }
                     }
+                    output.flush()
+                    runCatching { output.fd.sync() }
                 }
             }
+            if (readTotal <= 0L || (total > 0L && readTotal != total)) {
+                error("Download incomplete ($readTotal / ${total.coerceAtLeast(0L)} bytes)")
+            }
             onProgress?.invoke(1f)
+        } catch (e: Throwable) {
+            runCatching { dst.delete() }
+            throw e
         } finally {
             conn.disconnect()
         }
@@ -676,11 +738,12 @@ class ArbitalExtensionsManager(context: Context) {
     }
 
     private fun isValidHrtfBin(file: File): Boolean {
-        if (!file.exists() || file.length() < 12) return false
+        val len = file.length()
+        if (!file.isFile || len < 12L || len > MAX_HRTF_FILE_BYTES) return false
         val (count, taps, sr) = readHrtfHeader(file)
-        if (count !in 1..20_000 || taps !in 32..512 || sr !in 8000..192_000) return false
+        if (count !in 1..20_000 || taps !in 32..256 || sr !in 8000..384_000) return false
         val expectedBytes = 12L + count.toLong() * (8L + taps.toLong() * 4L)
-        return file.length() >= expectedBytes
+        return expectedBytes in 13L..MAX_HRTF_FILE_BYTES && len >= expectedBytes
     }
 
     private fun sha256(file: File): String {
@@ -710,5 +773,6 @@ class ArbitalExtensionsManager(context: Context) {
         private const val PREFS_NAME = "arbital_extensions_store"
         private const val KEY_REGISTRY_URL = "registry_base_url"
         private const val KEY_DISCLAIMER_ACCEPTED = "disclaimer_accepted"
+        private const val MAX_HRTF_FILE_BYTES = 32L * 1024L * 1024L
     }
 }

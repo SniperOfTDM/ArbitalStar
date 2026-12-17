@@ -195,9 +195,10 @@ class OboeSpatialEngine(
         bridge.setEnhancedElevationEnabled(_enhancedElevation.value)
         bridge.setHrtfPinnaScale(_hrtfPinnaScale.value)
         val extPath = pendingExternalHrtfPath
-        if (!extPath.isNullOrBlank() && File(extPath).exists() && bridge.loadExternalHrtfFile(extPath)) {
+        if (!extPath.isNullOrBlank() && File(extPath).isFile && bridge.loadExternalHrtfFile(extPath)) {
             _hrtfDatasetIndex.value = 1
         } else {
+            pendingExternalHrtfPath = null
             bridge.useBuiltInHrtf()
             _hrtfDatasetIndex.value = 0
         }

@@ -198,8 +198,15 @@ class PlaybackViewModel(
         spatialEngine.setNormalizationEnabled(initialSettings.normalizationEnabled)
         spatialEngine.setAudioGlazeEnabled(initialSettings.audioGlazeEnabled)
         spatialEngine.setHrtfPinnaScale(initialSettings.hrtfEarProfile.pinnaScale)
-        if (!initialSettings.activeExternalHrtfPath.isNullOrBlank()) {
-            spatialEngine.loadExternalHrtfFile(initialSettings.activeExternalHrtfPath)
+        val extPath = initialSettings.activeExternalHrtfPath
+        if (!extPath.isNullOrBlank()) {
+            val extFile = java.io.File(extPath)
+            val loaded = extFile.isFile && extFile.length() >= 12L && spatialEngine.loadExternalHrtfFile(extPath)
+            if (!loaded) {
+                // Saved external HRTF file was deleted or corrupted on disk — quietly reset to built-in KEMAR
+                settingsStore.setActiveExternalHrtf(null, null)
+                spatialEngine.useBuiltInHrtf()
+            }
         } else {
             spatialEngine.useBuiltInHrtf()
         }
@@ -455,8 +462,9 @@ class PlaybackViewModel(
                     activeDur > 0L
 
                 if (canGapless &&
+                    nextItem != null &&
                     remainingMs in 500L..GAPLESS_PRELOAD_WINDOW_MS &&
-                    preloadedGaplessUid != nextItem!!.uid &&
+                    preloadedGaplessUid != nextItem.uid &&
                     !failedPreloadUids.contains(nextItem.uid)
                 ) {
                     scheduleGaplessPreload(nextItem)
@@ -1181,8 +1189,13 @@ class PlaybackViewModel(
     /** Restores whatever HRTF pack the user permanently selected (or built-in MIT KEMAR) after closing temp previews. */
     fun restorePersistedHrtf() {
         val savedPath = settingsStore.settings.value.activeExternalHrtfPath
-        if (!savedPath.isNullOrBlank() && java.io.File(savedPath).exists()) {
-            spatialEngine.loadExternalHrtfFile(savedPath)
+        if (!savedPath.isNullOrBlank()) {
+            val savedFile = java.io.File(savedPath)
+            val loaded = savedFile.isFile && savedFile.length() >= 12L && spatialEngine.loadExternalHrtfFile(savedPath)
+            if (!loaded) {
+                settingsStore.setActiveExternalHrtf(null, null)
+                spatialEngine.useBuiltInHrtf()
+            }
         } else {
             spatialEngine.useBuiltInHrtf()
         }
