@@ -372,10 +372,11 @@ class AppUpdateManager(
             return
         }
 
+        val expectedSha256 = runCatching { sha256(apkFile) }.getOrNull()
         val verifyError = verifyApkMatchesInstalledApp(apkFile)
-        if (verifyError != null) {
-            apkFile.delete()
-            _state.value = AppUpdateState.Error(verifyError, info)
+        if (verifyError != null || expectedSha256 == null) {
+            runCatching { apkFile.delete() }
+            _state.value = AppUpdateState.Error(verifyError ?: "Could not hash downloaded APK.", info)
             return
         }
 
@@ -386,10 +387,11 @@ class AppUpdateManager(
         withContext(Dispatchers.IO) {
             var session: PackageInstaller.Session? = null
             try {
+                val apkSize = apkFile.length()
                 val installer = appContext.packageManager.packageInstaller
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                     setAppPackageName(appContext.packageName)
-                    setSize(apkFile.length())
+                    setSize(apkSize)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
                     }
@@ -397,11 +399,32 @@ class AppUpdateManager(
                 val sessionId = installer.createSession(params)
                 session = installer.openSession(sessionId)
 
+                val digest = MessageDigest.getInstance("SHA-256")
+                var bytesWritten = 0L
                 FileInputStream(apkFile).use { input ->
-                    session.openWrite("arbitalstar_update.apk", 0L, apkFile.length()).use { out ->
-                        input.copyTo(out, bufferSize = 32 * 1024)
+                    session.openWrite("arbitalstar_update.apk", 0L, apkSize).use { out ->
+                        val buffer = ByteArray(32 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            digest.update(buffer, 0, read)
+                            out.write(buffer, 0, read)
+                            bytesWritten += read
+                        }
                         session.fsync(out)
                     }
+                }
+
+                // Close TOCTOU window: verify the exact bytes written into the PackageInstaller session match the verified APK
+                val writtenSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                if (bytesWritten != apkSize || writtenSha256 != expectedSha256) {
+                    session.abandon()
+                    runCatching { apkFile.delete() }
+                    _state.value = AppUpdateState.Error(
+                        "APK integrity changed before installation and was rejected.",
+                        info
+                    )
+                    return@withContext
                 }
 
                 val callbackIntent = Intent(appContext, UpdateInstallResultReceiver::class.java)
@@ -434,6 +457,12 @@ class AppUpdateManager(
                 } else {
                     _state.value = AppUpdateState.Idle
                 }
+            }
+            PackageInstaller.STATUS_FAILURE_CONFLICT -> {
+                _state.value = AppUpdateState.Error(
+                    "APK signature conflict: this build is signed with a different key (for example GitHub vs F-Droid/IzzyOnDroid or debug). Uninstall the other channel first to switch.",
+                    info
+                )
             }
             else -> {
                 _state.value = AppUpdateState.Error(
@@ -541,11 +570,15 @@ class AppUpdateManager(
     }
 
     /**
-     * Verifies the downloaded APK has the same applicationId and signing certificate SHA-256
-     * as the currently installed app before handing it to Android's PackageInstaller.
+     * Verifies the downloaded APK has the exact same applicationId, non-downgrading versionCode,
+     * and exact active signing certificate SHA-256 set as the currently installed app before
+     * handing it to Android's PackageInstaller.
      */
     private fun verifyApkMatchesInstalledApp(apkFile: File): String? {
         return runCatching {
+            if (!apkFile.isFile || apkFile.length() <= 0L) {
+                return "Downloaded APK file is missing or empty."
+            }
             val pm = appContext.packageManager
             val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
@@ -565,13 +598,20 @@ class AppUpdateManager(
                 pm.getPackageInfo(appContext.packageName, PackageManager.GET_SIGNATURES)
             }
 
+            val archiveVersionCode = packageVersionCode(archiveInfo)
+            val installedVersionCode = packageVersionCode(installedInfo)
+            if (archiveVersionCode < installedVersionCode) {
+                return "Refusing APK downgrade (version $archiveVersionCode is older than installed $installedVersionCode)."
+            }
+
             val archiveDigests = signingDigests(archiveInfo)
             val installedDigests = signingDigests(installedInfo)
             if (archiveDigests.isEmpty() || installedDigests.isEmpty()) {
                 return "Could not verify APK signing certificate."
             }
-            if (archiveDigests.intersect(installedDigests).isEmpty()) {
-                return "APK signature does not match this installation (e.g. debug or F-Droid build)."
+            // Strict exact-set equality on active APK signers (never partial overlap or unverified history)
+            if (archiveDigests != installedDigests) {
+                return "APK signature does not match this installation. GitHub, F-Droid/IzzyOnDroid, and debug builds use different signing keys and cannot install over each other."
             }
             null
         }.getOrElse { err ->
@@ -579,15 +619,18 @@ class AppUpdateManager(
         }
     }
 
+    private fun packageVersionCode(pkgInfo: android.content.pm.PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.versionCode.toLong()
+        }
+
     private fun signingDigests(pkgInfo: android.content.pm.PackageInfo): Set<String> {
         val sigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val signingInfo = pkgInfo.signingInfo
-            if (signingInfo != null) {
-                if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners
-                else signingInfo.signingCertificateHistory
-            } else {
-                null
-            }
+            signingInfo?.apkContentsSigners?.takeIf { it.isNotEmpty() }
         } else {
             @Suppress("DEPRECATION")
             pkgInfo.signatures
@@ -595,8 +638,22 @@ class AppUpdateManager(
 
         val md = MessageDigest.getInstance("SHA-256")
         return sigs.map { sig ->
+            md.reset()
             md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
         }.toSet()
+    }
+
+    private fun sha256(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(16 * 1024)
+        FileInputStream(file).use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun cleanupOldApks() {
