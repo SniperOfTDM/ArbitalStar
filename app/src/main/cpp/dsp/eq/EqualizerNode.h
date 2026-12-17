@@ -26,11 +26,14 @@ private:
     BiquadFilter mLeftFilters[kNumBands];
     BiquadFilter mRightFilters[kNumBands];
     std::atomic<float> mPendingGains[kNumBands];
+    float mCurrentGains[kNumBands] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     std::atomic<uint32_t> mDirtyMask{0};
     int32_t mSampleRate = 48000;
     float mBypassMix = 1.0f;
     float mSmoothCoeff = 0.0014f;
+    float mGainStepAlpha = 0.05f;
     bool mStatesCleared = true;
+    bool mInitializedGains = false;
 };
 
 } // namespace arbiter
