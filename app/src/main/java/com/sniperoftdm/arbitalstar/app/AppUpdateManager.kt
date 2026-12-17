@@ -100,6 +100,8 @@ class AppUpdateManager(
     private var activeJob: Job? = null
     private var lastInstallingInfo: AppUpdateInfo? = null
     private var lastInstallingApkPath: String? = null
+    @Volatile
+    private var userCancelledInstallVersion: String? = null
 
     val isEnabled: Boolean get() = BuildConfig.ENABLE_SELF_UPDATER
     val currentVersionName: String get() = BuildConfig.VERSION_NAME
@@ -175,15 +177,17 @@ class AppUpdateManager(
 
                 _bannerDismissed.value = false
                 val cachedApk = apkFileFor(release)
-                if (cachedApk.exists() &&
-                    (release.apkSizeBytes <= 0L || cachedApk.length() == release.apkSizeBytes) &&
-                    verifyApkMatchesInstalledApp(cachedApk) == null
-                ) {
-                    _state.value = AppUpdateState.ReadyToInstall(release, cachedApk.absolutePath)
-                    if (latestSettings.autoInstallUpdates) {
-                        installApkInternal(release, cachedApk)
+                if (cachedApk.exists()) {
+                    val sizeOk = release.apkSizeBytes <= 0L || cachedApk.length() == release.apkSizeBytes
+                    if (sizeOk && verifyApkMatchesInstalledApp(cachedApk) == null) {
+                        _state.value = AppUpdateState.ReadyToInstall(release, cachedApk.absolutePath)
+                        if (latestSettings.autoInstallUpdates && userCancelledInstallVersion != release.versionName) {
+                            installApkInternal(release, cachedApk)
+                        }
+                        return@launch
+                    } else {
+                        runCatching { cachedApk.delete() }
                     }
-                    return@launch
                 }
 
                 if (latestSettings.autoDownloadUpdates) {
@@ -283,7 +287,16 @@ class AppUpdateManager(
             if (code !in 200..299) {
                 throw IllegalStateException("Download failed (HTTP $code)")
             }
-            val total = conn.contentLengthLong.takeIf { it > 0L } ?: info.apkSizeBytes
+            val contentLen = conn.contentLengthLong
+            val expectedTotal = when {
+                contentLen > 0L -> contentLen
+                info.apkSizeBytes > 0L -> info.apkSizeBytes
+                else -> -1L
+            }
+            if (expectedTotal > MAX_APK_SIZE_BYTES) {
+                throw IllegalStateException("APK exceeds maximum expected size")
+            }
+
             var downloaded = 0L
             var lastEmitElapsed = 0L
 
@@ -296,16 +309,26 @@ class AppUpdateManager(
                         }
                         val read = input.read(buffer)
                         if (read <= 0) break
-                        output.write(buffer, 0, read)
                         downloaded += read
+                        if (downloaded > MAX_APK_SIZE_BYTES) {
+                            throw IllegalStateException("APK download exceeded safety size limit")
+                        }
+                        output.write(buffer, 0, read)
                         val nowElapsed = SystemClock.elapsedRealtime()
-                        if (nowElapsed - lastEmitElapsed >= 120L || (total > 0L && downloaded >= total)) {
+                        if (nowElapsed - lastEmitElapsed >= 120L || (expectedTotal > 0L && downloaded >= expectedTotal)) {
                             lastEmitElapsed = nowElapsed
-                            _state.value = AppUpdateState.Downloading(info, downloaded, total)
+                            _state.value = AppUpdateState.Downloading(info, downloaded, expectedTotal.coerceAtLeast(0L))
                         }
                     }
                     output.flush()
+                    runCatching { output.fd.sync() }
                 }
+            }
+
+            // Never promote a truncated / half-written APK if the network dropped mid-stream
+            if (downloaded <= 0L || (expectedTotal > 0L && downloaded != expectedTotal)) {
+                partFile.delete()
+                throw java.io.IOException("Download interrupted before completion ($downloaded/${expectedTotal.coerceAtLeast(0L)} bytes). Tap Retry to download again.")
             }
 
             if (targetFile.exists()) targetFile.delete()
@@ -323,14 +346,14 @@ class AppUpdateManager(
 
             _bannerDismissed.value = false
             _state.value = AppUpdateState.ReadyToInstall(info, targetFile.absolutePath)
-            if (autoTriggerInstall) {
+            if (autoTriggerInstall && userCancelledInstallVersion != info.versionName) {
                 installApkInternal(info, targetFile)
             }
         } catch (ce: CancellationException) {
-            partFile.delete()
+            runCatching { partFile.delete() }
             throw ce
         } catch (e: Exception) {
-            partFile.delete()
+            runCatching { partFile.delete() }
             _state.value = AppUpdateState.Error(e.message ?: "APK download failed", info)
         } finally {
             conn?.disconnect()
@@ -468,7 +491,11 @@ class AppUpdateManager(
     private fun openFollowingRedirects(startUrl: String, acceptJson: Boolean = false): HttpURLConnection {
         var currentUrl = startUrl
         repeat(6) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val parsed = URL(currentUrl)
+            if (!parsed.protocol.equals("https", ignoreCase = true)) {
+                throw SecurityException("Refusing insecure non-HTTPS update URL")
+            }
+            val conn = (parsed.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 20_000
                 instanceFollowRedirects = false
@@ -484,7 +511,11 @@ class AppUpdateManager(
                 if (location.isNullOrBlank()) {
                     throw IllegalStateException("Redirect missing Location header")
                 }
-                currentUrl = URL(URL(currentUrl), location).toString()
+                val nextUrl = URL(parsed, location)
+                if (!nextUrl.protocol.equals("https", ignoreCase = true)) {
+                    throw SecurityException("Refusing HTTPS-to-HTTP redirect during update")
+                }
+                currentUrl = nextUrl.toString()
             } else {
                 return conn
             }
@@ -592,6 +623,7 @@ class AppUpdateManager(
     companion object {
         private const val GITHUB_LATEST_RELEASE_URL =
             "https://api.github.com/repos/SniperOfTDM/ArbitalStar/releases/latest"
+        private const val MAX_APK_SIZE_BYTES = 120L * 1024L * 1024L
 
         fun isNewerVersion(remote: String, current: String): Boolean {
             val rParts = parseVersionParts(remote)
