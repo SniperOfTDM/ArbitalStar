@@ -176,6 +176,7 @@ val LocalUiThemeStyle = compositionLocalOf { UiThemeStyle.GLASS_CLAY }
 val LocalLiquidGlassAccentMode = compositionLocalOf { LiquidGlassAccentMode.IOS_SEMANTIC }
 val LocalLiquidGlassNavStyle = compositionLocalOf { LiquidGlassNavStyle.ROTARY_WHEEL }
 val LocalLiquidGlassIslandEnabled = compositionLocalOf { true }
+val LocalReducedGlassEffects = compositionLocalOf { false }
 val LocalScreenBackdrop = compositionLocalOf<Backdrop?> { null }
 val LocalFullScreenOverlayCallback = compositionLocalOf<(Boolean) -> Unit> { {} }
 
@@ -373,6 +374,7 @@ fun GlassClayTheme(
     liquidGlassAccentMode: LiquidGlassAccentMode = LiquidGlassAccentMode.IOS_SEMANTIC,
     liquidGlassNavStyle: LiquidGlassNavStyle = LiquidGlassNavStyle.ROTARY_WHEEL,
     liquidGlassIslandPill: Boolean = true,
+    reducedGlassEffects: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val isLiquid = uiThemeStyle == UiThemeStyle.LIQUID_GLASS
@@ -425,7 +427,8 @@ fun GlassClayTheme(
         LocalUiThemeStyle provides uiThemeStyle,
         LocalLiquidGlassAccentMode provides liquidGlassAccentMode,
         LocalLiquidGlassNavStyle provides liquidGlassNavStyle,
-        LocalLiquidGlassIslandEnabled provides liquidGlassIslandPill
+        LocalLiquidGlassIslandEnabled provides liquidGlassIslandPill,
+        LocalReducedGlassEffects provides reducedGlassEffects
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

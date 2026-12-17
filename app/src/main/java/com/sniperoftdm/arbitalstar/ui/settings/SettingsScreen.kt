@@ -138,7 +138,7 @@ fun SettingsScreen(
     LaunchedEffect(page) { pageScroll.scrollTo(0) }
     val isLiquidGlass = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && settings.liquidGlassNavStyle == LiquidGlassNavStyle.GLASS_PILL_BAR
-    val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar
+    val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar && !settings.reducedGlassEffects
     val settingsBackdrop = rememberLayerBackdrop()
     val onOverlayVisibilityChanged = LocalFullScreenOverlayCallback.current
 
@@ -471,6 +471,42 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(IosGlassTokens.Separator.copy(alpha = 0.55f))
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Reduced Glass Effects",
+                                color = GlassClayTokens.TextPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Disables live blur & refraction shaders for smooth 60fps scrolling on low-RAM or older GPUs.",
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp
+                            )
+                        }
+                        ClayToggleSwitch(
+                            checked = settings.reducedGlassEffects,
+                            onCheckedChange = { settingsStore.setReducedGlassEffects(it) },
+                            contentDescription = "Toggle Reduced Glass Effects performance fallback"
+                        )
                     }
                 }
             }

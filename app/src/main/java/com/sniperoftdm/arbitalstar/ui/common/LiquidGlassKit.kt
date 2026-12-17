@@ -66,6 +66,7 @@ import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
+import com.sniperoftdm.arbitalstar.ui.theme.LocalReducedGlassEffects
 import kotlin.math.abs
 
 /**
@@ -122,7 +123,8 @@ fun LiquidSwitch(
             ),
         contentAlignment = Alignment.CenterStart
     ) {
-        val useLens = glass > 0.01f
+        val reducedEffects = LocalReducedGlassEffects.current
+        val useLens = !reducedEffects && glass > 0.01f
         // Only record track into offscreen backdrop layer while the thumb lens is actively morphing.
         Box(
             Modifier
@@ -241,7 +243,8 @@ fun LiquidCapsuleSlider(
         val thumbW = 44.dp
         val travelW = (maxWidth - thumbW).coerceAtLeast(0.dp)
 
-        val useLens = glass > 0.01f
+        val reducedEffects = LocalReducedGlassEffects.current
+        val useLens = !reducedEffects && glass > 0.01f
         // Only record slider track into an offscreen backdrop layer while the user is dragging.
         Box(
             Modifier
@@ -321,10 +324,12 @@ fun LiquidGlassCircleButton(
         label = "lgCircleScale"
     )
 
-    val useLiveRefraction = backdrop != null && !isAccent && (pressed || scale > 1.01f)
-    val surfaceModifier = if (useLiveRefraction) {
+    val reducedEffects = LocalReducedGlassEffects.current
+    val activeBackdrop = if (!reducedEffects) backdrop else null
+    val useLiveRefraction = activeBackdrop != null && !isAccent && (pressed || scale > 1.01f)
+    val surfaceModifier = if (useLiveRefraction && activeBackdrop != null) {
         Modifier.drawBackdrop(
-            backdrop = backdrop!!,
+            backdrop = activeBackdrop,
             shape = { CircleShape },
             effects = {
                 blur(3.dp.toPx())
@@ -468,8 +473,9 @@ fun LiquidGlassSheet(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val reducedEffects = LocalReducedGlassEffects.current
     val shape = RoundedCornerShape(IosGlassTokens.SheetRadius)
-    val glassMod = if (backdrop != null) {
+    val glassMod = if (!reducedEffects && backdrop != null) {
         Modifier.drawBackdrop(
             backdrop = backdrop,
             shape = { shape },

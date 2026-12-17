@@ -183,7 +183,8 @@ class MainActivity : ComponentActivity() {
                 uiThemeStyle = appSettings.uiThemeStyle,
                 liquidGlassAccentMode = appSettings.liquidGlassAccentMode,
                 liquidGlassNavStyle = appSettings.liquidGlassNavStyle,
-                liquidGlassIslandPill = appSettings.liquidGlassIslandPill
+                liquidGlassIslandPill = appSettings.liquidGlassIslandPill,
+                reducedGlassEffects = appSettings.reducedGlassEffects
             ) {
                 AudioPermissionGate(
                     onPermissionGranted = { playbackViewModel.onPermissionGranted() },
@@ -194,11 +195,12 @@ class MainActivity : ComponentActivity() {
                         LocalFullScreenOverlayCallback provides { open -> childOverlayOpen = open }
                     ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                    // Screen content recorded into rootBackdrop ONLY when sibling FloatingGlassNavPill is visible
+                    val useRootBackdrop = pillVisibleOnRoute && !appSettings.reducedGlassEffects
+                    // Screen content recorded into rootBackdrop ONLY when sibling FloatingGlassNavPill is visible and full glass effects are enabled
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (pillVisibleOnRoute) Modifier.layerBackdrop(rootBackdrop) else Modifier)
+                            .then(if (useRootBackdrop) Modifier.layerBackdrop(rootBackdrop) else Modifier)
                     ) {
                     ArbitalNavGraph(
                         navController = navController,
@@ -276,7 +278,7 @@ class MainActivity : ComponentActivity() {
                     if (pillVisibleOnRoute) {
                         FloatingGlassNavPill(
                             currentRoute = currentRoute,
-                            backdrop = rootBackdrop,
+                            backdrop = if (useRootBackdrop) rootBackdrop else null,
                             onSelectRoute = { target ->
                                 if (target == ArbitalRoutes.PLAYER) {
                                     navController.popBackStack(ArbitalRoutes.PLAYER, inclusive = false)

@@ -313,7 +313,7 @@ fun SpatialScreen(
 
     val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
-    val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar
+    val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar && !com.sniperoftdm.arbitalstar.ui.theme.LocalReducedGlassEffects.current
     val spatialBackdrop = rememberLayerBackdrop()
     val onOverlayVisibilityChanged = LocalFullScreenOverlayCallback.current
 

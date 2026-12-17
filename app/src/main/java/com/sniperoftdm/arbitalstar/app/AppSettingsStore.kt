@@ -138,6 +138,7 @@ data class AppSettings(
     val liquidGlassAccentMode: LiquidGlassAccentMode = LiquidGlassAccentMode.IOS_SEMANTIC,
     val liquidGlassNavStyle: LiquidGlassNavStyle = LiquidGlassNavStyle.ROTARY_WHEEL,
     val liquidGlassIslandPill: Boolean = true,
+    val reducedGlassEffects: Boolean = false,
     val autoCheckUpdates: Boolean = true,
     val updateCheckInterval: UpdateCheckInterval = UpdateCheckInterval.HOURLY,
     val autoDownloadUpdates: Boolean = true,
@@ -179,7 +180,8 @@ data class AppSettings(
  */
 class AppSettingsStore(context: Context) {
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pendingCommitJob: Job? = null
 
@@ -432,9 +434,24 @@ class AppSettingsStore(context: Context) {
     }
 
     fun setLiquidGlassIslandPill(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_LG_ISLAND_PILL, enabled).apply()
+        prefs.edit().putBoolean(KEY_LG_ISLAND_PILL, enabled).commitAtomic()
         _settings.value = _settings.value.copy(liquidGlassIslandPill = enabled)
     }
+
+    fun setReducedGlassEffects(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REDUCED_GLASS_EFFECTS, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(reducedGlassEffects = enabled)
+    }
+
+    private fun shouldDefaultToReducedGlassEffects(): Boolean = runCatching {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return@runCatching true
+        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            ?: return@runCatching false
+        if (am.isLowRamDevice) return@runCatching true
+        val memInfo = android.app.ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memInfo)
+        memInfo.totalMem in 1L..4_500_000_000L
+    }.getOrDefault(false)
 
     fun setAutoCheckUpdates(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATES, enabled).apply()
@@ -570,6 +587,11 @@ class AppSettingsStore(context: Context) {
             LiquidGlassNavStyle.valueOf(safeString(KEY_LG_NAV_STYLE, LiquidGlassNavStyle.ROTARY_WHEEL.name) ?: "")
         }.getOrDefault(LiquidGlassNavStyle.ROTARY_WHEEL)
         val lgIslandPill = safeBoolean(KEY_LG_ISLAND_PILL, true)
+        val reducedGlass = if (prefs.contains(KEY_REDUCED_GLASS_EFFECTS)) {
+            safeBoolean(KEY_REDUCED_GLASS_EFFECTS, false)
+        } else {
+            shouldDefaultToReducedGlassEffects()
+        }
         val autoCheckUpdates = safeBoolean(KEY_AUTO_CHECK_UPDATES, true)
         val updateInterval = runCatching {
             UpdateCheckInterval.valueOf(safeString(KEY_UPDATE_CHECK_INTERVAL, UpdateCheckInterval.HOURLY.name) ?: "")
@@ -612,6 +634,7 @@ class AppSettingsStore(context: Context) {
             liquidGlassAccentMode = lgAccentMode,
             liquidGlassNavStyle = lgNavStyle,
             liquidGlassIslandPill = lgIslandPill,
+            reducedGlassEffects = reducedGlass,
             autoCheckUpdates = autoCheckUpdates,
             updateCheckInterval = updateInterval,
             autoDownloadUpdates = autoDownloadUpdates,
@@ -654,6 +677,7 @@ class AppSettingsStore(context: Context) {
         private const val KEY_LG_ACCENT_MODE = "liquid_glass_accent_mode"
         private const val KEY_LG_NAV_STYLE = "liquid_glass_nav_style"
         private const val KEY_LG_ISLAND_PILL = "liquid_glass_island_pill"
+        private const val KEY_REDUCED_GLASS_EFFECTS = "reduced_glass_effects"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
         private const val KEY_UPDATE_CHECK_INTERVAL = "update_check_interval"
         private const val KEY_AUTO_DOWNLOAD_UPDATES = "auto_download_updates"

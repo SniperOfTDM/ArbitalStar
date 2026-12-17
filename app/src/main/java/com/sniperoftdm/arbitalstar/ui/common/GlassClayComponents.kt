@@ -82,6 +82,7 @@ import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.IosGlassTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.theme.LocalLiquidGlassNavStyle
+import com.sniperoftdm.arbitalstar.ui.theme.LocalReducedGlassEffects
 import com.sniperoftdm.arbitalstar.ui.theme.LocalScreenBackdrop
 import com.sniperoftdm.arbitalstar.ui.theme.LocalUiThemeStyle
 import com.sniperoftdm.arbitalstar.ui.theme.TrackArtworkPalette
@@ -107,18 +108,24 @@ fun AmbientGradientBackground(
         )
         return
     }
-    val infinite = rememberInfiniteTransition(label = "ambientOrbs")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 20_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbPhase"
-    )
+    val reducedEffects = LocalReducedGlassEffects.current
+    val phase = if (reducedEffects) {
+        0f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "ambientOrbs")
+        val animated by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 20_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "orbPhase"
+        )
+        animated
+    }
 
-    val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val blurModifier = if (!reducedEffects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         Modifier.blur(54.dp)
     } else {
         Modifier
@@ -839,7 +846,7 @@ fun MiniPlayerBar(
     val accent = LocalArtworkPalette.current.accent
     val isLiquid = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquid && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR
-    val screenBackdrop = LocalScreenBackdrop.current
+    val screenBackdrop = if (LocalReducedGlassEffects.current) null else LocalScreenBackdrop.current
     val morphProgress by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = tween(180),

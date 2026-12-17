@@ -339,11 +339,12 @@ fun WheelScreen(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val sharedArcRadiusPx = with(density) { (maxHeight * 0.52f).toPx().coerceAtLeast(320f) }
 
+        val useWheelBackdrop = isLiquidGlass && !com.sniperoftdm.arbitalstar.ui.theme.LocalReducedGlassEffects.current
         // Background + arc rail recorded into wheelBackdrop so sibling Liquid Glass controls refract it safely
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isLiquidGlass) Modifier.layerBackdrop(wheelBackdrop) else Modifier)
+                .then(if (useWheelBackdrop) Modifier.layerBackdrop(wheelBackdrop) else Modifier)
         ) {
             AmbientGradientBackground(palette = wheelPalette)
 
@@ -373,7 +374,7 @@ fun WheelScreen(
             artworkLoader = playbackViewModel.artworkLoader,
             accent = accent,
             isLiquidGlass = isLiquidGlass,
-            backdrop = if (isLiquidGlass) wheelBackdrop else null,
+            backdrop = if (useWheelBackdrop) wheelBackdrop else null,
             onClick = onReturnToPlayer,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -491,7 +492,7 @@ fun WheelScreen(
                     dockPulse = dockPulse.value,
                     accent = accent,
                     isLiquidGlass = isLiquidGlass,
-                    backdrop = if (isLiquidGlass) wheelBackdrop else null
+                    backdrop = if (useWheelBackdrop) wheelBackdrop else null
                 )
 
                 // Pooled virtual wheel items (-3..+3 around nearestVirtual)
@@ -508,7 +509,7 @@ fun WheelScreen(
                         isFocused = isFocused,
                         accent = accent,
                         isLiquidGlass = isLiquidGlass,
-                        backdrop = if (isLiquidGlass) wheelBackdrop else null,
+                        backdrop = if (useWheelBackdrop) wheelBackdrop else null,
                         modifier = Modifier
                             .zIndex(100f - absDist * 10f)
                             .graphicsLayer {
