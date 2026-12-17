@@ -276,16 +276,26 @@ class PlaybackViewModel(
 
         spatialEngine.setOnGaplessAdvancedListener {
             backgroundScope.launch {
-                val expectedNext = queueManager.state.value.nextItem
-                if (expectedNext != null) {
-                    lastLoadedUid = expectedNext.uid
-                    preloadedGaplessUid = null
-                    queueManager.next(userInitiated = false)
-                    mediaSessionController.updatePlaybackState(
-                        isPlaying = spatialEngine.isPlaying.value,
-                        positionMs = spatialEngine.getPositionMs(),
-                        speed = spatialEngine.playbackSpeed.value
-                    )
+                engineMutex.withLock {
+                    val expectedUid = preloadedGaplessUid ?: return@withLock
+                    val expectedNext = queueManager.state.value.nextItem
+                    // Only advance if the queue still points to the exact preloaded item (prevents double-skip
+                    // when the user taps Next during the exact last millisecond of the outgoing track).
+                    if (expectedNext != null &&
+                        expectedNext.uid == expectedUid &&
+                        lastLoadedUid != expectedUid
+                    ) {
+                        lastLoadedUid = expectedNext.uid
+                        preloadedGaplessUid = null
+                        queueManager.next(userInitiated = false)
+                        mediaSessionController.updatePlaybackState(
+                            isPlaying = spatialEngine.isPlaying.value,
+                            positionMs = spatialEngine.getPositionMs(),
+                            speed = spatialEngine.playbackSpeed.value
+                        )
+                    } else {
+                        preloadedGaplessUid = null
+                    }
                 }
             }
         }

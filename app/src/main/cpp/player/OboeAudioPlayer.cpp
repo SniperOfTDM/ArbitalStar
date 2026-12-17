@@ -43,8 +43,20 @@ OboeAudioPlayer::OboeAudioPlayer() {
 }
 
 OboeAudioPlayer::~OboeAudioPlayer() {
+    mDestroying.store(true, std::memory_order_release);
     stop();
     closeStream();
+}
+
+void OboeAudioPlayer::waitForAudioCallbacksToDrain() const {
+    for (int i = 0; i < 500; ++i) {
+        if (mCallbackDepth.load(std::memory_order_acquire) <= 0) {
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    LOGW("Timed out waiting for in-flight audio callback to exit (depth=%d)",
+         mCallbackDepth.load(std::memory_order_relaxed));
 }
 
 bool OboeAudioPlayer::openStream(int sampleRate) {
@@ -113,13 +125,22 @@ void OboeAudioPlayer::closeStream() {
 
 void OboeAudioPlayer::onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Result error) {
     (void)audioStream;
+    if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) {
+        return;
+    }
     LOGW("Oboe stream error %s; attempting reopen", oboe::convertToText(error));
     if (error == oboe::Result::ErrorDisconnected) {
         for (int attempt = 0; attempt < 3; ++attempt) {
             if (attempt > 0) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(120));
             }
+            if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) {
+                return;
+            }
             std::lock_guard<std::mutex> lock(mStreamMutex);
+            if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) {
+                return;
+            }
             int slot = mActiveSlot.load(std::memory_order_acquire);
             int sampleRate = mDecoders[slot] ? mDecoders[slot]->getSampleRate() : mSampleRate.load(std::memory_order_acquire);
             if (openStream(sampleRate)) {
@@ -161,29 +182,40 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
 
     closeStream();
 
-    {
-        std::lock_guard<std::mutex> lock(mStreamMutex);
-        mBuffers[0]->reset();
-        mBuffers[1]->reset();
-        mDecoders[0] = std::move(decoder);
-        mDecoders[0]->start();
-    }
+    // Start decoding into slot 0 while keeping ownership local until preroll finishes so a concurrent
+    // stop() can never null-dereference mDecoders[0] during the preroll wait.
+    mBuffers[0]->reset();
+    mBuffers[1]->reset();
+    decoder->start();
 
     // Brief pre-roll wait (up to 120 ms) so initial PCM is buffered and OUTPUT_FORMAT_CHANGED settles
     const size_t minPreroll = static_cast<size_t>(std::max(sampleRate, 44100)) / 12;
     for (int waitIter = 0; waitIter < 24; ++waitIter) {
-        if (mBuffers[0]->getAvailableFrames() >= minPreroll || mDecoders[0]->isFinished()) {
+        if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) {
+            decoder->stop();
+            return false;
+        }
+        if (mBuffers[0]->getAvailableFrames() >= minPreroll || decoder->isFinished()) {
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 
-    int finalSampleRate = mDecoders[0]->getSampleRate();
+    int finalSampleRate = decoder->getSampleRate();
     mDecoderSampleRate.store(finalSampleRate > 0 ? finalSampleRate : 48000, std::memory_order_release);
     mSlotSampleRate[0].store(finalSampleRate > 0 ? finalSampleRate : 48000, std::memory_order_release);
     bool opened = false;
     {
         std::lock_guard<std::mutex> lock(mStreamMutex);
+        if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) {
+            decoder->stop();
+            return false;
+        }
+        mDecoders[0] = std::move(decoder);
+        mLiveDecoders[0].store(mDecoders[0].get(), std::memory_order_release);
+        mSlotState[0].store(static_cast<int>(SlotState::Active), std::memory_order_release);
+        mSlotState[1].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
+
         opened = openStream(finalSampleRate);
         if (opened && autoPlay && mStream) {
             mStream->requestStart();
@@ -199,37 +231,75 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
 
 bool OboeAudioPlayer::preloadNext(int fd, int64_t offset, int64_t length) {
     if (!mGaplessEnabled.load(std::memory_order_relaxed)) return false;
+    if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) return false;
+
     std::lock_guard<std::mutex> lock(mStreamMutex);
+    if (!mGaplessEnabled.load(std::memory_order_relaxed) ||
+        mDestroying.load(std::memory_order_acquire) ||
+        mStopping.load(std::memory_order_acquire)) {
+        return false;
+    }
+
     const int active = mActiveSlot.load(std::memory_order_acquire);
     const int standby = 1 - active;
 
+    // Atomically claim the standby slot out of Ready -> Retiring so onAudioReady cannot flip into it
+    // while we replace its decoder. If it already became Active (just flipped!), abort cleanly.
+    int curState = mSlotState[standby].load(std::memory_order_acquire);
+    if (curState == static_cast<int>(SlotState::Active)) {
+        return false;
+    }
+    if (curState == static_cast<int>(SlotState::Ready)) {
+        if (!mSlotState[standby].compare_exchange_strong(
+                curState,
+                static_cast<int>(SlotState::Retiring),
+                std::memory_order_acq_rel)) {
+            return false;
+        }
+    } else {
+        mSlotState[standby].store(static_cast<int>(SlotState::Retiring), std::memory_order_release);
+    }
+
     mNextReady.store(false, std::memory_order_release);
+    mLiveDecoders[standby].store(nullptr, std::memory_order_release);
     if (mDecoders[standby]) {
-        mDecoders[standby]->stop();
-        mDecoders[standby].reset();
+        std::unique_ptr<MediaCodecDecoder> oldDecoder = std::move(mDecoders[standby]);
+        waitForAudioCallbacksToDrain();
+        oldDecoder->stop();
     }
     mBuffers[standby]->reset();
 
     auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mBuffers[standby].get());
     if (!decoder->setupExtractorAndCodec(0)) {
+        mSlotState[standby].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
         return false;
     }
 
     int sr = decoder->getSampleRate();
     mSlotDurationMs[standby].store(decoder->getDurationMs(), std::memory_order_release);
-    mDecoders[standby] = std::move(decoder);
-    mDecoders[standby]->start();
+    decoder->start();
 
     const size_t minPreroll = static_cast<size_t>(std::max(sr, 44100)) / 12;
     for (int waitIter = 0; waitIter < 20; ++waitIter) {
-        if (mBuffers[standby]->getAvailableFrames() >= minPreroll || mDecoders[standby]->isFinished()) {
+        if (!mGaplessEnabled.load(std::memory_order_relaxed) ||
+            mDestroying.load(std::memory_order_acquire) ||
+            mStopping.load(std::memory_order_acquire)) {
+            decoder->stop();
+            mBuffers[standby]->reset();
+            mSlotState[standby].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
+            return false;
+        }
+        if (mBuffers[standby]->getAvailableFrames() >= minPreroll || decoder->isFinished()) {
             break;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
 
-    int finalSr = mDecoders[standby]->getSampleRate();
+    int finalSr = decoder->getSampleRate();
     mSlotSampleRate[standby].store(finalSr > 0 ? finalSr : 48000, std::memory_order_release);
+    mDecoders[standby] = std::move(decoder);
+    mLiveDecoders[standby].store(mDecoders[standby].get(), std::memory_order_release);
+    mSlotState[standby].store(static_cast<int>(SlotState::Ready), std::memory_order_release);
     mNextReady.store(true, std::memory_order_release);
     LOGI("Preloaded gapless next track in slot %d (%d Hz, %lld ms)",
          standby, finalSr, static_cast<long long>(mSlotDurationMs[standby].load(std::memory_order_relaxed)));
@@ -238,13 +308,33 @@ bool OboeAudioPlayer::preloadNext(int fd, int64_t offset, int64_t length) {
 
 void OboeAudioPlayer::clearPreloadedNext() {
     std::lock_guard<std::mutex> lock(mStreamMutex);
+    const int active = mActiveSlot.load(std::memory_order_acquire);
+    const int standby = 1 - active;
+
+    int curState = mSlotState[standby].load(std::memory_order_acquire);
+    if (curState == static_cast<int>(SlotState::Active)) {
+        return; // Audio thread already flipped to this slot; do not touch it.
+    }
+    if (curState == static_cast<int>(SlotState::Ready)) {
+        if (!mSlotState[standby].compare_exchange_strong(
+                curState,
+                static_cast<int>(SlotState::Retiring),
+                std::memory_order_acq_rel)) {
+            return; // Lost race to onAudioReady flip; keep the live slot intact.
+        }
+    } else {
+        mSlotState[standby].store(static_cast<int>(SlotState::Retiring), std::memory_order_release);
+    }
+
     mNextReady.store(false, std::memory_order_release);
-    const int standby = 1 - mActiveSlot.load(std::memory_order_acquire);
+    mLiveDecoders[standby].store(nullptr, std::memory_order_release);
     if (mDecoders[standby]) {
-        mDecoders[standby]->stop();
-        mDecoders[standby].reset();
+        std::unique_ptr<MediaCodecDecoder> oldDecoder = std::move(mDecoders[standby]);
+        waitForAudioCallbacksToDrain();
+        oldDecoder->stop();
     }
     mBuffers[standby]->reset();
+    mSlotState[standby].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
 }
 
 void OboeAudioPlayer::setGaplessEnabled(bool enabled) {
@@ -261,10 +351,16 @@ bool OboeAudioPlayer::consumeGaplessTransition() {
     // Safely tear down the old finished decoder in the now-inactive slot on non-audio thread
     std::lock_guard<std::mutex> lock(mStreamMutex);
     const int oldSlot = 1 - mActiveSlot.load(std::memory_order_acquire);
-    if (!mNextReady.load(std::memory_order_acquire) && mDecoders[oldSlot]) {
-        mDecoders[oldSlot]->stop();
-        mDecoders[oldSlot].reset();
+    int state = mSlotState[oldSlot].load(std::memory_order_acquire);
+    if (state == static_cast<int>(SlotState::Retiring)) {
+        mLiveDecoders[oldSlot].store(nullptr, std::memory_order_release);
+        if (mDecoders[oldSlot]) {
+            std::unique_ptr<MediaCodecDecoder> oldDecoder = std::move(mDecoders[oldSlot]);
+            waitForAudioCallbacksToDrain();
+            oldDecoder->stop();
+        }
         mBuffers[oldSlot]->reset();
+        mSlotState[oldSlot].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
     }
     return true;
 }
@@ -296,22 +392,30 @@ void OboeAudioPlayer::pause() {
 }
 
 void OboeAudioPlayer::stop() {
+    mStopping.store(true, std::memory_order_release);
     mIsPlaying.store(false, std::memory_order_release);
     mNextReady.store(false, std::memory_order_release);
     mGaplessSwitched.store(false, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(mStreamMutex);
-        // Synchronous stop() waits for any in-flight onAudioReady() callback to exit before freeing decoders
+        // Stop stream AND explicitly drain any in-flight onAudioReady() callback before freeing decoders,
+        // closing the Pause -> Next/Stop use-after-free window even if Oboe was mid-Pausing.
         if (mStream && mStream->getState() != oboe::StreamState::Closed &&
             mStream->getState() != oboe::StreamState::Stopped) {
             mStream->stop();
         }
+        for (int s = 0; s < 2; ++s) {
+            mSlotState[s].store(static_cast<int>(SlotState::Retiring), std::memory_order_release);
+            mLiveDecoders[s].store(nullptr, std::memory_order_release);
+        }
+        waitForAudioCallbacksToDrain();
         for (int s = 0; s < 2; ++s) {
             if (mDecoders[s]) {
                 mDecoders[s]->stop();
                 mDecoders[s].reset();
             }
             mBuffers[s]->reset();
+            mSlotState[s].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
         }
     }
     mResetResampler.store(true, std::memory_order_release);
@@ -319,6 +423,7 @@ void OboeAudioPlayer::stop() {
     mPlayedFrames.store(0, std::memory_order_release);
     mRmsLeft.store(0.0f, std::memory_order_relaxed);
     mRmsRight.store(0.0f, std::memory_order_relaxed);
+    mStopping.store(false, std::memory_order_release);
 }
 
 void OboeAudioPlayer::seekTo(int64_t positionMs) {
@@ -411,6 +516,16 @@ void OboeAudioPlayer::getOutputRms(float& outLeft, float& outRight) const {
 oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioStream,
                                                        void* audioData,
                                                        int32_t numFrames) {
+    struct CallbackDepthGuard {
+        std::atomic<int32_t>& depth;
+        explicit CallbackDepthGuard(std::atomic<int32_t>& d) : depth(d) {
+            depth.fetch_add(1, std::memory_order_acq_rel);
+        }
+        ~CallbackDepthGuard() {
+            depth.fetch_sub(1, std::memory_order_acq_rel);
+        }
+    } depthGuard(mCallbackDepth);
+
     auto* floatData = static_cast<float*>(audioData);
     int32_t numChannels = audioStream->getChannelCount();
     int32_t totalSamples = numFrames * numChannels;
@@ -421,10 +536,12 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
     }
 
     int activeSlot = mActiveSlot.load(std::memory_order_acquire);
-    auto* activeDecoder = mDecoders[activeSlot].get();
+    MediaCodecDecoder* activeDecoder = mLiveDecoders[activeSlot].load(std::memory_order_acquire);
     auto* activeBuf = mBuffers[activeSlot].get();
 
-    if (!mIsPlaying.load(std::memory_order_acquire) || !activeDecoder) {
+    if (mStopping.load(std::memory_order_acquire) ||
+        !mIsPlaying.load(std::memory_order_acquire) ||
+        !activeDecoder) {
         std::fill(floatData, floatData + totalSamples, 0.0f);
         mRmsLeft.store(0.0f, std::memory_order_relaxed);
         mRmsRight.store(0.0f, std::memory_order_relaxed);
@@ -464,18 +581,32 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         if (!activeDecoder || !activeBuf) return false;
         if (!activeDecoder->isFinished() || activeBuf->getAvailableFrames() > 0) return false;
         if (!mGaplessEnabled.load(std::memory_order_relaxed)) return false;
-        if (!mNextReady.exchange(false, std::memory_order_acq_rel)) return false;
+        if (mStopping.load(std::memory_order_acquire)) return false;
 
         int nextSlot = 1 - activeSlot;
-        int nextSr = mSlotSampleRate[nextSlot].load(std::memory_order_acquire);
-        if (mDecoders[nextSlot]) {
-            int liveNextSr = mDecoders[nextSlot]->getSampleRate();
-            if (liveNextSr > 0) nextSr = liveNextSr;
+        int expected = static_cast<int>(SlotState::Ready);
+        if (!mSlotState[nextSlot].compare_exchange_strong(
+                expected,
+                static_cast<int>(SlotState::Active),
+                std::memory_order_acq_rel)) {
+            return false;
         }
+        MediaCodecDecoder* nextDec = mLiveDecoders[nextSlot].load(std::memory_order_acquire);
+        if (!nextDec) {
+            mSlotState[nextSlot].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
+            return false;
+        }
+        mNextReady.store(false, std::memory_order_release);
+        int oldSlot = activeSlot;
+        int nextSr = mSlotSampleRate[nextSlot].load(std::memory_order_acquire);
+        int liveNextSr = nextDec->getSampleRate();
+        if (liveNextSr > 0) nextSr = liveNextSr;
         if (nextSr <= 0) nextSr = 48000;
+
         mActiveSlot.store(nextSlot, std::memory_order_release);
+        mSlotState[oldSlot].store(static_cast<int>(SlotState::Retiring), std::memory_order_release);
         activeSlot = nextSlot;
-        activeDecoder = mDecoders[activeSlot].get();
+        activeDecoder = nextDec;
         activeBuf = mBuffers[activeSlot].get();
         mDurationMs.store(mSlotDurationMs[activeSlot].load(std::memory_order_acquire), std::memory_order_release);
         mDecoderSampleRate.store(nextSr, std::memory_order_release);

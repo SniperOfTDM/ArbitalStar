@@ -229,6 +229,7 @@ class OboeSpatialEngine(
         if (!initialized) initialize()
 
         clearPreloadedNextTrack()
+        bridge.consumeGaplessTransition() // Drain any last-millisecond flip flag before loading a new track
         closeCurrentPfd()
         completionNotified = false
 

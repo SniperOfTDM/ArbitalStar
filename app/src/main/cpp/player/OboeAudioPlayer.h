@@ -59,12 +59,23 @@ public:
     void onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Result error) override;
 
 private:
+    enum class SlotState : int {
+        Empty = 0,
+        Ready = 1,
+        Active = 2,
+        Retiring = 3
+    };
+
     bool openStream(int sampleRate = 48000);
     void closeStream();
+    void waitForAudioCallbacksToDrain() const;
 
     mutable std::mutex mStreamMutex;
     std::shared_ptr<oboe::AudioStream> mStream;
     std::atomic<bool> mIsPlaying{false};
+    std::atomic<bool> mStopping{false};
+    std::atomic<bool> mDestroying{false};
+    std::atomic<int32_t> mCallbackDepth{0};
     std::atomic<int> mSampleRate{48000};
     std::atomic<int> mDecoderSampleRate{48000};
     std::atomic<int64_t> mDurationMs{0};
@@ -79,6 +90,8 @@ private:
     std::atomic<int> mActiveSlot{0};
     std::atomic<bool> mNextReady{false};
     std::atomic<bool> mGaplessSwitched{false};
+    std::atomic<int> mSlotState[2] = {0, 0};
+    std::atomic<MediaCodecDecoder*> mLiveDecoders[2] = {nullptr, nullptr};
     std::atomic<int64_t> mSlotDurationMs[2] = {0, 0};
     std::atomic<int> mSlotSampleRate[2] = {48000, 48000};
 
