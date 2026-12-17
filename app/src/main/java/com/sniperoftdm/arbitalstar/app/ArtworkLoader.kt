@@ -262,17 +262,26 @@ class ArtworkLoader(
     }
 
     private fun ensureBrightAccent(color: Color): Color {
-        val luminance = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
-        return if (luminance < 0.42f) {
-            // Lift dark swatches toward electric cyan/white so text and glows stay legible on dark glass
-            Color(
-                red = (color.red * 0.55f + 0.35f).coerceIn(0f, 1f),
-                green = (color.green * 0.55f + 0.48f).coerceIn(0f, 1f),
-                blue = (color.blue * 0.55f + 0.52f).coerceIn(0f, 1f),
+        val luminance = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
+        val maxC = maxOf(color.red, color.green, color.blue)
+        val minC = minOf(color.red, color.green, color.blue)
+        val chroma = maxC - minC
+        return when {
+            // Pure black / ultra-dark covers: lift toward crisp cyan-silver so labels & glows stay visible on dark glass
+            luminance < 0.36f -> Color(
+                red = (color.red * 0.45f + 0.30f).coerceIn(0f, 1f),
+                green = (color.green * 0.45f + 0.48f).coerceIn(0f, 1f),
+                blue = (color.blue * 0.45f + 0.54f).coerceIn(0f, 1f),
                 alpha = 1f
             )
-        } else {
-            color
+            // Pure white / near-white covers: soften slightly to cool pearl-silver so white thumbs/borders never vanish
+            luminance > 0.86f && chroma < 0.14f -> Color(
+                red = 0.78f,
+                green = 0.84f,
+                blue = 0.90f,
+                alpha = 1f
+            )
+            else -> color
         }
     }
 

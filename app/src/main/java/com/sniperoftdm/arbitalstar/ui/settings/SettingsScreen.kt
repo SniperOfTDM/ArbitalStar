@@ -135,7 +135,12 @@ fun SettingsScreen(
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(SettingsPage.HUB) }
     val pageScroll = rememberScrollState()
     androidx.activity.compose.BackHandler(enabled = page != SettingsPage.HUB) { page = SettingsPage.HUB }
-    LaunchedEffect(page) { pageScroll.scrollTo(0) }
+    LaunchedEffect(page) {
+        pageScroll.scrollTo(0)
+        if (page == SettingsPage.HUB || page == SettingsPage.LIBRARY) {
+            playbackViewModel.refreshWaveformStats()
+        }
+    }
     val isLiquidGlass = settings.uiThemeStyle == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && settings.liquidGlassNavStyle == LiquidGlassNavStyle.GLASS_PILL_BAR
     val useLocalBackdrop = isLiquidGlass && !hasBottomPillBar && !settings.reducedGlassEffects

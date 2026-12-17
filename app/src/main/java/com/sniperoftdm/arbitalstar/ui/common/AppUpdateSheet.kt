@@ -431,7 +431,7 @@ fun AppUpdateSheet(
                         ) {
                             Text(
                                 text = "Download",
-                                color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+                                color = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -473,7 +473,7 @@ fun AppUpdateSheet(
                         ) {
                             Text(
                                 text = "Install Now",
-                                color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+                                color = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -497,7 +497,7 @@ fun AppUpdateSheet(
                         ) {
                             Text(
                                 text = "Allow & Install",
-                                color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+                                color = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )
@@ -523,7 +523,7 @@ fun AppUpdateSheet(
                         ) {
                             Text(
                                 text = "Retry",
-                                color = if (isLiquid) Color.White else GlassClayTokens.TextOnAccent,
+                                color = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(accent),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold
                             )

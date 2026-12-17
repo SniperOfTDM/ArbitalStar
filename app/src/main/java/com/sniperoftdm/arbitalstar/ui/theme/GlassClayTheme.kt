@@ -12,6 +12,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -181,24 +182,21 @@ val LocalScreenBackdrop = compositionLocalOf<Backdrop?> { null }
 val LocalFullScreenOverlayCallback = compositionLocalOf<(Boolean) -> Unit> { {} }
 
 /**
- * Returns crisp dark ink (#121216) when a dynamic accent is bright (perceived luminance > 0.55),
- * and pure white on dark accents so icons and labels never wash out on yellow, lime, or cyan.
+ * Returns crisp dark ink (#121216) when a dynamic accent is bright (WCAG relative luminance > 0.36),
+ * and pure white on dark accents so button icons and labels always maintain high readability
+ * even on extreme pure yellow (#FFFF00), pure white (#FFFFFF), or deep blue/black covers.
  */
 fun Color.onAccentContentColor(): Color {
-    val perceivedLuminance = 0.2126f * red + 0.7152f * green + 0.0722f * blue
-    return if (perceivedLuminance > 0.55f) Color(0xFF121216) else Color.White
+    return if (luminance() > 0.36f) Color(0xFF121216) else Color.White
 }
 
 /**
- * Foreground ink color for solid primary/accent buttons across both themes.
+ * Foreground ink color for solid primary/accent buttons across both Glass-Clay and Liquid Glass
+ * in both light and dark system modes.
  */
 @Composable
 fun adaptiveOnAccentColor(accent: Color = LocalArtworkPalette.current.accent): Color {
-    return if (LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS) {
-        accent.onAccentContentColor()
-    } else {
-        GlassClayTokens.TextOnAccent
-    }
+    return accent.onAccentContentColor()
 }
 
 /**
@@ -413,7 +411,7 @@ fun GlassClayTheme(
 
     val colorScheme = darkColorScheme(
         primary = animAccent,
-        onPrimary = if (isLiquid) animAccent.onAccentContentColor() else GlassClayTokens.TextOnAccent,
+        onPrimary = animAccent.onAccentContentColor(),
         background = if (isLiquid) IosGlassTokens.Bg else GlassClayTokens.BgDeep,
         onBackground = if (isLiquid) IosGlassTokens.TextPrimary else GlassClayTokens.TextPrimary,
         surface = if (isLiquid) IosGlassTokens.Card else GlassClayTokens.BgSurface,

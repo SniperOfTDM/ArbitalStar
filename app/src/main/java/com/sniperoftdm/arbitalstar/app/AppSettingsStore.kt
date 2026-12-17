@@ -233,7 +233,7 @@ class AppSettingsStore(context: Context) {
     }
 
     fun setShowAudioQualityBadge(show: Boolean) {
-        prefs.edit().putBoolean(KEY_SHOW_QUALITY_BADGE, show).apply()
+        prefs.edit().putBoolean(KEY_SHOW_QUALITY_BADGE, show).commitAtomic()
         _settings.value = _settings.value.copy(showAudioQualityBadge = show)
     }
 
@@ -281,17 +281,17 @@ class AppSettingsStore(context: Context) {
     }
 
     fun setProgressBarStyle(style: ProgressBarStyle) {
-        prefs.edit().putString(KEY_PROGRESS_BAR_STYLE, style.name).apply()
+        prefs.edit().putString(KEY_PROGRESS_BAR_STYLE, style.name).commitAtomic()
         _settings.value = _settings.value.copy(progressBarStyle = style)
     }
 
     fun setHrtfEarProfile(profile: HrtfEarProfile) {
-        prefs.edit().putString(KEY_HRTF_EAR_PROFILE, profile.name).apply()
+        prefs.edit().putString(KEY_HRTF_EAR_PROFILE, profile.name).commitAtomic()
         _settings.value = _settings.value.copy(hrtfEarProfile = profile)
     }
 
     fun setHrtfDataset(dataset: HrtfDataset) {
-        prefs.edit().putString(KEY_HRTF_DATASET, dataset.name).apply()
+        prefs.edit().putString(KEY_HRTF_DATASET, dataset.name).commitAtomic()
         _settings.value = _settings.value.copy(hrtfDataset = dataset)
     }
 
@@ -409,17 +409,17 @@ class AppSettingsStore(context: Context) {
     }
 
     fun setGaplessPlaybackEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_GAPLESS_PLAYBACK, enabled).apply()
+        prefs.edit().putBoolean(KEY_GAPLESS_PLAYBACK, enabled).commitAtomic()
         _settings.value = _settings.value.copy(gaplessPlaybackEnabled = enabled)
     }
 
     fun setHasSeenOnboarding(seen: Boolean) {
-        prefs.edit().putBoolean(KEY_HAS_SEEN_ONBOARDING, seen).apply()
+        prefs.edit().putBoolean(KEY_HAS_SEEN_ONBOARDING, seen).commitAtomic()
         _settings.value = _settings.value.copy(hasSeenOnboarding = seen)
     }
 
     fun setUiThemeStyle(style: UiThemeStyle) {
-        prefs.edit().putString(KEY_UI_THEME_STYLE, style.name).apply()
+        prefs.edit().putString(KEY_UI_THEME_STYLE, style.name).commitAtomic()
         _settings.value = _settings.value.copy(uiThemeStyle = style)
     }
 

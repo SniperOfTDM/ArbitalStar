@@ -155,7 +155,7 @@ fun LiquidSwitch(
                         Modifier
                             .clip(CircleShape)
                             .background(Color.White)
-                            .border(0.75.dp, Color(0x28000000), CircleShape)
+                            .border(1.dp, Color(0x52000000), CircleShape)
                     }
                 )
                 .size(40.dp, 26.dp)
@@ -291,7 +291,7 @@ fun LiquidCapsuleSlider(
                         Modifier
                             .clip(CircleShape)
                             .background(Color.White)
-                            .border(0.75.dp, Color(0x28000000), CircleShape)
+                            .border(1.dp, Color(0x52000000), CircleShape)
                     }
                 )
                 .size(thumbW, 26.dp)
