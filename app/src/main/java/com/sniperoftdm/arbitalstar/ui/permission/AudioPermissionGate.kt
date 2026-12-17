@@ -51,12 +51,16 @@ import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 
 /**
- * Gates the app behind a glass-styled audio permission screen until
- * READ_MEDIA_AUDIO (API 33+) or READ_EXTERNAL_STORAGE (API <= 32) is granted.
+ * Gates full MediaStore library access behind READ_MEDIA_AUDIO (API 33+) or
+ * READ_EXTERNAL_STORAGE (API <= 32), while gracefully supporting:
+ * - Returning from System App Settings without restarting the app
+ * - Android 14+ partial / selected music files mode via the system document picker
  */
 @Composable
 fun AudioPermissionGate(
     onPermissionGranted: () -> Unit,
+    onContinueLimited: () -> Unit = onPermissionGranted,
+    onPickSelectedAudioUris: (List<Uri>) -> Unit = {},
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -73,6 +77,7 @@ fun AudioPermissionGate(
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
     var isGranted by remember { mutableStateOf(checkGranted()) }
+    var allowLimitedMode by remember { mutableStateOf(false) }
     var deniedOnce by remember { mutableStateOf(false) }
 
     val launcher = rememberLauncherForActivityResult(
@@ -82,29 +87,52 @@ fun AudioPermissionGate(
         if (!granted) deniedOnce = true
     }
 
-    // Re-check when returning from system App Settings
+    val audioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
+            allowLimitedMode = true
+            onPickSelectedAudioUris(uris)
+        }
+    }
+
+    // Re-check immediately when returning from system App Settings (zero restart needed)
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                isGranted = checkGranted()
+                val nowGranted = checkGranted()
+                if (nowGranted != isGranted) {
+                    isGranted = nowGranted
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(isGranted) {
+    LaunchedEffect(isGranted, allowLimitedMode) {
         if (isGranted) {
             onPermissionGranted()
+        } else if (allowLimitedMode) {
+            onContinueLimited()
         }
     }
 
-    if (isGranted) {
+    if (isGranted || allowLimitedMode) {
         content()
     } else {
         PermissionRequestScreen(
             showSettingsFallback = deniedOnce,
             onRequestPermission = { launcher.launch(permission) },
+            onPickSelectedFiles = { audioPicker.launch(arrayOf("audio/*")) },
             onOpenSettings = {
                 val intent = Intent(
                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -120,6 +148,7 @@ fun AudioPermissionGate(
 private fun PermissionRequestScreen(
     showSettingsFallback: Boolean,
     onRequestPermission: () -> Unit,
+    onPickSelectedFiles: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val accent = LocalArtworkPalette.current.accent
@@ -193,6 +222,19 @@ private fun PermissionRequestScreen(
                         )
                     }
 
+                    ClayButton(
+                        onClick = onPickSelectedFiles,
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "Select Specific Audio Files",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
                     if (showSettingsFallback) {
                         ClayButton(
                             onClick = onOpenSettings,
@@ -201,8 +243,8 @@ private fun PermissionRequestScreen(
                         ) {
                             Text(
                                 text = "Open App Settings",
-                                color = GlassClayTokens.TextPrimary,
-                                fontSize = 14.sp,
+                                color = GlassClayTokens.TextSecondary,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

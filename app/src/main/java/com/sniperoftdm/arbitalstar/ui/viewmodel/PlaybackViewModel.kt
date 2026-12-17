@@ -793,7 +793,7 @@ class PlaybackViewModel(
      * initializes the native engine, rescans MediaStore, and restores the saved queue + exact mm:ss paused.
      */
     fun onPermissionGranted() {
-        if (permissionBootstrapped) return
+        val alreadyBootstrapped = permissionBootstrapped
         permissionBootstrapped = true
 
         viewModelScope.launch {
@@ -802,7 +802,12 @@ class PlaybackViewModel(
                     spatialEngine.initialize()
                 }
             }
+            // Always rescan when permission is (re)granted from System Settings so no restart is needed
             libraryRepository.rescan()
+            if (alreadyBootstrapped) {
+                _sessionInitialized.value = true
+                return@launch
+            }
 
             // If a queue is already active (e.g., Activity recreation in same process), keep it
             if (queueManager.state.value.isEmpty) {
@@ -835,6 +840,55 @@ class PlaybackViewModel(
             }
 
             _sessionInitialized.value = true
+        }
+    }
+
+    fun playPickedAudioUris(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            engineMutex.withLock {
+                withContext(Dispatchers.IO) { spatialEngine.initialize() }
+            }
+            val pickedTracks = withContext(Dispatchers.IO) {
+                uris.mapIndexed { idx, uri ->
+                    val meta = runCatching {
+                        com.sniperoftdm.arbitalstar.extractors.MetadataExtractor.extractFromUri(
+                            context = appContext,
+                            uri = uri,
+                            includeArtwork = false
+                        )
+                    }.getOrNull()
+                    val fallbackName = uri.lastPathSegment
+                        ?.substringAfterLast('/')
+                        ?.substringBeforeLast('.')
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "Selected Audio ${idx + 1}"
+                    val stableId = -10_000L - (uri.toString().hashCode().toLong() and 0x7FFF_FFFFL)
+                    Track(
+                        id = stableId,
+                        title = meta?.title?.takeIf { it.isNotBlank() } ?: fallbackName,
+                        artistName = meta?.artist?.takeIf { it.isNotBlank() } ?: "Selected File",
+                        albumName = meta?.album?.takeIf { it.isNotBlank() } ?: "Selected Music",
+                        albumId = -1L,
+                        artistId = -1L,
+                        durationMs = meta?.durationMs ?: 0L,
+                        trackNumber = idx + 1,
+                        discNumber = 1,
+                        year = meta?.year ?: 0,
+                        mimeType = meta?.mimeType ?: "audio/*",
+                        contentUri = uri.toString(),
+                        filePath = "",
+                        folderPath = "Selected Files",
+                        artworkUri = null,
+                        dateAddedSec = System.currentTimeMillis() / 1000L,
+                        sizeBytes = 0L
+                    )
+                }
+            }
+            if (pickedTracks.isNotEmpty()) {
+                _sessionInitialized.value = true
+                play(pickedTracks, 0)
+            }
         }
     }
 

@@ -297,7 +297,11 @@ fun LibraryScreen(
                             showToast("Playing ${list[idx].title}")
                         },
                         onMoreTrack = { contextMenuTrack = it },
-                        onRescan = { libraryViewModel.rescan() }
+                        onRescan = { libraryViewModel.rescan() },
+                        onPickSelectedFiles = { uris ->
+                            playbackViewModel.playPickedAudioUris(uris)
+                            showToast("Loaded ${uris.size} selected audio file(s)")
+                        }
                     )
 
                     1 -> AlbumsTabPane(
@@ -711,13 +715,97 @@ private fun SongsTabPane(
     onSelectSort: (LibrarySortChip) -> Unit,
     onPlaySong: (List<Track>, Int) -> Unit,
     onMoreTrack: (Track) -> Unit,
-    onRescan: () -> Unit
+    onRescan: () -> Unit,
+    onPickSelectedFiles: (List<android.net.Uri>) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val hasFullAudioPermission = remember(tracks.size) {
+        val perm = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            android.Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            android.Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        androidx.core.content.ContextCompat.checkSelfPermission(context, perm) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+    val pickFilesLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
+            onPickSelectedFiles(uris)
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
+        if (!isSearching && !hasFullAudioPermission) {
+            item(key = "partial_access_banner") {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    cornerRadius = 18.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Partial / Selected Music Access",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Only files you pick can be played until full audio access is granted in App Settings.",
+                            color = GlassClayTokens.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ClayButton(
+                                onClick = { pickFilesLauncher.launch(arrayOf("audio/*")) },
+                                isAccent = true,
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "Pick Audio Files",
+                                    color = com.sniperoftdm.arbitalstar.ui.theme.adaptiveOnAccentColor(),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            ClayButton(
+                                onClick = {
+                                    val intent = android.content.Intent(
+                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        android.net.Uri.fromParts("package", context.packageName, null)
+                                    )
+                                    context.startActivity(intent)
+                                },
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "App Settings",
+                                    color = GlassClayTokens.TextPrimary,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (!isSearching) {
             item(key = "sort_chips") {
                 Row(
@@ -750,14 +838,26 @@ private fun SongsTabPane(
         if (tracks.isEmpty()) {
             item(key = "empty_songs") {
                 LibraryEmptyState(
-                    title = if (isSearching) "No matching songs" else "No audio files found",
-                    subtitle = if (isSearching) {
-                        "Try a different search term"
-                    } else {
-                        "Add music files to your device storage and tap Rescan."
+                    title = when {
+                        isSearching -> "No matching songs"
+                        !hasFullAudioPermission -> "Ready for selected audio files"
+                        else -> "No audio files found"
                     },
-                    actionLabel = if (isSearching) null else "Rescan Library",
-                    onAction = if (isSearching) null else onRescan
+                    subtitle = when {
+                        isSearching -> "Try a different search term"
+                        !hasFullAudioPermission -> "Tap Pick Audio Files to queue songs directly, or grant full audio access in App Settings."
+                        else -> "Add music files to your device storage and tap Rescan, or pick individual files."
+                    },
+                    actionLabel = when {
+                        isSearching -> null
+                        !hasFullAudioPermission -> "Pick Audio Files"
+                        else -> "Rescan Library"
+                    },
+                    onAction = when {
+                        isSearching -> null
+                        !hasFullAudioPermission -> { { pickFilesLauncher.launch(arrayOf("audio/*")) } }
+                        else -> onRescan
+                    }
                 )
             }
         } else {

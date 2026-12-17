@@ -81,7 +81,10 @@ class MainActivity : ComponentActivity() {
                 this,
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
+            val activityPrefs = getPreferences(MODE_PRIVATE)
+            val alreadyAskedNotif = activityPrefs.getBoolean("asked_post_notifications", false)
+            if (!granted && !alreadyAskedNotif) {
+                activityPrefs.edit().putBoolean("asked_post_notifications", true).apply()
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -183,7 +186,9 @@ class MainActivity : ComponentActivity() {
                 liquidGlassIslandPill = appSettings.liquidGlassIslandPill
             ) {
                 AudioPermissionGate(
-                    onPermissionGranted = { playbackViewModel.onPermissionGranted() }
+                    onPermissionGranted = { playbackViewModel.onPermissionGranted() },
+                    onContinueLimited = { playbackViewModel.onPermissionGranted() },
+                    onPickSelectedAudioUris = { uris -> playbackViewModel.playPickedAudioUris(uris) }
                 ) {
                     CompositionLocalProvider(
                         LocalFullScreenOverlayCallback provides { open -> childOverlayOpen = open }
