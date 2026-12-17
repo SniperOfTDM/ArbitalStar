@@ -1,8 +1,11 @@
 package com.sniperoftdm.arbitalstar.ui.spatial
 
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import kotlin.math.abs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -837,7 +840,29 @@ private fun BlindWizardTabContent(
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val extensions = playbackViewModel.extensionsManager
+    val outputDeviceType by playbackViewModel.outputDeviceType.collectAsStateWithLifecycle()
+    val audioBalance by playbackViewModel.audioBalance.collectAsStateWithLifecycle()
+    val systemMonoAudio = remember(outputDeviceType, audioBalance) {
+        runCatching {
+            Settings.System.getInt(context.contentResolver, "master_mono", 0) == 1
+        }.getOrDefault(false)
+    }
+    var confirmedBothEars by remember { mutableStateOf(false) }
+
+    val setupWarning: String? = when {
+        !outputDeviceType.isHeadphones ->
+            "Phone speaker detected. Binaural ear tests require stereo headphones (both ears) — results cannot be saved on speaker."
+        systemMonoAudio ->
+            "Android Mono Audio is enabled. Turn off Mono Audio in system accessibility settings so Left and Right cues work."
+        abs(audioBalance) > 0.35f ->
+            "L/R audio balance is heavily off-center (${(audioBalance * 100).roundToInt()}%). Center balance before calibrating."
+        !confirmedBothEars ->
+            "Wearing only one earbud invalidates binaural cues. Confirm both Left & Right earbuds/headphones are worn before saving."
+        else -> null
+    }
+    val canSaveCalibration = setupWarning == null
 
     var hideBrandNames by remember { mutableStateOf(true) }
     var orbitAuditionEnabled by remember { mutableStateOf(true) }
@@ -891,6 +916,36 @@ private fun BlindWizardTabContent(
                     onCheckedChange = { hideBrandNames = it },
                     contentDescription = "Hide dataset brand names"
                 )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Wearing stereo headphones (both ears)", color = GlassClayTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                ClayToggleSwitch(
+                    checked = confirmedBothEars && outputDeviceType.isHeadphones,
+                    onCheckedChange = { confirmedBothEars = it },
+                    contentDescription = "Confirm both headphones or earbuds are worn"
+                )
+            }
+            if (setupWarning != null) {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 12.dp,
+                    backgroundColor = Color(0x22FFB020),
+                    borderColor = Color(0x66FFB020),
+                    contentPadding = PaddingValues(10.dp)
+                ) {
+                    Text(
+                        text = setupWarning,
+                        color = Color(0xFFFFD070),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             if (!auditionReady) {
@@ -1105,6 +1160,10 @@ private fun BlindWizardTabContent(
             }
             ClayButton(
                 onClick = {
+                    if (!canSaveCalibration) {
+                        onPacksInstalled(setupWarning ?: "Connect both stereo headphones before saving.")
+                        return@ClayButton
+                    }
                     val toInstall = keptPacks.ifEmpty {
                         shuffledCandidates.firstOrNull { it.id == auditioningId }?.let { listOf(it) }.orEmpty()
                     }
@@ -1127,18 +1186,39 @@ private fun BlindWizardTabContent(
                     revealed = false
                     onPacksInstalled("Installed $installedCount pack(s) · Active: ${activePack?.name ?: "MIT KEMAR"}")
                 },
-                isAccent = true,
+                enabled = canSaveCalibration,
+                isAccent = canSaveCalibration,
                 cornerRadius = 14.dp,
                 contentPadding = PaddingValues(vertical = 11.dp),
                 modifier = Modifier.weight(1.3f)
             ) {
                 Text(
-                    text = if (keptPacks.isEmpty()) "Install Current" else "Install ${keptPacks.size} Kept Pack(s)",
-                    color = GlassClayTokens.TextOnAccent,
+                    text = when {
+                        !canSaveCalibration -> "Headphones Required"
+                        keptPacks.isEmpty() -> "Install Current"
+                        else -> "Install ${keptPacks.size} Kept Pack(s)"
+                    },
+                    color = if (canSaveCalibration) GlassClayTokens.TextOnAccent else GlassClayTokens.TextMuted,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
+        ClayButton(
+            onClick = {
+                playbackViewModel.stopAuditionSweep()
+                playbackViewModel.useBuiltInKemarHrtf()
+                playbackViewModel.resetHrtfEarProfileToDefault()
+                extensions.clearTempPreviews()
+                auditionReady = false
+                revealed = false
+                onPacksInstalled("Reset to default built-in MIT KEMAR (Balanced 1.00x)")
+            },
+            cornerRadius = 14.dp,
+            contentPadding = PaddingValues(vertical = 9.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Reset to Default (MIT KEMAR)", color = GlassClayTokens.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1155,7 +1235,24 @@ private fun CalibrateTabContent(
 ) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val extensions = playbackViewModel.extensionsManager
+    val outputDeviceType by playbackViewModel.outputDeviceType.collectAsStateWithLifecycle()
+    val audioBalance by playbackViewModel.audioBalance.collectAsStateWithLifecycle()
+    val systemMonoAudio = remember(outputDeviceType, audioBalance) {
+        runCatching {
+            Settings.System.getInt(context.contentResolver, "master_mono", 0) == 1
+        }.getOrDefault(false)
+    }
+    val pingSetupUnsuitableReason: String? = when {
+        !outputDeviceType.isHeadphones ->
+            "Phone speaker detected — connect stereo headphones (both ears) to calibrate accurately. Speaker runs are not saved."
+        systemMonoAudio ->
+            "Android Mono Audio is active — disable Mono Audio in system settings before calibrating."
+        abs(audioBalance) > 0.35f ->
+            "L/R audio balance is off-center (${(audioBalance * 100).roundToInt()}%) — center balance before calibrating."
+        else -> null
+    }
 
     // --- PART 1: SONICOM 10-Step 5-Dot Directional Ping Game ---
     var archetypes by remember { mutableStateOf<List<SonicomArchetype>>(emptyList()) }
@@ -1165,6 +1262,10 @@ private fun CalibrateTabContent(
     var currentTargetDot by remember { mutableStateOf(PingDot.FRONT) }
     var currentCandidateIdx by remember { mutableIntStateOf(0) }
     var correctHits by remember { mutableIntStateOf(0) }
+    var leftHits by remember { mutableIntStateOf(0) }
+    var rightHits by remember { mutableIntStateOf(0) }
+    val pingGuesses = remember { mutableStateListOf<PingDot>() }
+    var pingRunHadUnsuitableSetup by remember { mutableStateOf(false) }
     var lastRoundFeedback by remember { mutableStateOf<String?>(null) }
     var useOwnMusicForPing by remember { mutableStateOf(false) }
     val archScores = remember { mutableStateMapOf<Int, Int>() }
@@ -1199,9 +1300,15 @@ private fun CalibrateTabContent(
 
     fun handlePingGuess(chosen: PingDot) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (pingSetupUnsuitableReason != null) {
+            pingRunHadUnsuitableSetup = true
+        }
+        pingGuesses.add(chosen)
         val hit = chosen == currentTargetDot
         if (hit) {
             correctHits++
+            if (currentTargetDot == PingDot.LEFT) leftHits++
+            if (currentTargetDot == PingDot.RIGHT) rightHits++
             archScores[currentCandidateIdx] = (archScores[currentCandidateIdx] ?: 0) + 2
             lastRoundFeedback = "✓ Exact! (${currentTargetDot.label})"
         } else {
@@ -1236,6 +1343,24 @@ private fun CalibrateTabContent(
                 lineHeight = 16.sp
             )
 
+            if (pingSetupUnsuitableReason != null) {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 12.dp,
+                    backgroundColor = Color(0x22FFB020),
+                    borderColor = Color(0x66FFB020),
+                    contentPadding = PaddingValues(10.dp)
+                ) {
+                    Text(
+                        text = pingSetupUnsuitableReason,
+                        color = Color(0xFFFFD070),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
             if (pingRound == 0) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1264,7 +1389,11 @@ private fun CalibrateTabContent(
                             lastRoundFeedback = null
                             archScores.clear()
                             archPaths.clear()
+                            pingGuesses.clear()
                             correctHits = 0
+                            leftHits = 0
+                            rightHits = 0
+                            pingRunHadUnsuitableSetup = pingSetupUnsuitableReason != null
                             pingStatus = "Loading SONICOM archetype table..."
                             extensions.fetchSonicomArchetypes().onSuccess { list ->
                                 archetypes = list
@@ -1367,15 +1496,81 @@ private fun CalibrateTabContent(
                     PingDotButton(PingDot.BEHIND, accent) { handlePingGuess(it) }
                 }
             } else {
-                // Results card
+                // Results card — guard against unsuitable setups (speaker / 1 earbud) and unreliable (all-same / random) answers
                 val winner = winningArchetype
+                val allSameAnswer = pingGuesses.size >= 10 && pingGuesses.distinct().size <= 1
+                val oneEarbudSuspected = (leftHits == 0 && rightHits > 0) || (rightHits == 0 && leftHits > 0) || (leftHits == 0 && rightHits == 0)
+                val nearRandomChance = correctHits <= 3
+                val unreliableReason: String? = when {
+                    pingRunHadUnsuitableSetup || pingSetupUnsuitableReason != null ->
+                        "Result not saved: phone speaker, mono audio, or off-center balance was detected during this test. Connect stereo headphones (both ears) and retry."
+                    allSameAnswer ->
+                        "Result unreliable: the same direction was tapped for every round. Keeping your current / default MIT KEMAR profile."
+                    oneEarbudSuspected ->
+                        "Result unreliable: Left or Right pings were missed (common when wearing only one earbud). Wear both earbuds and retry."
+                    nearRandomChance ->
+                        "Result unreliable ($correctHits/10 is near random guessing). Retry in a quiet spot with both earbuds on, or reset to balanced MIT KEMAR."
+                    else -> null
+                }
+
                 Text(
-                    text = "Calibration Complete · $correctHits / 10 Accurate",
-                    color = accent,
+                    text = if (unreliableReason == null) {
+                        "Calibration Complete · $correctHits / 10 Accurate"
+                    } else {
+                        "Calibration Unreliable · $correctHits / 10"
+                    },
+                    color = if (unreliableReason == null) accent else Color(0xFFFFD070),
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold
                 )
-                if (winner != null) {
+                if (unreliableReason != null) {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 12.dp,
+                        backgroundColor = Color(0x22FFB020),
+                        borderColor = Color(0x66FFB020),
+                        contentPadding = PaddingValues(10.dp)
+                    ) {
+                        Text(
+                            text = unreliableReason,
+                            color = Color(0xFFFFD070),
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ClayButton(
+                            onClick = {
+                                playbackViewModel.restorePersistedHrtf()
+                                pingRound = 0
+                            },
+                            isAccent = true,
+                            cornerRadius = 12.dp,
+                            contentPadding = PaddingValues(vertical = 10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Retry", color = GlassClayTokens.TextOnAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        ClayButton(
+                            onClick = {
+                                playbackViewModel.useBuiltInKemarHrtf()
+                                playbackViewModel.resetHrtfEarProfileToDefault()
+                                extensions.clearTempPreviews()
+                                onInstalledAndActivated("Reset to default MIT KEMAR (Balanced 1.00x)")
+                                pingRound = 0
+                            },
+                            cornerRadius = 12.dp,
+                            contentPadding = PaddingValues(vertical = 10.dp),
+                            modifier = Modifier.weight(1.3f)
+                        ) {
+                            Text("Reset to Default", color = GlassClayTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else if (winner != null) {
                     Text(
                         text = "Matched: ${winner.name} (${winner.subjectId})\n${winner.description}",
                         color = GlassClayTokens.TextPrimary,
@@ -1387,7 +1582,10 @@ private fun CalibrateTabContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         ClayButton(
-                            onClick = { pingRound = 0 },
+                            onClick = {
+                                playbackViewModel.restorePersistedHrtf()
+                                pingRound = 0
+                            },
                             cornerRadius = 12.dp,
                             contentPadding = PaddingValues(vertical = 10.dp),
                             modifier = Modifier.weight(1f)
@@ -1415,6 +1613,20 @@ private fun CalibrateTabContent(
                         ) {
                             Text("Keep & Activate", color = GlassClayTokens.TextOnAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
+                    }
+                    ClayButton(
+                        onClick = {
+                            playbackViewModel.useBuiltInKemarHrtf()
+                            playbackViewModel.resetHrtfEarProfileToDefault()
+                            extensions.clearTempPreviews()
+                            onInstalledAndActivated("Reset to default MIT KEMAR (Balanced 1.00x)")
+                            pingRound = 0
+                        },
+                        cornerRadius = 12.dp,
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Reset to Default (MIT KEMAR)", color = GlassClayTokens.TextSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -1573,6 +1785,28 @@ private fun CalibrateTabContent(
                             }
                         }
                     }
+                }
+                ClayButton(
+                    onClick = {
+                        headWidthNorm = 0.5f
+                        earSizeNorm = 0.5f
+                        earFlareNorm = 0.5f
+                        hutubsPreviewingId = null
+                        playbackViewModel.stopAuditionSweep()
+                        playbackViewModel.useBuiltInKemarHrtf()
+                        playbackViewModel.resetHrtfEarProfileToDefault()
+                        onInstalledAndActivated("Reset ear matcher to default MIT KEMAR (Balanced 1.00x)")
+                    },
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Reset Matcher & Profile to Default",
+                        color = GlassClayTokens.TextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

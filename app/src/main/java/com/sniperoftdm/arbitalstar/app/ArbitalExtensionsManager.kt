@@ -441,17 +441,20 @@ class ArbitalExtensionsManager(context: Context) {
         earFlareNorm: Float,
         k: Int = 3
     ): List<Pair<HutubsSubject, Int>> {
+        val hw = if (headWidthNorm.isFinite()) headWidthNorm.coerceIn(0f, 1f) else 0.5f
+        val es = if (earSizeNorm.isFinite()) earSizeNorm.coerceIn(0f, 1f) else 0.5f
+        val ef = if (earFlareNorm.isFinite()) earFlareNorm.coerceIn(0f, 1f) else 0.5f
         return table.subjects
             .map { s ->
-                val dx = (s.headWidthNorm - headWidthNorm) * 1.15f
-                val dy = (s.earSizeNorm - earSizeNorm) * 1.10f
-                val dz = (s.earFlareNorm - earFlareNorm) * 0.85f
+                val dx = (s.headWidthNorm - hw) * 1.15f
+                val dy = (s.earSizeNorm - es) * 1.10f
+                val dz = (s.earFlareNorm - ef) * 0.85f
                 val dist = sqrt(dx * dx + dy * dy + dz * dz)
                 val matchPct = ((1f - (dist / 1.45f)).coerceIn(0.42f, 0.99f) * 100f).toInt()
                 Triple(s, dist, matchPct)
             }
             .sortedBy { it.second }
-            .take(k)
+            .take(k.coerceAtLeast(1))
             .map { it.first to it.third }
     }
 
