@@ -227,28 +227,41 @@ bool SpatializerNode::loadSecondaryFromFile(const char* path) {
 
 bool SpatializerNode::loadExternalHrtfFile(const char* path) {
     if (!path || path[0] == '\0') return false;
-    std::lock_guard<std::mutex> lock(mExtLoadMutex);
 
-    const int currentActive = mActiveSlot.load(std::memory_order_acquire);
-    const int standby = (currentActive == 1) ? 2 : 1;
-
-    // Wait briefly if audio thread is still finishing a single sub-block read on standby slot
-    for (int wait = 0; wait < 20; ++wait) {
-        if (mAudioReadingSlot.load(std::memory_order_acquire) != standby) {
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-
-    if (!mHrtfDbs[standby].loadFromFile(path)) {
+    // Parse & validate completely off-slot first so a corrupt/truncated pack never disturbs live slots
+    HrtfDatabase candidate;
+    if (!candidate.loadFromFile(path)) {
         LOGE("Failed to load external HRTF file: %s", path);
         return false;
     }
 
+    std::lock_guard<std::mutex> lock(mExtLoadMutex);
+
+    const int currentActive = mActiveSlot.load(std::memory_order_seq_cst);
+    const int standby = (currentActive == 1) ? 2 : 1;
+
+    // Mark standby unavailable before waiting on the audio thread's seq_cst acquisition handshake
+    mSlotLoaded[standby].store(false, std::memory_order_seq_cst);
+
+    bool standbyClear = false;
+    for (int wait = 0; wait < 500; ++wait) {
+        int reading = mAudioReadingSlot.load(std::memory_order_seq_cst);
+        if (reading != standby && reading != kSlotAcquiring) {
+            standbyClear = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (!standbyClear) {
+        LOGE("Timed out waiting for audio thread to release HRTF standby slot %d", standby);
+        return false;
+    }
+
+    mHrtfDbs[standby] = std::move(candidate);
     mSlotLoaded[standby].store(true, std::memory_order_release);
     mLastExtSlot.store(standby, std::memory_order_release);
-    mActiveSlot.store(standby, std::memory_order_release);
-    mDatasetGeneration.fetch_add(1, std::memory_order_release);
+    mActiveSlot.store(standby, std::memory_order_seq_cst);
+    mDatasetGeneration.fetch_add(1, std::memory_order_seq_cst);
     if (!mHrtfLoaded.load(std::memory_order_acquire)) {
         prepareBuffers(2048, mSampleRate);
     }
@@ -258,9 +271,10 @@ bool SpatializerNode::loadExternalHrtfFile(const char* path) {
 }
 
 void SpatializerNode::useBuiltInHrtf() {
+    std::lock_guard<std::mutex> lock(mExtLoadMutex);
     if (mSlotLoaded[0].load(std::memory_order_acquire)) {
-        mActiveSlot.store(0, std::memory_order_release);
-        mDatasetGeneration.fetch_add(1, std::memory_order_release);
+        mActiveSlot.store(0, std::memory_order_seq_cst);
+        mDatasetGeneration.fetch_add(1, std::memory_order_seq_cst);
     }
 }
 
@@ -303,10 +317,11 @@ void SpatializerNode::setHrtfDataset(int datasetIndex) {
     if (datasetIndex <= 0) {
         useBuiltInHrtf();
     } else {
+        std::lock_guard<std::mutex> lock(mExtLoadMutex);
         int ext = mLastExtSlot.load(std::memory_order_acquire);
         if (ext >= 1 && ext < kNumSlots && mSlotLoaded[ext].load(std::memory_order_acquire)) {
-            mActiveSlot.store(ext, std::memory_order_release);
-            mDatasetGeneration.fetch_add(1, std::memory_order_release);
+            mActiveSlot.store(ext, std::memory_order_seq_cst);
+            mDatasetGeneration.fetch_add(1, std::memory_order_seq_cst);
         }
     }
 }
@@ -461,9 +476,18 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     const bool datasetChanged = (slot != mLastSlot) || (gen != mLastGeneration);
 
     if (active && (mForceHrirRefresh || dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg || pinnaChanged || datasetChanged || spreadChanged)) {
-        // Announce slot read so concurrent external reloads never overwrite an in-use slot
-        mAudioReadingSlot.store(slot, std::memory_order_release);
-        if (mSlotLoaded[slot].load(std::memory_order_acquire)) {
+        // Dekker-style seq_cst handshake: announce acquisition BEFORE re-reading mActiveSlot
+        // so concurrent 128<->256-tap hot-swaps can never mutate a slot this audio callback is about to read.
+        mAudioReadingSlot.store(kSlotAcquiring, std::memory_order_seq_cst);
+        slot = mActiveSlot.load(std::memory_order_seq_cst);
+        if (slot < 0 || slot >= kNumSlots || !mSlotLoaded[slot].load(std::memory_order_acquire)) {
+            slot = mSlotLoaded[0].load(std::memory_order_acquire) ? 0
+                 : (mSlotLoaded[1].load(std::memory_order_acquire) ? 1 : 2);
+        }
+        mAudioReadingSlot.store(slot, std::memory_order_seq_cst);
+        const uint32_t activeGen = mDatasetGeneration.load(std::memory_order_acquire);
+
+        if (slot >= 0 && slot < kNumSlots && mSlotLoaded[slot].load(std::memory_order_acquire)) {
             bool firstInit = !mHrirsInitialized;
             mHrirsInitialized = true;
             mForceHrirRefresh = false;
@@ -472,7 +496,7 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
             mLastPinnaScale = pinnaScale;
             mLastSpreadDeg = spreadDeg;
             mLastSlot = slot;
-            mLastGeneration = gen;
+            mLastGeneration = activeGen;
 
             const int dbIrLen = std::clamp(static_cast<int>(mHrtfDbs[slot].getIrLength()), 64, kMaxIrLength);
             const float dbSr = static_cast<float>(std::max<uint32_t>(8000, mHrtfDbs[slot].getSampleRate()));
@@ -550,7 +574,7 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
                 mCrossfadeFramesLeft = mCrossfadeFramesTotal;
             }
         }
-        mAudioReadingSlot.store(-1, std::memory_order_release);
+        mAudioReadingSlot.store(kSlotNone, std::memory_order_seq_cst);
     }
 
     const float distGain = getDistanceGain(target.distance);

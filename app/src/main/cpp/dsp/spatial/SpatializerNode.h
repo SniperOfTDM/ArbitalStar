@@ -115,11 +115,13 @@ private:
 
     // Slot 0 = built-in MIT KEMAR; Slots 1 & 2 = double-buffered external packs for race-free hot-swap
     static constexpr int kNumSlots = 3;
+    static constexpr int kSlotNone = -1;
+    static constexpr int kSlotAcquiring = -2;
     HrtfDatabase mHrtfDbs[kNumSlots];
     std::atomic<bool> mSlotLoaded[kNumSlots] = {false, false, false};
     std::mutex mExtLoadMutex;
     std::atomic<int> mLastExtSlot{1};
-    std::atomic<int> mAudioReadingSlot{-1};
+    std::atomic<int> mAudioReadingSlot{kSlotNone};
     std::atomic<uint32_t> mDatasetGeneration{0};
 
     static constexpr int kMaxIrLength = 256;
