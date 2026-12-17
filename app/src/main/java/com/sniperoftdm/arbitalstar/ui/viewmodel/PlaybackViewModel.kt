@@ -517,10 +517,17 @@ class PlaybackViewModel(
         }
     }
 
-    fun saveTrackTags(track: Track, override: TrackTagOverride) {
-        overridesStore.saveTagOverride(track.id, override)
-        val updated = overridesStore.applyTagOverride(track)
-        queueManager.updateTrackMetadata(updated)
+    suspend fun saveTrackTags(track: Track, override: TrackTagOverride): com.sniperoftdm.arbitalstar.extractors.TagWriteResult {
+        val result = withContext(Dispatchers.IO) {
+            overridesStore.writeTagsToFile(track, override)
+        }
+        if (result is com.sniperoftdm.arbitalstar.extractors.TagWriteResult.FileUpdated) {
+            overridesStore.saveTagOverride(track.id, override)
+            val updated = overridesStore.applyTagOverride(track)
+            queueManager.updateTrackMetadata(updated)
+            libraryRepository.rescan()
+        }
+        return result
     }
 
     fun saveCustomTrackCover(track: Track, imageBytes: ByteArray) {

@@ -2,6 +2,8 @@ package com.sniperoftdm.arbitalstar.app
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
+import com.sniperoftdm.arbitalstar.extractors.AudioTagWriter
+import com.sniperoftdm.arbitalstar.extractors.TagWriteResult
 import com.sniperoftdm.arbitalstar.library.model.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +62,10 @@ class TrackOverridesStore(context: Context) {
                 publisher = obj.optString("publisher", "").ifBlank { null }
             )
         }.getOrNull()
+    }
+
+    fun writeTagsToFile(track: Track, override: TrackTagOverride): TagWriteResult {
+        return AudioTagWriter.writeTags(appContext, track, override)
     }
 
     fun saveTagOverride(trackId: Long, override: TrackTagOverride) {

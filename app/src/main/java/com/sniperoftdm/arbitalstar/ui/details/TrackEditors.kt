@@ -460,30 +460,45 @@ fun TagEditorPane(
             }
         }
 
+        var isSavingTags by remember { mutableStateOf(false) }
+
         ClayButton(
             onClick = {
-                playbackViewModel.saveTrackTags(
-                    track = track,
-                    override = TrackTagOverride(
-                        title = title.trim().ifBlank { null },
-                        album = album.trim().ifBlank { null },
-                        artist = artist.trim().ifBlank { null },
-                        albumArtist = albumArtist.trim().ifBlank { null },
-                        composer = composer.trim().ifBlank { null },
-                        conductor = conductor.trim().ifBlank { null },
-                        publisher = publisher.trim().ifBlank { null }
+                if (isSavingTags) return@ClayButton
+                isSavingTags = true
+                scope.launch {
+                    val result = playbackViewModel.saveTrackTags(
+                        track = track,
+                        override = TrackTagOverride(
+                            title = title.trim().ifBlank { null },
+                            album = album.trim().ifBlank { null },
+                            artist = artist.trim().ifBlank { null },
+                            albumArtist = albumArtist.trim().ifBlank { null },
+                            composer = composer.trim().ifBlank { null },
+                            conductor = conductor.trim().ifBlank { null },
+                            publisher = publisher.trim().ifBlank { null }
+                        )
                     )
-                )
-                onShowToast("Tags saved")
-                onSavedAndDone()
+                    isSavingTags = false
+                    when (result) {
+                        is com.sniperoftdm.arbitalstar.extractors.TagWriteResult.FileUpdated -> {
+                            onShowToast(result.message)
+                            onSavedAndDone()
+                        }
+                        is com.sniperoftdm.arbitalstar.extractors.TagWriteResult.ReadOnlyOrDenied -> {
+                            onShowToast(result.errorMessage)
+                        }
+                    }
+                }
             },
+            enabled = !isSavingTags,
             isAccent = true,
             cornerRadius = 18.dp,
             contentPadding = PaddingValues(vertical = 14.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Save Tags",
+                text = if (isSavingTags) "Saving Tags..." else "Save Tags",
                 color = GlassClayTokens.TextOnAccent,
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold
