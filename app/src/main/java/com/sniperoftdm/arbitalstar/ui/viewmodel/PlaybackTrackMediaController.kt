@@ -82,7 +82,7 @@ internal class PlaybackTrackMediaController(
         _currentArtwork.value = artworkLoader.load(track)
     }
 
-    fun updateCurrentLyrics(lyrics: TrackLyrics) {
+    fun updateCurrentLyrics(lyrics: TrackLyrics?) {
         _currentLyrics.value = lyrics
     }
 

@@ -36,7 +36,7 @@ internal class PlaybackBatchLyrics(
     private val overridesStore: TrackOverridesStore,
     private val queueManager: QueueManager,
     private val scope: CoroutineScope,
-    private val onCurrentTrackLyricsUpdated: (TrackLyrics) -> Unit
+    private val onCurrentTrackLyricsUpdated: (TrackLyrics?) -> Unit
 ) {
     private val _state = MutableStateFlow(BatchLyricsState())
     val state: StateFlow<BatchLyricsState> = _state.asStateFlow()
