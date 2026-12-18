@@ -1,0 +1,4 @@
+ArbitalStar v1.5.1 — Pure Code Architecture Refactor:
+- Split all 8 oversized 1,000+ line Kotlin/Compose files (HrtfExtensionsOverlay, SettingsScreen, SpatialScreen, PlaybackViewModel, LibraryScreen, PlayerScreen, WheelScreen, and GlassClayComponents) into clean, single-responsibility component and controller files.
+- Preserved 100% identical behavior, visuals, animations, audio DSP/engine calls, and public APIs with zero regressions.
+- Hoisted static UI lists and isolated recomposition scopes to keep rendering smooth on low-end devices.
