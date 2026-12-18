@@ -110,8 +110,8 @@ internal class PlaybackGaplessPreloader(
                     nextItem.uid != q.currentItem?.uid &&
                     activeDur > 0L
 
-                if (canGapless &&
-                    nextItem != null &&
+                if (nextItem != null &&
+                    canGapless &&
                     remainingMs in 500L..GAPLESS_PRELOAD_WINDOW_MS &&
                     preloadedGaplessUid != nextItem.uid &&
                     !failedPreloadUids.contains(nextItem.uid)
