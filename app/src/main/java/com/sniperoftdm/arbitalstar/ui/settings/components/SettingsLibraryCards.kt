@@ -24,7 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sniperoftdm.arbitalstar.extractors.BatchWaveformState
+import com.sniperoftdm.arbitalstar.extractors.BackgroundWaveformParseState
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.edgeFadedHorizontalScroll
@@ -131,7 +131,7 @@ internal fun BatchAutoLyricsCard(
 
 @Composable
 internal fun BatchAutoWaveformsCard(
-    batchWaveforms: BatchWaveformState,
+    batchWaveforms: BackgroundWaveformParseState,
     accent: Color,
     onStart: () -> Unit,
     onCancel: () -> Unit,
