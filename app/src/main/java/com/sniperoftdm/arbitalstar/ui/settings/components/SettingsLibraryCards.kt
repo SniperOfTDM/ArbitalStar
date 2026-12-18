@@ -69,7 +69,7 @@ internal fun BatchAutoLyricsCard(
                             batchLyrics.isRunning ->
                                 "Checking ${batchLyrics.processed}/${batchLyrics.total} · ${batchLyrics.found} fetched"
                             batchLyrics.finishedSummary != null ->
-                                batchLyrics.finishedSummary!!
+                                batchLyrics.finishedSummary
                             else ->
                                 "Download synced [mm:ss.xx] lyrics from LRCLib for every song missing them."
                         },
@@ -166,7 +166,7 @@ internal fun BatchAutoWaveformsCard(
                             batchWaveforms.isRunning ->
                                 "Parsing ${batchWaveforms.processed}/${batchWaveforms.total} · ${batchWaveforms.parsed} saved"
                             batchWaveforms.finishedSummary != null ->
-                                batchWaveforms.finishedSummary!!
+                                batchWaveforms.finishedSummary
                             else ->
                                 "Pre-analyze & permanently store adaptive acoustic bars (~156 B/song) for instant loading."
                         },
