@@ -12,15 +12,21 @@ BiquadFilter::BiquadFilter()
     : mB0(1.0f), mB1(0.0f), mB2(0.0f), mA1(0.0f), mA2(0.0f), mZ1(0.0f), mZ2(0.0f) {}
 
 void BiquadFilter::setPeakingEQ(float sampleRate, float centerFreq, float gainDb, float q) {
-    float sr = std::max(8000.0f, sampleRate);
+    if (!std::isfinite(sampleRate) || !std::isfinite(centerFreq) ||
+        !std::isfinite(gainDb) || !std::isfinite(q)) {
+        setCoefficients(1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
+
+    float sr = std::clamp(sampleRate, 8000.0f, 384000.0f);
     // Bypass any band at or above 45% Nyquist (e.g. 14 kHz band on 22.05/24 kHz streams) to guarantee IIR stability
-    if (centerFreq >= sr * 0.45f) {
+    if (centerFreq <= 0.0f || centerFreq >= sr * 0.45f) {
         setCoefficients(1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
         return;
     }
 
     float fc = std::clamp(centerFreq, 20.0f, sr * 0.45f);
-    float safeQ = std::max(0.1f, q);
+    float safeQ = std::clamp(q, 0.1f, 20.0f);
     float safeGain = std::clamp(gainDb, -24.0f, 24.0f);
 
     float A = std::pow(10.0f, safeGain / 40.0f);
@@ -29,6 +35,10 @@ void BiquadFilter::setPeakingEQ(float sampleRate, float centerFreq, float gainDb
     float cosW0 = std::cos(w0);
 
     float a0 = 1.0f + alpha / A;
+    if (!std::isfinite(a0) || std::fabs(a0) < 1e-6f) {
+        setCoefficients(1.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
     float b0 = (1.0f + alpha * A) / a0;
     float b1 = (-2.0f * cosW0) / a0;
     float b2 = (1.0f - alpha * A) / a0;
