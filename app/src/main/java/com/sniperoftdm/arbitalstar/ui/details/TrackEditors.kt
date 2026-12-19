@@ -62,6 +62,7 @@ import com.sniperoftdm.arbitalstar.ui.common.TrackArtworkBox
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -379,6 +380,8 @@ fun TagEditorPane(
                         retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER).orEmpty().trim(),
                         retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_AUTHOR).orEmpty().trim()
                     )
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Throwable) {
                     Triple("", "", "")
                 } finally {

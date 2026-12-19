@@ -9,6 +9,7 @@ import android.os.Process
 import android.provider.MediaStore
 import com.sniperoftdm.arbitalstar.library.model.LibraryFilter
 import com.sniperoftdm.arbitalstar.library.model.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -73,6 +74,8 @@ class MediaStoreScanner(
                 null,
                 "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
             )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: SecurityException) {
             null
         } catch (_: Exception) {

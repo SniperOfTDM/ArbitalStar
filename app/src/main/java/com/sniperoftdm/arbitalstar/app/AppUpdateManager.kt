@@ -438,6 +438,9 @@ class AppUpdateManager(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
                 val pendingIntent = PendingIntent.getBroadcast(appContext, sessionId, callbackIntent, flags)
                 session.commit(pendingIntent.intentSender)
+            } catch (ce: CancellationException) {
+                session?.abandon()
+                throw ce
             } catch (e: Exception) {
                 session?.abandon()
                 _state.value = AppUpdateState.Error(e.message ?: "Could not start Android installer", info)
