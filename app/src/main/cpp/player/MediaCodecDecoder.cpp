@@ -109,8 +109,8 @@ void MediaCodecDecoder::stop() {
 }
 
 void MediaCodecDecoder::seekTo(int64_t positionMs) {
-    mSeekTargetMs.store(positionMs, std::memory_order_relaxed);
-    mSeekRequested.store(true, std::memory_order_release);
+    mSeekTargetMs.store(positionMs, std::memory_order_release);
+    mSeekRequestedGen.fetch_add(1, std::memory_order_acq_rel);
 }
 
 void MediaCodecDecoder::cleanup() {
@@ -141,9 +141,12 @@ void MediaCodecDecoder::decodeLoop() {
     int consecutiveErrors = 0;
     constexpr int kMaxConsecutiveErrors = 12;
 
+    uint64_t activeSeekGen = mSeekCompletedGen.load(std::memory_order_acquire);
+
     while (!mShouldStop.load(std::memory_order_acquire)) {
-        if (mSeekRequested.exchange(false, std::memory_order_acq_rel)) {
-            int64_t targetMs = mSeekTargetMs.load(std::memory_order_relaxed);
+        const uint64_t reqGen = mSeekRequestedGen.load(std::memory_order_acquire);
+        if (reqGen != activeSeekGen) {
+            int64_t targetMs = mSeekTargetMs.load(std::memory_order_acquire);
             AMediaExtractor_seekTo(mExtractor, targetMs * 1000, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
             AMediaCodec_flush(mCodec);
             mOutputBuffer->clear();
@@ -151,6 +154,9 @@ void MediaCodecDecoder::decodeLoop() {
             mSawOutputEOS = false;
             consecutiveErrors = 0;
             mFinished.store(false, std::memory_order_release);
+            activeSeekGen = reqGen;
+            mSeekCompletedGen.store(reqGen, std::memory_order_release);
+            continue;
         }
 
         if (mSawOutputEOS) {
@@ -258,7 +264,7 @@ void MediaCodecDecoder::decodeLoop() {
                     size_t written = 0;
                     while (written < static_cast<size_t>(numFrames) &&
                            !mShouldStop.load(std::memory_order_acquire) &&
-                           !mSeekRequested.load(std::memory_order_acquire)) {
+                           mSeekRequestedGen.load(std::memory_order_acquire) == activeSeekGen) {
                         size_t chunk = mOutputBuffer->write(
                             stereoBuf.data() + (written * 2),
                             static_cast<size_t>(numFrames) - written,
