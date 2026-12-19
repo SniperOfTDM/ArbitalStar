@@ -1,11 +1,15 @@
 package com.sniperoftdm.arbitalstar.ui.permission
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -76,15 +80,34 @@ fun AudioPermissionGate(
     fun checkGranted(): Boolean =
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
+    val prefs = remember(context) {
+        context.applicationContext.getSharedPreferences("arbital_permission_gate", Context.MODE_PRIVATE)
+    }
+    val hostActivity = remember(context) { context.findActivity() }
+    fun checkPermanentlyDenied(): Boolean {
+        if (checkGranted()) return false
+        val askedBefore = prefs.getBoolean("asked_$permission", false)
+        if (!askedBefore) return false
+        val activity = hostActivity ?: return true
+        return !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+    }
+
     var isGranted by remember { mutableStateOf(checkGranted()) }
     var allowLimitedMode by remember { mutableStateOf(false) }
-    var deniedOnce by remember { mutableStateOf(false) }
+    var deniedOnce by remember { mutableStateOf(prefs.getBoolean("asked_$permission", false) && !isGranted) }
+    var permanentlyDenied by remember { mutableStateOf(checkPermanentlyDenied()) }
 
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        prefs.edit().putBoolean("asked_$permission", true).apply()
         isGranted = granted
-        if (!granted) deniedOnce = true
+        if (!granted) {
+            deniedOnce = true
+            permanentlyDenied = checkPermanentlyDenied()
+        } else {
+            permanentlyDenied = false
+        }
     }
 
     val audioPicker = rememberLauncherForActivityResult(
@@ -112,6 +135,7 @@ fun AudioPermissionGate(
                 if (nowGranted != isGranted) {
                     isGranted = nowGranted
                 }
+                permanentlyDenied = checkPermanentlyDenied()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -129,24 +153,39 @@ fun AudioPermissionGate(
     if (isGranted || allowLimitedMode) {
         content()
     } else {
+        val openSettingsAction: () -> Unit = {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null)
+            )
+            runCatching { context.startActivity(intent) }
+        }
         PermissionRequestScreen(
-            showSettingsFallback = deniedOnce,
-            onRequestPermission = { launcher.launch(permission) },
+            showSettingsFallback = deniedOnce || permanentlyDenied,
+            permanentlyDenied = permanentlyDenied,
+            onRequestPermission = {
+                if (permanentlyDenied) {
+                    openSettingsAction()
+                } else {
+                    launcher.launch(permission)
+                }
+            },
             onPickSelectedFiles = { audioPicker.launch(arrayOf("audio/*")) },
-            onOpenSettings = {
-                val intent = Intent(
-                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.fromParts("package", context.packageName, null)
-                )
-                context.startActivity(intent)
-            }
+            onOpenSettings = openSettingsAction
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
 private fun PermissionRequestScreen(
     showSettingsFallback: Boolean,
+    permanentlyDenied: Boolean,
     onRequestPermission: () -> Unit,
     onPickSelectedFiles: () -> Unit,
     onOpenSettings: () -> Unit
@@ -215,7 +254,7 @@ private fun PermissionRequestScreen(
                         contentPadding = PaddingValues(vertical = 14.dp)
                     ) {
                         Text(
-                            text = "Grant Audio Access",
+                            text = if (permanentlyDenied) "Open App Settings" else "Grant Audio Access",
                             color = GlassClayTokens.TextOnAccent,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
@@ -235,7 +274,7 @@ private fun PermissionRequestScreen(
                         )
                     }
 
-                    if (showSettingsFallback) {
+                    if (showSettingsFallback && !permanentlyDenied) {
                         ClayButton(
                             onClick = onOpenSettings,
                             modifier = Modifier.fillMaxWidth(),
