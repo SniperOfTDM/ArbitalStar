@@ -21,7 +21,15 @@ struct ScopedUtfChars {
     JNIEnv* env;
     jstring jstr;
     const char* chars;
-    ScopedUtfChars(JNIEnv* e, jstring s) : env(e), jstr(s), chars(s ? e->GetStringUTFChars(s, nullptr) : nullptr) {}
+    ScopedUtfChars(JNIEnv* e, jstring s) : env(e), jstr(s), chars(nullptr) {
+        if (env && jstr) {
+            chars = env->GetStringUTFChars(jstr, nullptr);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                chars = nullptr;
+            }
+        }
+    }
     ~ScopedUtfChars() {
         if (chars && env && jstr) {
             env->ReleaseStringUTFChars(jstr, chars);
@@ -30,6 +38,14 @@ struct ScopedUtfChars {
     ScopedUtfChars(const ScopedUtfChars&) = delete;
     ScopedUtfChars& operator=(const ScopedUtfChars&) = delete;
 };
+
+bool clearPendingJniException(JNIEnv* env) {
+    if (env && env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return true;
+    }
+    return false;
+}
 } // namespace
 
 #define JNI_TRY try {
@@ -262,13 +278,17 @@ JNIEXPORT jfloatArray JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getSpatialPosition(JNIEnv* env, jobject) {
     JNI_TRY
     jfloatArray result = env->NewFloatArray(3);
-    if (result) {
-        float pos[3] = {0.0f, 0.0f, -1.0f};
-        auto player = acquirePlayer();
-        if (player && player->getSpatializerNode()) {
-            player->getSpatializerNode()->getPosition(pos[0], pos[1], pos[2]);
-        }
-        env->SetFloatArrayRegion(result, 0, 3, pos);
+    if (clearPendingJniException(env) || !result) {
+        return nullptr;
+    }
+    float pos[3] = {0.0f, 0.0f, -1.0f};
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->getPosition(pos[0], pos[1], pos[2]);
+    }
+    env->SetFloatArrayRegion(result, 0, 3, pos);
+    if (clearPendingJniException(env)) {
+        return nullptr;
     }
     return result;
     JNI_CATCH_RET("getSpatialPosition", nullptr)
@@ -412,16 +432,20 @@ JNIEXPORT jfloatArray JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getVisualizationMetrics(JNIEnv* env, jobject) {
     JNI_TRY
     jfloatArray result = env->NewFloatArray(5);
-    if (result) {
-        float metrics[5] = {0.0f, 0.0f, -1.0f, 0.0f, 0.0f};
-        auto player = acquirePlayer();
-        if (player) {
-            if (auto* node = player->getSpatializerNode()) {
-                node->getPosition(metrics[0], metrics[1], metrics[2]);
-            }
-            player->getOutputRms(metrics[3], metrics[4]);
+    if (clearPendingJniException(env) || !result) {
+        return nullptr;
+    }
+    float metrics[5] = {0.0f, 0.0f, -1.0f, 0.0f, 0.0f};
+    auto player = acquirePlayer();
+    if (player) {
+        if (auto* node = player->getSpatializerNode()) {
+            node->getPosition(metrics[0], metrics[1], metrics[2]);
         }
-        env->SetFloatArrayRegion(result, 0, 5, metrics);
+        player->getOutputRms(metrics[3], metrics[4]);
+    }
+    env->SetFloatArrayRegion(result, 0, 5, metrics);
+    if (clearPendingJniException(env)) {
+        return nullptr;
     }
     return result;
     JNI_CATCH_RET("getVisualizationMetrics", nullptr)
