@@ -243,6 +243,7 @@ private:
     float mSmoothedKemarChar = 1.0f;
     float mSmoothedBassAnchor = 0.0f;
     float mSmoothedShoulderTap = 40.0f;
+    float mSmoothedDistGain = 1.0f;
 
     float mBypassMix = 0.0f;
     int mBypassCrossfadeFramesTotal = 0;

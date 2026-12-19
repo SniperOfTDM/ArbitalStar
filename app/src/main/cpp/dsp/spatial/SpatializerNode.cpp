@@ -641,6 +641,7 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         mSmoothedSideMix += smoothCoeff * (targetSideMix - mSmoothedSideMix);
         mSmoothedKemarChar += smoothCoeff * (targetKemarChar - mSmoothedKemarChar);
         mSmoothedBassAnchor += smoothCoeff * (targetBassAnchor - mSmoothedBassAnchor);
+        mSmoothedDistGain += smoothCoeff * (distGain - mSmoothedDistGain);
 
         const float upFactor = std::max(0.0f, mSmoothedElevNorm);
         const float downFactor = std::max(0.0f, -mSmoothedElevNorm);
@@ -750,8 +751,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
 
         // Protect output headroom so elevation & pinna boosts never clip loud mastered tracks
         float elevHeadroom = 1.0f / (1.0f + 0.28f * overheadAdd + 0.22f * chestAdd + 0.35f * shoulderWet + 0.20f * pinnaAdd);
-        float spatialL = outL * distGain * kWetGainBoost * elevHeadroom;
-        float spatialR = outR * distGain * kWetGainBoost * elevHeadroom;
+        float spatialL = outL * mSmoothedDistGain * kWetGainBoost * elevHeadroom;
+        float spatialR = outR * mSmoothedDistGain * kWetGainBoost * elevHeadroom;
 
         // 4-tap decorrelated early-reflection room externalizer (tunable size & wall damping)
         const float timeScale = mSmoothedRoomScale * (1.0f - 0.14f * upFactor + 0.16f * downFactor);
@@ -782,8 +783,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
 
         // Recombine anchored stereo sub-bass (< 100 Hz) with matched headroom so extreme Bass Anchor + 60 deg spread + Hall never pumps the limiter
         const float anchorHeadroom = 1.0f / (1.0f + 0.08f * anchor);
-        const float subRecombineL = subL * anchor * distGain * roomHeadroom * anchorHeadroom;
-        const float subRecombineR = subR * anchor * distGain * roomHeadroom * anchorHeadroom;
+        const float subRecombineL = subL * anchor * mSmoothedDistGain * roomHeadroom * anchorHeadroom;
+        const float subRecombineR = subR * anchor * mSmoothedDistGain * roomHeadroom * anchorHeadroom;
         float wetL = (spatialL + (side * mSmoothedSideMix) + (mRoomLpL * roomMix)) * roomHeadroom * anchorHeadroom + subRecombineL;
         float wetR = (spatialR - (side * mSmoothedSideMix) + (mRoomLpR * roomMix)) * roomHeadroom * anchorHeadroom + subRecombineR;
 
