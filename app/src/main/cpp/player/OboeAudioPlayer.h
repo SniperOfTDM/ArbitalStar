@@ -92,6 +92,7 @@ private:
     int32_t mLastObservedUnderruns = 0;
     std::atomic<float> mPlaybackSpeed{1.0f};
     std::atomic<bool> mResetResampler{false};
+    std::atomic<bool> mResetDspState{false};
     std::atomic<bool> mGaplessEnabled{true};
     std::atomic<int> mActiveSlot{0};
     std::atomic<bool> mNextReady{false};

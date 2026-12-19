@@ -263,6 +263,7 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     mPlayedFrames.store(0, std::memory_order_release);
     mUnderrunCount.store(0, std::memory_order_relaxed);
     mResetResampler.store(true, std::memory_order_release);
+    mResetDspState.store(true, std::memory_order_release);
     if (mNormalizerNode) {
         mNormalizerNode->reset();
     }
@@ -549,6 +550,7 @@ void OboeAudioPlayer::stop() {
         }
     }
     mResetResampler.store(true, std::memory_order_release);
+    mResetDspState.store(true, std::memory_order_release);
     mBasePositionMs.store(0, std::memory_order_release);
     mPlayedFrames.store(0, std::memory_order_release);
     mRmsLeft.store(0.0f, std::memory_order_relaxed);
@@ -569,6 +571,7 @@ void OboeAudioPlayer::seekTo(int64_t positionMs) {
     mBasePositionMs.store(target, std::memory_order_release);
     mPlayedFrames.store(0, std::memory_order_release);
     mResetResampler.store(true, std::memory_order_release);
+    mResetDspState.store(true, std::memory_order_release);
 }
 
 void OboeAudioPlayer::setVolume(float volume) {
@@ -688,6 +691,9 @@ void OboeAudioPlayer::renderAudioChunk(float* outData, int32_t numFrames, int32_
     if (mResetResampler.exchange(false, std::memory_order_acq_rel)) {
         mResampleCachedFrames = 0;
         mResamplePhase = 0.0;
+    }
+    if (mResetDspState.exchange(false, std::memory_order_acq_rel)) {
+        mDspChain.resetAll();
     }
 
     int activeSlot = mActiveSlot.load(std::memory_order_acquire);

@@ -18,6 +18,12 @@ public:
         }
     }
 
+    void resetAll() {
+        for (auto& node : mNodes) {
+            node->resetState();
+        }
+    }
+
     void process(float* buffer, int32_t numFrames, int32_t numChannels) {
         for (auto& node : mNodes) {
             if (node->isEnabled() || node->wantsProcessWhenBypassed()) {

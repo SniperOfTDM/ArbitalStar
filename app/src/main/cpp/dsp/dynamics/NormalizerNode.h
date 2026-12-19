@@ -32,6 +32,8 @@ public:
         mCurrentGain = 1.0f;
     }
 
+    void resetState() override { reset(); }
+
     // Called from the audio thread on a gapless track flip so high makeup gain from a quiet track
     // never blasts the opening transient of a loud next track.
     void onTrackBoundary() {

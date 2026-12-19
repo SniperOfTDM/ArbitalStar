@@ -15,6 +15,7 @@ public:
 
     void configure(int32_t sampleRate, int32_t channels) override;
     void process(float* buffer, int32_t numFrames, int32_t numChannels) override;
+    void resetState() override { resetFilterStates(); }
     bool wantsProcessWhenBypassed() const override { return true; }
 
     // Lock-free update from JNI thread; coefficients recomputed once at top of next audio callback.

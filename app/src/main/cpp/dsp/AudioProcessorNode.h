@@ -15,6 +15,9 @@ public:
 
     virtual void configure(int32_t sampleRate, int32_t channels) = 0;
 
+    // Clears delay lines, convolution history, and IIR states on seek or track change.
+    virtual void resetState() {}
+
     void setEnabled(bool enabled) { mEnabled.store(enabled, std::memory_order_relaxed); }
     bool isEnabled() const { return mEnabled.load(std::memory_order_relaxed); }
 

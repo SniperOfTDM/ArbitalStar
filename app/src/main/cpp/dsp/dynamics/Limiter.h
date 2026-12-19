@@ -39,6 +39,8 @@ public:
         mDcPrevOutR = 0.0f;
     }
 
+    void resetState() override { reset(); }
+
     void setAudioGlazeEnabled(bool enabled) {
         mAudioGlaze.store(enabled, std::memory_order_relaxed);
     }

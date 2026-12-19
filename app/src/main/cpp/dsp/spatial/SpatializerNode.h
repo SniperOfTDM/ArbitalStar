@@ -99,6 +99,7 @@ public:
 
     void process(float* buffer, int32_t numFrames, int32_t numChannels) override;
     void configure(int32_t sampleRate, int32_t channels) override;
+    void resetState() override { resetFilterStates(); }
 
     void setPosition(float x, float y, float z);
     void setSphericalPosition(float azimuthDeg, float elevationDeg, float distance);
