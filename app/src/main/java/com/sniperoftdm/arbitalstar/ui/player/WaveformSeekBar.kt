@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,15 +91,42 @@ fun WaveformSeekBar(
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    WaveformSeekBar(
+        positionMsProvider = { positionMs },
+        durationMs = durationMs,
+        waveform = waveform,
+        accent = accent,
+        onSeekRelease = onSeekRelease,
+        style = style,
+        isPlaying = isPlaying,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun WaveformSeekBar(
+    positionMsProvider: () -> Long,
+    durationMs: Long,
+    waveform: WaveformData?,
+    accent: Color,
+    onSeekRelease: (Long) -> Unit,
+    style: ProgressBarStyle = ProgressBarStyle.ADAPTIVE_WAVEFORM,
+    isPlaying: Boolean = false,
+    modifier: Modifier = Modifier
+) {
     val barCount = WaveformExtractor.BAR_COUNT
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
     var widthPx by remember { mutableFloatStateOf(1f) }
 
     val safeDuration = durationMs.coerceAtLeast(1L)
-    val liveFraction = (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
-    val displayFraction = if (isScrubbing) scrubFraction else liveFraction
-    val displayPositionMs = if (isScrubbing) (scrubFraction * safeDuration).toLong() else positionMs
+    val latestPositionProvider by rememberUpdatedState(positionMsProvider)
+    val displaySecondText by remember(safeDuration) {
+        derivedStateOf {
+            val ms = if (isScrubbing) (scrubFraction * safeDuration).toLong() else latestPositionProvider()
+            formatDurationMs((ms / 1000L) * 1000L)
+        }
+    }
 
     val latestOnSeekRelease by rememberUpdatedState(onSeekRelease)
     val latestDuration by rememberUpdatedState(safeDuration)
@@ -209,7 +237,12 @@ fun WaveformSeekBar(
                 val padX = 10.dp.toPx()
                 val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
                 val midY = size.height * 0.5f
-                val playheadX = padX + usableW * displayFraction
+                val drawFraction = if (isScrubbing) {
+                    scrubFraction
+                } else {
+                    (latestPositionProvider().toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+                }
+                val playheadX = padX + usableW * drawFraction
 
                 when (style) {
                     ProgressBarStyle.CLASSIC -> drawClassicPillBar(
@@ -262,8 +295,6 @@ fun WaveformSeekBar(
             // Floating Glass-Clay scrub timestamp bubble directly above thumb while dragging
             val padPx = with(density) { 10.dp.toPx() }
             val bubbleHalfW = with(density) { 30.dp.toPx() }
-            val rawThumbX = padPx + (widthPx - padPx * 2f).coerceAtLeast(1f) * displayFraction
-            val clampedBubbleX = (rawThumbX - bubbleHalfW).coerceIn(0f, (widthPx - bubbleHalfW * 2f).coerceAtLeast(0f))
             val bubbleOffsetY = with(density) { (-26).dp.roundToPx() }
 
             androidx.compose.animation.AnimatedVisibility(
@@ -272,7 +303,11 @@ fun WaveformSeekBar(
                 exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.88f, animationSpec = tween(120)),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .offset { IntOffset(clampedBubbleX.roundToInt(), bubbleOffsetY) }
+                    .offset {
+                        val rawThumbX = padPx + (widthPx - padPx * 2f).coerceAtLeast(1f) * scrubFraction
+                        val clampedBubbleX = (rawThumbX - bubbleHalfW).coerceIn(0f, (widthPx - bubbleHalfW * 2f).coerceAtLeast(0f))
+                        IntOffset(clampedBubbleX.roundToInt(), bubbleOffsetY)
+                    }
             ) {
                 val pillShape = RoundedCornerShape(999.dp)
                 Box(
@@ -284,7 +319,7 @@ fun WaveformSeekBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = formatDurationMs(displayPositionMs),
+                        text = displaySecondText,
                         color = GlassClayTokens.TextPrimary,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 11.sp,
@@ -301,7 +336,7 @@ fun WaveformSeekBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = formatDurationMs(displayPositionMs),
+                text = displaySecondText,
                 color = GlassClayTokens.TextSecondary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.5.sp,

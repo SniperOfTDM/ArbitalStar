@@ -50,7 +50,6 @@ fun PlayerScreen(
     val queueState by playbackViewModel.queueState.collectAsStateWithLifecycle()
     val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
     val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
-    val positionMs by playbackViewModel.positionMs.collectAsStateWithLifecycle()
     val durationMs by playbackViewModel.durationMs.collectAsStateWithLifecycle()
     val shuffleEnabled by playbackViewModel.shuffleEnabled.collectAsStateWithLifecycle()
     val repeatMode by playbackViewModel.repeatMode.collectAsStateWithLifecycle()
@@ -124,9 +123,10 @@ fun PlayerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         if (showLyrics) {
+                            val liveLyricsPositionMs by playbackViewModel.positionMs.collectAsStateWithLifecycle()
                             SyncedLyricsPane(
                                 lyrics = currentLyrics,
-                                positionMs = positionMs,
+                                positionMs = liveLyricsPositionMs,
                                 accent = accent,
                                 isExpanded = lyricsExpanded,
                                 onToggleExpand = { lyricsExpanded = !lyricsExpanded },
@@ -189,12 +189,11 @@ fun PlayerScreen(
                             )
 
                             // Selectable Glass-Clay seek bar (Classic, Liquid Wave, Studio Meter, or Adaptive Waveform)
-                            WaveformSeekBar(
-                                positionMs = positionMs,
+                            PlayerPositionSeekBar(
+                                playbackViewModel = playbackViewModel,
                                 durationMs = effectiveDurationMs,
                                 waveform = currentWaveform,
                                 accent = accent,
-                                onSeekRelease = { targetMs -> playbackViewModel.seekTo(targetMs) },
                                 style = appSettings.progressBarStyle,
                                 isPlaying = isPlaying
                             )
@@ -250,4 +249,25 @@ fun PlayerScreen(
                 .padding(horizontal = 18.dp, vertical = 54.dp)
         )
     }
+}
+
+@Composable
+private fun PlayerPositionSeekBar(
+    playbackViewModel: PlaybackViewModel,
+    durationMs: Long,
+    waveform: com.sniperoftdm.arbitalstar.extractors.WaveformData?,
+    accent: androidx.compose.ui.graphics.Color,
+    style: com.sniperoftdm.arbitalstar.app.ProgressBarStyle,
+    isPlaying: Boolean
+) {
+    val positionState = playbackViewModel.positionMs.collectAsStateWithLifecycle()
+    WaveformSeekBar(
+        positionMsProvider = { positionState.value },
+        durationMs = durationMs,
+        waveform = waveform,
+        accent = accent,
+        onSeekRelease = { targetMs -> playbackViewModel.seekTo(targetMs) },
+        style = style,
+        isPlaying = isPlaying
+    )
 }
