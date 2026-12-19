@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -277,10 +278,14 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (pillVisibleOnRoute) {
+                        val lastPillNavMs = remember { longArrayOf(0L) }
                         FloatingGlassNavPill(
                             currentRoute = currentRoute,
                             backdrop = if (useRootBackdrop) rootBackdrop else null,
                             onSelectRoute = { target ->
+                                val now = SystemClock.elapsedRealtime()
+                                if (now - lastPillNavMs[0] < 320L) return@FloatingGlassNavPill
+                                lastPillNavMs[0] = now
                                 if (target == ArbitalRoutes.PLAYER) {
                                     navController.popBackStack(ArbitalRoutes.PLAYER, inclusive = false)
                                 } else {

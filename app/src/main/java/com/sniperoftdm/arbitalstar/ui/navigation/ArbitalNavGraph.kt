@@ -1,5 +1,6 @@
 package com.sniperoftdm.arbitalstar.ui.navigation
 
+import android.os.SystemClock
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,18 +62,40 @@ fun ArbitalNavGraph(
 ) {
     var pendingArtistId by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
     var pendingAlbumId by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
+    val lastNavElapsedMs = androidx.compose.runtime.remember { longArrayOf(0L) }
+
+    fun canNavigateNow(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastNavElapsedMs[0] < 320L) return false
+        lastNavElapsedMs[0] = now
+        return true
+    }
+
+    val safePopBack: () -> Unit = {
+        if (canNavigateNow()) {
+            navController.popBackStack()
+        }
+    }
 
     val returnToPlayer: () -> Unit = {
-        navController.popBackStack(ArbitalRoutes.PLAYER, inclusive = false)
+        if (canNavigateNow()) {
+            navController.popBackStack(ArbitalRoutes.PLAYER, inclusive = false)
+        }
+    }
+
+    val navigateSingleTop: (String) -> Unit = { route ->
+        if (canNavigateNow()) {
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
+        }
     }
 
     val navigateFromWheel: (String) -> Unit = { route ->
         if (route == ArbitalRoutes.PLAYER) {
             returnToPlayer()
         } else {
-            navController.navigate(route) {
-                launchSingleTop = true
-            }
+            navigateSingleTop(route)
         }
     }
 
@@ -95,42 +118,24 @@ fun ArbitalNavGraph(
     ) {
         composable(ArbitalRoutes.PLAYER) {
             playerContent(
-                {
-                    navController.navigate(ArbitalRoutes.WHEEL) {
-                        launchSingleTop = true
-                    }
-                },
+                { navigateSingleTop(ArbitalRoutes.WHEEL) },
                 {
                     // Always open Library directly regardless of prior navigation state
                     pendingArtistId = null
                     pendingAlbumId = null
-                    navController.navigate(ArbitalRoutes.LIBRARY) {
-                        launchSingleTop = true
-                    }
+                    navigateSingleTop(ArbitalRoutes.LIBRARY)
                 },
-                {
-                    navController.navigate(ArbitalRoutes.SETTINGS) {
-                        launchSingleTop = true
-                    }
-                },
-                {
-                    navController.navigate(ArbitalRoutes.TRACK_DETAILS) {
-                        launchSingleTop = true
-                    }
-                },
+                { navigateSingleTop(ArbitalRoutes.SETTINGS) },
+                { navigateSingleTop(ArbitalRoutes.TRACK_DETAILS) },
                 { artistId ->
                     pendingAlbumId = null
                     pendingArtistId = artistId
-                    navController.navigate(ArbitalRoutes.LIBRARY) {
-                        launchSingleTop = true
-                    }
+                    navigateSingleTop(ArbitalRoutes.LIBRARY)
                 },
                 { albumId ->
                     pendingArtistId = null
                     pendingAlbumId = albumId
-                    navController.navigate(ArbitalRoutes.LIBRARY) {
-                        launchSingleTop = true
-                    }
+                    navigateSingleTop(ArbitalRoutes.LIBRARY)
                 }
             )
         }
@@ -150,25 +155,25 @@ fun ArbitalNavGraph(
                     pendingArtistId = null
                     pendingAlbumId = null
                 },
-                { navController.popBackStack() },
+                safePopBack,
                 returnToPlayer
             )
         }
 
         composable(ArbitalRoutes.EQUALIZER) {
-            equalizerContent({ navController.popBackStack() }, returnToPlayer)
+            equalizerContent(safePopBack, returnToPlayer)
         }
 
         composable(ArbitalRoutes.SPATIAL) {
-            spatialContent({ navController.popBackStack() }, returnToPlayer)
+            spatialContent(safePopBack, returnToPlayer)
         }
 
         composable(ArbitalRoutes.SETTINGS) {
-            settingsContent({ navController.popBackStack() }, returnToPlayer)
+            settingsContent(safePopBack, returnToPlayer)
         }
 
         composable(ArbitalRoutes.TRACK_DETAILS) {
-            trackDetailsContent({ navController.popBackStack() }, returnToPlayer)
+            trackDetailsContent(safePopBack, returnToPlayer)
         }
     }
 }
