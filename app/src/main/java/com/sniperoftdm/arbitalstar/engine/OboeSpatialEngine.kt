@@ -217,7 +217,7 @@ class OboeSpatialEngine(
                 context,
                 becomingNoisyReceiver,
                 IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
-                ContextCompat.RECEIVER_EXPORTED
+                ContextCompat.RECEIVER_NOT_EXPORTED
             )
             noisyReceiverRegistered = true
         }
