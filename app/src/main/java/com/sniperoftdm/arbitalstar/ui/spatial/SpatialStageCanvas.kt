@@ -202,19 +202,22 @@ fun SpatialStageCanvas(
                     latestOnStart()
 
                     fun emitForOffset(pos: Offset) {
+                        if (!pos.x.isFinite() || !pos.y.isFinite()) return
                         val cx = stageSizePx / 2f
                         val cy = stageSizePx / 2f
-                        val maxR = (stageSizePx / 2f) * 0.84f
+                        val maxR = ((stageSizePx / 2f) * 0.84f).coerceAtLeast(1f)
                         var dx = (pos.x - cx) / maxR
                         var dy = (pos.y - cy) / maxR
                         val dist = hypot(dx, dy)
+                        if (!dist.isFinite()) return
                         if (dist > 1f) {
                             dx /= dist
                             dy /= dist
                         }
                         val clampedDist = dist.coerceIn(0f, 1f)
                         val az = if (clampedDist > 0.01f) {
-                            ((atan2(dx, -dy) * (180f / PI.toFloat())) + 360f) % 360f
+                            val rawAz = ((atan2(dx, -dy) * (180f / PI.toFloat())) + 360f) % 360f
+                            if (rawAz.isFinite()) rawAz else 0f
                         } else {
                             0f
                         }

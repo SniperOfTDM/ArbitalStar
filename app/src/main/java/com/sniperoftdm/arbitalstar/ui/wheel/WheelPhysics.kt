@@ -93,15 +93,22 @@ internal class WheelPhysicsController(initialSlotIndex: Int) {
         currentScrollPos: Float,
         onUpdateScrollPos: (Float) -> Unit
     ): Boolean {
-        var scrollPos = currentScrollPos
+        var scrollPos = if (currentScrollPos.isFinite()) currentScrollPos else targetIndex.toFloat()
+        if (!velocityItemsPerSec.isFinite()) {
+            velocityItemsPerSec = 0f
+        } else {
+            velocityItemsPerSec = velocityItemsPerSec.coerceIn(-28f, 28f)
+        }
+        val safeSpacingPx = itemSpacingPx.coerceAtLeast(1f)
         var justDocked = false
         when (mode) {
             WheelMotionMode.COASTING -> {
                 scrollPos += velocityItemsPerSec * dt
                 velocityItemsPerSec *= WheelPhysics.COAST_FRICTION.pow(dt * 60f)
-                val speedPx = abs(velocityItemsPerSec) * itemSpacingPx
+                val speedPx = abs(velocityItemsPerSec) * safeSpacingPx
                 if (speedPx < snapEngagePx) {
-                    targetIndex = (scrollPos + velocityItemsPerSec * 0.11f).roundToInt()
+                    val projected = scrollPos + velocityItemsPerSec * 0.11f
+                    targetIndex = if (projected.isFinite()) projected.roundToInt() else 0
                     mode = WheelMotionMode.SNAPPING
                 }
             }
@@ -110,7 +117,8 @@ internal class WheelPhysicsController(initialSlotIndex: Int) {
                 val disp = targetIndex - scrollPos
                 val accel = disp * WheelPhysics.SPRING_STIFFNESS
                 velocityItemsPerSec =
-                    (velocityItemsPerSec + accel * dt) * exp(-WheelPhysics.SPRING_DAMPING * dt)
+                    ((velocityItemsPerSec + accel * dt) * exp(-WheelPhysics.SPRING_DAMPING * dt))
+                        .coerceIn(-28f, 28f)
                 scrollPos += velocityItemsPerSec * dt
                 if (abs(disp) < 0.0025f && abs(velocityItemsPerSec) < 0.015f) {
                     scrollPos = targetIndex.toFloat()
@@ -128,14 +136,21 @@ internal class WheelPhysicsController(initialSlotIndex: Int) {
 
             WheelMotionMode.IDLE -> Unit
         }
+        if (!scrollPos.isFinite()) {
+            scrollPos = targetIndex.toFloat()
+            velocityItemsPerSec = 0f
+            mode = WheelMotionMode.IDLE
+        }
         onUpdateScrollPos(scrollPos)
         return justDocked
     }
 
     fun stepFocusGain(dt: Float, currentFocusGain: Float, fastNow: Boolean): Float {
+        val safeGain = if (currentFocusGain.isFinite()) currentFocusGain else 1f
+        if (!focusGainVel.isFinite()) focusGainVel = 0f
         val targetGain = if (fastNow) 0f else 1f
-        val gainAccel = (targetGain - currentFocusGain) * WheelPhysics.FOCUS_GAIN_STIFFNESS
+        val gainAccel = (targetGain - safeGain) * WheelPhysics.FOCUS_GAIN_STIFFNESS
         focusGainVel = (focusGainVel + gainAccel * dt) * exp(-WheelPhysics.FOCUS_GAIN_DAMPING * dt)
-        return (currentFocusGain + focusGainVel * dt).coerceIn(0f, 1.12f)
+        return (safeGain + focusGainVel * dt).coerceIn(0f, 1.12f)
     }
 }

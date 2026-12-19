@@ -85,7 +85,7 @@ fun WheelScreen(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    val itemSpacingPx = with(density) { WheelPhysics.ITEM_SPACING_DP.toPx() }
+    val itemSpacingPx = with(density) { WheelPhysics.ITEM_SPACING_DP.toPx().coerceAtLeast(1f) }
     val velocityThresholdPx = with(density) { WheelPhysics.VELOCITY_THRESHOLD_DP_PER_SEC.dp.toPx() }
     val snapEngagePx = with(density) { WheelPhysics.SNAP_ENGAGE_SPEED_DP_PER_SEC.dp.toPx() }
     val tapMaxMovePx = with(density) { WheelPhysics.TAP_MAX_MOVE_DP.dp.toPx() }
@@ -144,7 +144,7 @@ fun WheelScreen(
                 focusGain = physics.stepFocusGain(dt, focusGain, fastNow)
 
                 // Slot entry detection -> haptic tick + left panel crossfade
-                val newNearest = scrollPos.roundToInt()
+                val newNearest = if (scrollPos.isFinite()) scrollPos.roundToInt() else nearestVirtual
                 if (newNearest != nearestVirtual) {
                     slideDirection = if (newNearest > nearestVirtual) 1 else -1
                     nearestVirtual = newNearest
@@ -303,7 +303,8 @@ fun WheelScreen(
                                     val oldest = samples.first()
                                     val dtSec = ((nowMs - oldest.second) / 1000f).coerceAtLeast(0.008f)
                                     val dyTotal = change.position.y - oldest.first
-                                    physics.velocityItemsPerSec = (-dyTotal / itemSpacingPx) / dtSec
+                                    val rawVel = (-dyTotal / itemSpacingPx) / dtSec
+                                    physics.velocityItemsPerSec = if (rawVel.isFinite()) rawVel.coerceIn(-28f, 28f) else 0f
                                 }
                             }
 
