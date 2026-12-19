@@ -70,7 +70,7 @@ object MetadataExtractor {
         return try {
             retriever.setDataSource(context, uri)
             readMetadata(retriever, includeArtwork)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         } finally {
             runCatching { retriever.release() }
@@ -86,7 +86,7 @@ object MetadataExtractor {
         return try {
             retriever.setDataSource(file.absolutePath)
             readMetadata(retriever, includeArtwork)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         } finally {
             runCatching { retriever.release() }
