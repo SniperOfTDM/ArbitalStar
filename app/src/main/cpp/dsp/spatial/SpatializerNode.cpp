@@ -177,7 +177,7 @@ void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
     mLastElevation = -1000.0f;
     mLastSlot = -1;
     mHrirsInitialized = false;
-    mForceHrirRefresh = true;
+    mForceHrirRefresh.store(true, std::memory_order_release);
 
     mHrtfLoaded.store(true, std::memory_order_release);
 }
@@ -389,7 +389,12 @@ void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
     if (mSampleRate != validSr) {
         mSampleRate = validSr;
         configureElevationFilters(mSampleRate);
-        mForceHrirRefresh = true;
+        mSmoothedShoulderTap = std::clamp(
+            static_cast<float>(mSampleRate) * 0.00085f,
+            8.0f,
+            static_cast<float>(kShoulderDelaySize - 4)
+        );
+        mForceHrirRefresh.store(true, std::memory_order_release);
     }
     mCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kCrossfadeTimeMs / 1000.0f)));
     mBypassCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kBypassCrossfadeTimeMs / 1000.0f)));
@@ -431,7 +436,7 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
     // Mid-crossfade rapid toggles reverse smoothly without ever wiping wet history or popping.
     if (active && mBypassMix <= 0.0f) {
         resetFilterStates();
-        mForceHrirRefresh = true;
+        mForceHrirRefresh.store(true, std::memory_order_release);
     }
 
     // Slice large Bluetooth/A2DP bursts into 256-frame (~5.3 ms) sub-blocks
@@ -485,7 +490,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     const uint32_t gen = mDatasetGeneration.load(std::memory_order_acquire);
     const bool datasetChanged = (slot != mLastSlot) || (gen != mLastGeneration);
 
-    if (active && (mForceHrirRefresh || dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg || pinnaChanged || datasetChanged || spreadChanged)) {
+    const bool forceRefresh = mForceHrirRefresh.load(std::memory_order_acquire);
+    if (active && (forceRefresh || dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg || pinnaChanged || datasetChanged || spreadChanged)) {
         // Dekker-style seq_cst handshake: announce acquisition BEFORE re-reading mActiveSlot
         // so concurrent 128<->256-tap hot-swaps can never mutate a slot this audio callback is about to read.
         mAudioReadingSlot.store(kSlotAcquiring, std::memory_order_seq_cst);
@@ -500,7 +506,7 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         if (slot >= 0 && slot < kNumSlots && mSlotLoaded[slot].load(std::memory_order_acquire)) {
             bool firstInit = !mHrirsInitialized;
             mHrirsInitialized = true;
-            mForceHrirRefresh = false;
+            mForceHrirRefresh.store(false, std::memory_order_release);
             mLastAzimuth = target.azimuthDeg;
             mLastElevation = target.elevationDeg;
             mLastPinnaScale = pinnaScale;

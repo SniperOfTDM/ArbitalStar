@@ -920,7 +920,8 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
 #ifdef __ANDROID__
 bool OboeAudioPlayer::initSpatialAssets(AAssetManager* assetMgr) {
     if (mSpatializerNode) {
-        return mSpatializerNode->init(assetMgr, 2048, 48000);
+        int sr = mSampleRate.load(std::memory_order_acquire);
+        return mSpatializerNode->init(assetMgr, 2048, sr > 0 ? sr : 48000);
     }
     return false;
 }

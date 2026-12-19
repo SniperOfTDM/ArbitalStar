@@ -222,7 +222,7 @@ private:
     int mLastSlot = -1;
     uint32_t mLastGeneration = 0;
     bool mHrirsInitialized = false;
-    bool mForceHrirRefresh = true;
+    std::atomic<bool> mForceHrirRefresh{true};
 
     float mLowpassStateL = 0.0f;
     float mLowpassStateR = 0.0f;
