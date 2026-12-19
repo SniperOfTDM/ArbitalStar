@@ -7,6 +7,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.sniperoftdm.arbitalstar.library.model.Track
@@ -29,6 +30,8 @@ class MediaSessionController(context: Context) {
 
     private val appContext = context.applicationContext
     private var callbacks: Callbacks? = null
+    @Volatile private var lastMediaButtonCode: Int = -1
+    @Volatile private var lastMediaButtonElapsedMs: Long = 0L
 
     val mediaSession: MediaSession = MediaSession(appContext, "ArbitalPlayerSession").apply {
         setCallback(object : MediaSession.Callback() {
@@ -64,6 +67,14 @@ class MediaSessionController(context: Context) {
                     mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
                 }
                 if (event != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (event.keyCode == lastMediaButtonCode &&
+                        (nowMs - lastMediaButtonElapsedMs) < MEDIA_BUTTON_DEBOUNCE_MS
+                    ) {
+                        return true
+                    }
+                    lastMediaButtonCode = event.keyCode
+                    lastMediaButtonElapsedMs = nowMs
                     when (event.keyCode) {
                         KeyEvent.KEYCODE_MEDIA_PLAY -> {
                             callbacks?.onPlay(); return true
@@ -246,5 +257,6 @@ class MediaSessionController(context: Context) {
         const val EXTRA_IS_PLAYING = "extra_is_playing"
         const val EXTRA_STARTED_FOREGROUND = "extra_started_foreground"
         private const val MAX_NOTIFICATION_ART_PX = 512
+        private const val MEDIA_BUTTON_DEBOUNCE_MS = 300L
     }
 }
