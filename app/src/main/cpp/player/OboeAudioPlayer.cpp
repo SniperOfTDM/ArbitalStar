@@ -897,10 +897,13 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
     float sumSqL = 0.0f;
     float sumSqR = 0.0f;
     for (int32_t i = 0; i < numFrames; ++i) {
-        float l = std::clamp(floatData[i * numChannels], -1.0f, 1.0f);
-        float r = (numChannels > 1) ? std::clamp(floatData[i * numChannels + 1], -1.0f, 1.0f) : l;
-        floatData[i * numChannels] = l;
-        if (numChannels > 1) floatData[i * numChannels + 1] = r;
+        float* frame = floatData + i * numChannels;
+        for (int32_t ch = 0; ch < numChannels; ++ch) {
+            float s = frame[ch];
+            frame[ch] = std::isfinite(s) ? std::clamp(s, -1.0f, 1.0f) : 0.0f;
+        }
+        float l = frame[0];
+        float r = (numChannels > 1) ? frame[1] : l;
         sumSqL += l * l;
         sumSqR += r * r;
     }
