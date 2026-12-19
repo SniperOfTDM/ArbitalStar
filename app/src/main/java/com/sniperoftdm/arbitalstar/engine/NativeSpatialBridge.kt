@@ -1,6 +1,7 @@
 package com.sniperoftdm.arbitalstar.engine
 
 import android.content.res.AssetManager
+import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -11,8 +12,21 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class NativeSpatialEngine {
     companion object {
+        @Volatile
+        var isLibraryLoaded: Boolean = false
+            private set
+
         init {
-            System.loadLibrary("arbiter-spatial-engine")
+            isLibraryLoaded = try {
+                System.loadLibrary("arbiter-spatial-engine")
+                true
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e("NativeSpatialEngine", "Failed to load native audio engine library", e)
+                false
+            } catch (e: SecurityException) {
+                Log.e("NativeSpatialEngine", "Security error loading native audio engine library", e)
+                false
+            }
         }
     }
 
@@ -118,51 +132,74 @@ interface SpatialBridge {
 class OboeNativeSpatialBridge(
     private val native: NativeSpatialEngine = NativeSpatialEngine()
 ) : SpatialBridge {
-    override fun create() = native.create()
-    override fun destroy() = native.destroy()
-    override fun initHrtfAssets(assetManager: AssetManager): Boolean = native.initHrtfAssets(assetManager)
+    private inline fun runNative(block: () -> Unit) {
+        if (!NativeSpatialEngine.isLibraryLoaded) return
+        try {
+            block()
+        } catch (_: UnsatisfiedLinkError) {
+            // Native library unavailable on this ABI
+        }
+    }
+
+    private inline fun <T> callNative(fallback: T, block: () -> T): T {
+        if (!NativeSpatialEngine.isLibraryLoaded) return fallback
+        return try {
+            block()
+        } catch (_: UnsatisfiedLinkError) {
+            fallback
+        }
+    }
+
+    override fun create() = runNative { native.create() }
+    override fun destroy() = runNative { native.destroy() }
+    override fun initHrtfAssets(assetManager: AssetManager): Boolean =
+        callNative(false) { native.initHrtfAssets(assetManager) }
     override fun load(fd: Int, offset: Long, length: Long, startPositionMs: Long, autoPlay: Boolean): Boolean =
-        native.loadAndStart(fd, offset, length, startPositionMs, autoPlay)
+        callNative(false) { native.loadAndStart(fd, offset, length, startPositionMs, autoPlay) }
     override fun preloadNext(fd: Int, offset: Long, length: Long): Boolean =
-        native.preloadNext(fd, offset, length)
-    override fun clearPreloadedNext() = native.clearPreloadedNext()
-    override fun setGaplessEnabled(enabled: Boolean) = native.setGaplessEnabled(enabled)
-    override fun consumeGaplessTransition(): Boolean = native.consumeGaplessTransition()
+        callNative(false) { native.preloadNext(fd, offset, length) }
+    override fun clearPreloadedNext() = runNative { native.clearPreloadedNext() }
+    override fun setGaplessEnabled(enabled: Boolean) = runNative { native.setGaplessEnabled(enabled) }
+    override fun consumeGaplessTransition(): Boolean =
+        callNative(false) { native.consumeGaplessTransition() }
 
-    override fun start() = native.start()
-    override fun pause() = native.pause()
-    override fun stop() = native.stop()
-    override fun seekTo(positionMs: Long) = native.seekTo(positionMs)
-    override fun setVolume(volume: Float) = native.setVolume(volume)
-    override fun setBalance(balance: Float) = native.setBalance(balance)
-    override fun setPlaybackSpeed(speed: Float) = native.setPlaybackSpeed(speed)
-    override fun setNormalizationEnabled(enabled: Boolean) = native.setNormalizationEnabled(enabled)
-    override fun setAudioGlazeEnabled(enabled: Boolean) = native.setAudioGlazeEnabled(enabled)
-    override fun setEqEnabled(enabled: Boolean) = native.setEqEnabled(enabled)
-    override fun setEqBandLevel(bandIndex: Int, levelDb: Float) = native.setEqBandLevel(bandIndex, levelDb)
-    override fun getPositionMs(): Long = native.getPositionMs()
-    override fun getDurationMs(): Long = native.getDurationMs()
-    override fun isPlaying(): Boolean = native.isPlaying()
-    override fun isTrackFinished(): Boolean = native.isTrackFinished()
-    override fun setPosition(x: Float, y: Float, z: Float) = native.setSpatialPosition(x, y, z)
+    override fun start() = runNative { native.start() }
+    override fun pause() = runNative { native.pause() }
+    override fun stop() = runNative { native.stop() }
+    override fun seekTo(positionMs: Long) = runNative { native.seekTo(positionMs) }
+    override fun setVolume(volume: Float) = runNative { native.setVolume(volume) }
+    override fun setBalance(balance: Float) = runNative { native.setBalance(balance) }
+    override fun setPlaybackSpeed(speed: Float) = runNative { native.setPlaybackSpeed(speed) }
+    override fun setNormalizationEnabled(enabled: Boolean) = runNative { native.setNormalizationEnabled(enabled) }
+    override fun setAudioGlazeEnabled(enabled: Boolean) = runNative { native.setAudioGlazeEnabled(enabled) }
+    override fun setEqEnabled(enabled: Boolean) = runNative { native.setEqEnabled(enabled) }
+    override fun setEqBandLevel(bandIndex: Int, levelDb: Float) = runNative { native.setEqBandLevel(bandIndex, levelDb) }
+    override fun getPositionMs(): Long = callNative(0L) { native.getPositionMs() }
+    override fun getDurationMs(): Long = callNative(0L) { native.getDurationMs() }
+    override fun isPlaying(): Boolean = callNative(false) { native.isPlaying() }
+    override fun isTrackFinished(): Boolean = callNative(false) { native.isTrackFinished() }
+    override fun setPosition(x: Float, y: Float, z: Float) = runNative { native.setSpatialPosition(x, y, z) }
     override fun setSphericalPosition(azimuthDeg: Float, elevationDeg: Float, distance: Float) =
-        native.setSpatialSphericalPosition(azimuthDeg, elevationDeg, distance)
+        runNative { native.setSpatialSphericalPosition(azimuthDeg, elevationDeg, distance) }
 
-    override fun getPosition(): FloatArray = native.getSpatialPosition()
-    override fun setSpatialEnabled(enabled: Boolean) = native.setSpatialEnabled(enabled)
-    override fun setEnhancedElevationEnabled(enhanced: Boolean) = native.setEnhancedElevationEnabled(enhanced)
-    override fun setHrtfPinnaScale(scale: Float) = native.setHrtfPinnaScale(scale)
-    override fun setHrtfDataset(datasetIndex: Int) = native.setHrtfDataset(datasetIndex)
-    override fun setWideStereoEnabled(enabled: Boolean) = native.setWideStereoEnabled(enabled)
-    override fun setRoomMode(roomMode: Int) = native.setRoomMode(roomMode)
-    override fun loadExternalHrtfFile(path: String): Boolean = native.loadExternalHrtfFile(path)
-    override fun useBuiltInHrtf() = native.useBuiltInHrtf()
-    override fun setStereoSpreadDeg(spreadDeg: Float) = native.setStereoSpreadDeg(spreadDeg)
-    override fun setRoomSize(sizeScale: Float) = native.setRoomSize(sizeScale)
-    override fun setRoomDamping(dampingAlpha: Float) = native.setRoomDamping(dampingAlpha)
-    override fun setBassAnchorEnabled(enabled: Boolean) = native.setBassAnchorEnabled(enabled)
-    override fun notifyOutputDeviceType(type: Int) = native.notifyOutputDeviceType(type)
-    override fun getVisualizationMetrics(): FloatArray = native.getVisualizationMetrics()
+    override fun getPosition(): FloatArray =
+        callNative(floatArrayOf(0f, 0f, -1f)) { native.getSpatialPosition() }
+    override fun setSpatialEnabled(enabled: Boolean) = runNative { native.setSpatialEnabled(enabled) }
+    override fun setEnhancedElevationEnabled(enhanced: Boolean) = runNative { native.setEnhancedElevationEnabled(enhanced) }
+    override fun setHrtfPinnaScale(scale: Float) = runNative { native.setHrtfPinnaScale(scale) }
+    override fun setHrtfDataset(datasetIndex: Int) = runNative { native.setHrtfDataset(datasetIndex) }
+    override fun setWideStereoEnabled(enabled: Boolean) = runNative { native.setWideStereoEnabled(enabled) }
+    override fun setRoomMode(roomMode: Int) = runNative { native.setRoomMode(roomMode) }
+    override fun loadExternalHrtfFile(path: String): Boolean =
+        callNative(false) { native.loadExternalHrtfFile(path) }
+    override fun useBuiltInHrtf() = runNative { native.useBuiltInHrtf() }
+    override fun setStereoSpreadDeg(spreadDeg: Float) = runNative { native.setStereoSpreadDeg(spreadDeg) }
+    override fun setRoomSize(sizeScale: Float) = runNative { native.setRoomSize(sizeScale) }
+    override fun setRoomDamping(dampingAlpha: Float) = runNative { native.setRoomDamping(dampingAlpha) }
+    override fun setBassAnchorEnabled(enabled: Boolean) = runNative { native.setBassAnchorEnabled(enabled) }
+    override fun notifyOutputDeviceType(type: Int) = runNative { native.notifyOutputDeviceType(type) }
+    override fun getVisualizationMetrics(): FloatArray =
+        callNative(floatArrayOf(0f, 0f, -1f, 0f, 0f)) { native.getVisualizationMetrics() }
 }
 
 class FakeSpatialBridge : SpatialBridge {
