@@ -70,7 +70,7 @@ internal val WHEEL_ITEMS = listOf(
 
 internal enum class WheelMotionMode { IDLE, DRAGGING, COASTING, SNAPPING }
 
-internal fun positiveMod(n: Int, m: Int): Int = ((n % m) + m) % m
+internal fun positiveMod(n: Int, m: Int): Int = if (m <= 0) 0 else Math.floorMod(n, m)
 
 /**
  * Mutable physics controller kept off composition state so 60fps frame updates avoid allocations.
