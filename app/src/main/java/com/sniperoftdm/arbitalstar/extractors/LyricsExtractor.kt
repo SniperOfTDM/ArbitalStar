@@ -37,6 +37,7 @@ object LyricsExtractor {
     private const val INTRO_INTERLUDE_THRESHOLD_MS = 3_500L
     private const val GAP_INTERLUDE_THRESHOLD_MS = 7_500L
     private const val PREV_LINE_HOLD_MS = 3_600L
+    private const val MAX_LRC_CHARS = 256 * 1024
 
     suspend fun loadForTrack(
         track: Track,
@@ -117,15 +118,17 @@ object LyricsExtractor {
     )
 
     fun parseLrc(raw: String): TrackLyrics? {
+        if (raw.isBlank()) return null
+        val boundedRaw = if (raw.length > MAX_LRC_CHARS) raw.substring(0, MAX_LRC_CHARS) else raw
         var offsetMs = 0L
         val rawEntries = mutableListOf<RawEntry>()
 
-        raw.lineSequence().forEach { line ->
+        boundedRaw.lineSequence().forEach { line ->
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return@forEach
 
             OFFSET_TAG_REGEX.find(trimmed)?.let { m ->
-                offsetMs = m.groupValues[1].toLongOrNull() ?: 0L
+                offsetMs = (m.groupValues[1].toLongOrNull() ?: 0L).coerceIn(-60_000L, 60_000L)
                 return@forEach
             }
 
@@ -140,8 +143,9 @@ object LyricsExtractor {
                 lyricText == "🎵"
 
             matches.forEach { m ->
-                val min = m.groupValues[1].toLongOrNull() ?: 0L
-                val sec = m.groupValues[2].toLongOrNull() ?: 0L
+                val min = m.groupValues[1].toLongOrNull() ?: return@forEach
+                val sec = m.groupValues[2].toLongOrNull() ?: return@forEach
+                if (sec >= 60L) return@forEach
                 val fracRaw = m.groupValues[3]
                 val ms = when (fracRaw.length) {
                     1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
@@ -242,7 +246,7 @@ object LyricsExtractor {
             }
         }
 
-        val plain = raw.lineSequence()
+        val plain = boundedRaw.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !METADATA_TAG_REGEX.matches(it) }
             .mapIndexed { idx, text -> LyricLine(idx, 0L, 0L, text, isInterlude = false) }
