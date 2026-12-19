@@ -1,5 +1,6 @@
 package com.sniperoftdm.arbitalstar.ui.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,10 @@ fun PlayerScreen(
 
     var showLyrics by remember { mutableStateOf(false) }
     var lyricsExpanded by remember { mutableStateOf(false) }
+    BackHandler(enabled = showLyrics) {
+        lyricsExpanded = false
+        showLyrics = false
+    }
     val accent = LocalArtworkPalette.current.accent
     val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
     val hasBottomPillBar = isLiquidGlass && LocalLiquidGlassNavStyle.current == LiquidGlassNavStyle.GLASS_PILL_BAR

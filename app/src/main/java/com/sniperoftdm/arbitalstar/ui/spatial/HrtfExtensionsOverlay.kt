@@ -1,6 +1,7 @@
 package com.sniperoftdm.arbitalstar.ui.spatial
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -75,6 +76,7 @@ fun HrtfExtensionsOverlay(
     onDismiss: () -> Unit
 ) {
     val accent = LocalArtworkPalette.current.accent
+    BackHandler(onBack = onDismiss)
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val extensions = playbackViewModel.extensionsManager

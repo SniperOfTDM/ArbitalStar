@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -323,6 +324,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showUpdateSheet && appContainer.updateManager.isEnabled) {
+                        BackHandler(onBack = { showUpdateSheet = false })
                         AppUpdateSheet(
                             state = updateState,
                             currentVersionName = appContainer.updateManager.currentVersionName,
