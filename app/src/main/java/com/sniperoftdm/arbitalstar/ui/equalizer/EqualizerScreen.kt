@@ -112,6 +112,7 @@ fun EqualizerScreen(
 
     // Log-frequency normalized X positions [0..1] for the 5 bands
     val bandNormX = remember(frequenciesHz) {
+        if (frequenciesHz.isEmpty()) return@remember emptyList()
         val minLog = ln(frequenciesHz.first().coerceAtLeast(20f).toDouble())
         val maxLog = ln(frequenciesHz.last().coerceAtLeast(1000f).toDouble())
         val span = (maxLog - minLog).coerceAtLeast(1e-5)

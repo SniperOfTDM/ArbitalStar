@@ -165,7 +165,7 @@ fun WheelScreen(
             val candidates = AppSettings.AVAILABLE_SWATCHES
                 .map { it.color }
                 .filter { it != randomAccentColor }
-            randomAccentColor = candidates.random(Random.Default)
+            randomAccentColor = candidates.randomOrNull(Random.Default) ?: randomAccentColor
         }
     }
     val isLiquidGlass = LocalUiThemeStyle.current == UiThemeStyle.LIQUID_GLASS
