@@ -194,6 +194,7 @@ class MediaSessionController(context: Context) {
         val intent = Intent(appContext, PlaybackMediaService::class.java).apply {
             action = ACTION_SYNC
             putExtra(EXTRA_IS_PLAYING, isPlaying)
+            putExtra(EXTRA_STARTED_FOREGROUND, isPlaying)
         }
         runCatching {
             if (isPlaying) {
@@ -223,5 +224,6 @@ class MediaSessionController(context: Context) {
         const val ACTION_PREV = "com.sniperoftdm.arbitalstar.action.PREV"
         const val ACTION_STOP = "com.sniperoftdm.arbitalstar.action.STOP"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
+        const val EXTRA_STARTED_FOREGROUND = "extra_started_foreground"
     }
 }

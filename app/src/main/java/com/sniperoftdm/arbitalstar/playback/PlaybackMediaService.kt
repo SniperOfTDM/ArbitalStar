@@ -58,6 +58,16 @@ class PlaybackMediaService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android 12-14 strictly requires startForeground() within 5s whenever launched via startForegroundService().
+        // Promote immediately BEFORE inspecting actions or track state so a race with stop/null track can never crash.
+        val startedAsForeground = intent?.getBooleanExtra(
+            MediaSessionController.EXTRA_STARTED_FOREGROUND,
+            false
+        ) == true
+        if (startedAsForeground && !isForeground) {
+            promoteToForegroundImmediately()
+        }
+
         val action = intent?.action
         when (action) {
             MediaSessionController.ACTION_PLAY_PAUSE,
@@ -81,6 +91,47 @@ class PlaybackMediaService : Service() {
 
         refreshNotificationOnMain(isPlaying)
         return if (isPlaying) START_STICKY else START_NOT_STICKY
+    }
+
+    private fun promoteToForegroundImmediately() {
+        val track = controller.currentTrack
+        val notification = if (track != null) {
+            buildMediaNotification(
+                title = track.title,
+                artist = track.artistName,
+                album = track.albumName,
+                isPlaying = controller.currentIsPlaying
+            )
+        } else {
+            buildFallbackForegroundNotification()
+        }
+        startForegroundCompat(notification)
+    }
+
+    private fun buildFallbackForegroundNotification(): Notification {
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.icon)
+            .setContentTitle("ArbitalStar")
+            .setContentText("Preparing audio playback")
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .build()
+    }
+
+    private fun startForegroundCompat(notification: Notification): Boolean {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isForeground = true
+            true
+        }.getOrDefault(false)
     }
 
     /**
@@ -149,21 +200,8 @@ class PlaybackMediaService : Service() {
             acquireWakeLockSafe()
             if (isForeground) {
                 notifySafe(notification)
-            } else {
-                runCatching {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startForeground(
-                            NOTIFICATION_ID,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                        )
-                    } else {
-                        startForeground(NOTIFICATION_ID, notification)
-                    }
-                    isForeground = true
-                }.onFailure {
-                    notifySafe(notification)
-                }
+            } else if (!startForegroundCompat(notification)) {
+                notifySafe(notification)
             }
         } else {
             releaseWakeLockSafe()
