@@ -165,6 +165,9 @@ bool OboeAudioPlayer::openStream(int sampleRate) {
     if (targetBuffer > 0) {
         mStream->setBufferSizeInFrames(targetBuffer);
     }
+    auto initialXRuns = mStream->getXRunCount();
+    mLastObservedXRuns = initialXRuns ? initialXRuns.value() : 0;
+    mLastObservedUnderruns = mUnderrunCount.load(std::memory_order_relaxed);
 
     mSampleRate.store(actualSr > 0 ? actualSr : sampleRate, std::memory_order_release);
     mDspChain.configureAll(mSampleRate.load(std::memory_order_acquire), 2);
@@ -443,7 +446,35 @@ void OboeAudioPlayer::setGaplessEnabled(bool enabled) {
     }
 }
 
+void OboeAudioPlayer::tuneBufferSizeIfNeeded() {
+    std::unique_lock<std::mutex> lock(mStreamMutex, std::try_to_lock);
+    if (!lock.owns_lock() || !mStream || mStream->getState() != oboe::StreamState::Started) {
+        return;
+    }
+    auto xrunsRes = mStream->getXRunCount();
+    const int32_t curXRuns = xrunsRes ? xrunsRes.value() : mLastObservedXRuns;
+    const int32_t curUnderruns = mUnderrunCount.load(std::memory_order_relaxed);
+    if (curXRuns <= mLastObservedXRuns && curUnderruns <= mLastObservedUnderruns) {
+        return;
+    }
+    mLastObservedXRuns = std::max(mLastObservedXRuns, curXRuns);
+    mLastObservedUnderruns = std::max(mLastObservedUnderruns, curUnderruns);
+
+    const int32_t burst = std::max(1, mStream->getFramesPerBurst());
+    const int32_t capacity = mStream->getBufferCapacityInFrames();
+    const int32_t curBuf = mStream->getBufferSizeInFrames();
+    if (capacity > 0 && curBuf < capacity) {
+        const int32_t nextBuf = std::min(capacity, curBuf + burst);
+        auto res = mStream->setBufferSizeInFrames(nextBuf);
+        if (res) {
+            LOGW("Raised Oboe buffer size %d -> %d/%d after xruns=%d underruns=%d",
+                 curBuf, res.value(), capacity, curXRuns, curUnderruns);
+        }
+    }
+}
+
 bool OboeAudioPlayer::consumeGaplessTransition() {
+    tuneBufferSizeIfNeeded();
     if (!mGaplessSwitched.exchange(false, std::memory_order_acq_rel)) {
         return false;
     }

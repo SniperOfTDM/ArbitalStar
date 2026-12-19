@@ -69,6 +69,7 @@ private:
 
     bool openStream(int sampleRate = 48000);
     void closeStream();
+    void tuneBufferSizeIfNeeded();
     void waitForAudioCallbacksToDrain() const;
     void waitForErrorCallbacksToDrain() const;
 
@@ -87,6 +88,8 @@ private:
     std::atomic<float> mRmsLeft{0.0f};
     std::atomic<float> mRmsRight{0.0f};
     std::atomic<int32_t> mUnderrunCount{0};
+    int32_t mLastObservedXRuns = 0;
+    int32_t mLastObservedUnderruns = 0;
     std::atomic<float> mPlaybackSpeed{1.0f};
     std::atomic<bool> mResetResampler{false};
     std::atomic<bool> mGaplessEnabled{true};
