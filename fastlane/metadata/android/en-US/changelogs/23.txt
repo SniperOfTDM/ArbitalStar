@@ -1,0 +1,3 @@
+- Hardened Android 14 foreground service start, null-intent checkpoint restore, MediaSession state ordering, 512px notification artwork cap, and Bluetooth media button debounce
+- Hardened audio permissions, FD synchronization, coroutine exception handling, CancellationException propagation, rapid track-switch cancellation, and post-release native guards
+- Optimized PlayerScreen seek bar draw-phase rendering, wheel Math.floorMod & gesture NaN/velocity guards, BackHandler overlays, nav debounce, 1.3x font-scale layout, LRC validation, and R8 JNI @Keep rules
