@@ -240,7 +240,10 @@ class OboeSpatialEngine(
             runCatching { pfd.close() }
             return false
         }
-        currentPfd = pfd
+        synchronized(pfdLock) {
+            runCatching { currentPfd?.close() }
+            currentPfd = pfd
+        }
 
         val shouldAutoPlay = if (autoPlay) requestAudioFocus() else false
         val length = pfd.statSize.takeIf { it > 0L } ?: Long.MAX_VALUE
