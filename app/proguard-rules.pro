@@ -2,8 +2,15 @@
 -keep class com.sniperoftdm.arbitalstar.engine.NativeSpatialEngine {
     *;
 }
--keepclasseswithmembernames class * {
+-keep class com.sniperoftdm.arbitalstar.engine.NativeSpatialEngine$* {
+    *;
+}
+-keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;
+}
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep *;
 }
 
 # Keep Room database, entities, DAOs, and generated implementations across upgrades

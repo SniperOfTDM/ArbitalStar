@@ -2,6 +2,7 @@ package com.sniperoftdm.arbitalstar.engine
 
 import android.content.res.AssetManager
 import android.util.Log
+import androidx.annotation.Keep
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -10,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Low-level JNI bindings matching `SpatialEngineBridge.cpp`.
  */
+@Keep
 class NativeSpatialEngine {
     companion object {
         @Volatile
