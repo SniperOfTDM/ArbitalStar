@@ -25,9 +25,10 @@ internal class PlaybackGaplessPreloader(
     private val appSettings: StateFlow<AppSettings>,
     private val sleepTimer: StateFlow<SleepTimerState>,
     private val isCalibrationPingActive: () -> Boolean,
+    private val engineMutex: Mutex,
     private val backgroundScope: CoroutineScope
 ) {
-    private val preloadMutex = Mutex()
+    private val preloadMutex = engineMutex
     private var preloadJob: Job? = null
     private var preloadedNextTrackId: Long = Long.MIN_VALUE
 

@@ -139,6 +139,7 @@ class PlaybackViewModel(
         appSettings = settingsStore.settings,
         sleepTimer = sleepTimerController.state,
         isCalibrationPingActive = { spatialDsp.isCalibrationPingActive },
+        engineMutex = engineMutex,
         backgroundScope = backgroundScope
     )
 
