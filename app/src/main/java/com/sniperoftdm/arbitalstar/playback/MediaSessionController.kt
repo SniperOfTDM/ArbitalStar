@@ -122,10 +122,16 @@ class MediaSessionController(context: Context) {
         currentDurationMs = durationMs
 
         if (track == null) {
+            pushPlaybackStateOnly(isPlaying = false, positionMs = 0L, speed = 0f)
             mediaSession.setMetadata(null)
             mediaSession.isActive = false
             stopServiceSafe()
             return
+        }
+
+        // Always publish PlaybackState BEFORE MediaMetadata so lockscreen & BT controllers never read stale state
+        if (previousTrackId == null || previousTrackId != track.id) {
+            pushPlaybackStateOnly(isPlaying = currentIsPlaying, positionMs = 0L, speed = currentSpeed)
         }
 
         val resolvedDuration = if (durationMs > 0L) durationMs else track.durationMs
@@ -142,10 +148,6 @@ class MediaSessionController(context: Context) {
         mediaSession.setMetadata(builder.build())
         if (!mediaSession.isActive) {
             mediaSession.isActive = true
-        }
-        // Reset MediaSession scrubber position immediately whenever the track changes
-        if (previousTrackId != null && previousTrackId != track.id) {
-            pushPlaybackStateOnly(isPlaying = currentIsPlaying, positionMs = 0L, speed = currentSpeed)
         }
         syncNotificationService(isPlaying = currentIsPlaying)
     }
@@ -208,6 +210,13 @@ class MediaSessionController(context: Context) {
     private fun stopServiceSafe() {
         runCatching {
             appContext.stopService(Intent(appContext, PlaybackMediaService::class.java))
+        }
+    }
+
+    fun deactivateIfIdle() {
+        if (!currentIsPlaying) {
+            pushPlaybackStateOnly(isPlaying = false, positionMs = 0L, speed = 0f)
+            mediaSession.isActive = false
         }
     }
 

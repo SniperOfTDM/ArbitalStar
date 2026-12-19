@@ -283,6 +283,7 @@ class PlaybackMediaService : Service() {
         if (activeInstance === this) {
             activeInstance = null
         }
+        runCatching { controller.deactivateIfIdle() }
         stopForegroundCompat(removeNotification = true)
         super.onDestroy()
     }
