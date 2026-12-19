@@ -29,6 +29,12 @@ target_compile_options(
         -fno-finite-math-only
 )
 
+target_link_options(
+        arbiter-spatial-engine
+        PRIVATE
+        -Wl,-z,max-page-size=16384
+)
+
 target_link_libraries(
         arbiter-spatial-engine
         oboe::oboe
