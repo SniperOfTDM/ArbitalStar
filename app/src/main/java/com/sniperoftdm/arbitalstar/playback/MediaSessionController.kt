@@ -117,8 +117,9 @@ class MediaSessionController(context: Context) {
 
     fun updateMetadata(track: Track?, durationMs: Long, artworkBitmap: Bitmap?) {
         val previousTrackId = currentTrack?.id
+        val safeArt = downscaleForNotification(artworkBitmap)
         currentTrack = track
-        currentArtBitmap = artworkBitmap
+        currentArtBitmap = safeArt
         currentDurationMs = durationMs
 
         if (track == null) {
@@ -141,9 +142,9 @@ class MediaSessionController(context: Context) {
             .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artistName)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, track.albumName)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, resolvedDuration)
-        if (artworkBitmap != null && !artworkBitmap.isRecycled) {
-            builder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artworkBitmap)
-            builder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artworkBitmap)
+        if (safeArt != null && !safeArt.isRecycled) {
+            builder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, safeArt)
+            builder.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, safeArt)
         }
         mediaSession.setMetadata(builder.build())
         if (!mediaSession.isActive) {
@@ -207,6 +208,16 @@ class MediaSessionController(context: Context) {
         }
     }
 
+    private fun downscaleForNotification(bitmap: Bitmap?): Bitmap? {
+        if (bitmap == null || bitmap.isRecycled) return null
+        val maxDim = maxOf(bitmap.width, bitmap.height)
+        if (maxDim <= MAX_NOTIFICATION_ART_PX || maxDim <= 0) return bitmap
+        val scale = MAX_NOTIFICATION_ART_PX.toFloat() / maxDim.toFloat()
+        val dstW = (bitmap.width * scale).toInt().coerceAtLeast(1)
+        val dstH = (bitmap.height * scale).toInt().coerceAtLeast(1)
+        return runCatching { Bitmap.createScaledBitmap(bitmap, dstW, dstH, true) }.getOrDefault(bitmap)
+    }
+
     private fun stopServiceSafe() {
         runCatching {
             appContext.stopService(Intent(appContext, PlaybackMediaService::class.java))
@@ -234,5 +245,6 @@ class MediaSessionController(context: Context) {
         const val ACTION_STOP = "com.sniperoftdm.arbitalstar.action.STOP"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
         const val EXTRA_STARTED_FOREGROUND = "extra_started_foreground"
+        private const val MAX_NOTIFICATION_ART_PX = 512
     }
 }
