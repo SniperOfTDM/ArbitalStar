@@ -34,12 +34,17 @@ class MediaStoreScanner(
         }
 
         val audioUri = audioCollectionUri()
-        contentResolver.registerContentObserver(audioUri, true, observer)
+        val registered = runCatching {
+            contentResolver.registerContentObserver(audioUri, true, observer)
+            true
+        }.getOrDefault(false)
         trySend(Unit)
 
         awaitClose {
             handler.removeCallbacks(emitRunnable)
-            contentResolver.unregisterContentObserver(observer)
+            if (registered) {
+                runCatching { contentResolver.unregisterContentObserver(observer) }
+            }
         }
     }
 
