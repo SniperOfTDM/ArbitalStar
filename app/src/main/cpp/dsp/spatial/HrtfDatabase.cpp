@@ -153,8 +153,10 @@ void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
 
     constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
     float clampedEl = std::clamp(elevationDeg, -90.0f, 90.0f);
+    float normAz = std::fmod(azimuthDeg, 360.0f);
+    if (normAz < 0.0f) normAz += 360.0f;
     float elRad = clampedEl * kDegToRad;
-    float azRad = azimuthDeg * kDegToRad;
+    float azRad = normAz * kDegToRad;
     float cosEl = std::cos(elRad);
     float tx = cosEl * std::sin(azRad);
     float ty = std::sin(elRad);
@@ -255,7 +257,7 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
     for (int i = 0; i < irLength; ++i) {
         float srcPos = static_cast<float>(i) * rateRatio;
         int idx0 = static_cast<int>(srcPos);
-        if (idx0 >= srcMaxIdx) {
+        if (idx0 < 0 || idx0 >= srcMaxIdx) {
             outLeftIr[i] = 0.0f;
             outRightIr[i] = 0.0f;
             continue;

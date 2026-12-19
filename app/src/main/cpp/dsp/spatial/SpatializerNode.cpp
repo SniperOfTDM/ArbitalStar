@@ -105,9 +105,11 @@ void FixedLowpass::configure(float cutoffHz, float sampleRate) {
 }
 
 SphericalCoord cartesianToSpherical(float x, float y, float z) {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+        return {0.0f, 0.0f, 1.0f};
+    }
     float distance = std::sqrt(x * x + y * y + z * z);
-    float azimuth = std::atan2(x, -z) * (180.0f / static_cast<float>(M_PI));
-    if (azimuth < 0.0f) azimuth += 360.0f;
+    float azimuth = wrap360(std::atan2(x, -z) * (180.0f / static_cast<float>(M_PI)));
     float elevation = (distance > 1e-6f)
         ? std::asin(std::clamp(y / distance, -1.0f, 1.0f)) * (180.0f / static_cast<float>(M_PI))
         : 0.0f;
@@ -283,15 +285,18 @@ void SpatializerNode::useBuiltInHrtf() {
 }
 
 void SpatializerNode::setPosition(float x, float y, float z) {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return;
     mPosX.store(x, std::memory_order_relaxed);
     mPosY.store(y, std::memory_order_relaxed);
     mPosZ.store(z, std::memory_order_relaxed);
 }
 
 void SpatializerNode::setSphericalPosition(float azimuthDeg, float elevationDeg, float distance) {
-    float clampedDist = std::max(distance, 0.01f);
+    if (!std::isfinite(azimuthDeg) || !std::isfinite(elevationDeg) || !std::isfinite(distance)) return;
+    float clampedDist = std::clamp(distance, 0.01f, 100.0f);
     float clampedElev = std::clamp(elevationDeg, -90.0f, 90.0f);
-    float azRad = azimuthDeg * (static_cast<float>(M_PI) / 180.0f);
+    float normAzim = wrap360(azimuthDeg);
+    float azRad = normAzim * (static_cast<float>(M_PI) / 180.0f);
     float elRad = clampedElev * (static_cast<float>(M_PI) / 180.0f);
     float cosEl = std::cos(elRad);
 
