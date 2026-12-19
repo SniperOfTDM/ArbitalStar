@@ -98,6 +98,18 @@ OboeAudioPlayer::~OboeAudioPlayer() {
     mDestroying.store(true, std::memory_order_release);
     stop();
     closeStream();
+    waitForErrorCallbacksToDrain();
+}
+
+void OboeAudioPlayer::waitForErrorCallbacksToDrain() const {
+    for (int i = 0; i < 1000; ++i) {
+        if (mErrorCallbackDepth.load(std::memory_order_acquire) <= 0) {
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    LOGW("Timed out waiting for in-flight error callback to exit (depth=%d)",
+         mErrorCallbackDepth.load(std::memory_order_relaxed));
 }
 
 void OboeAudioPlayer::waitForAudioCallbacksToDrain() const {
@@ -177,6 +189,16 @@ void OboeAudioPlayer::closeStream() {
 
 void OboeAudioPlayer::onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Result error) {
     (void)audioStream;
+    struct ErrorDepthGuard {
+        std::atomic<int32_t>& depth;
+        explicit ErrorDepthGuard(std::atomic<int32_t>& d) : depth(d) {
+            depth.fetch_add(1, std::memory_order_acq_rel);
+        }
+        ~ErrorDepthGuard() {
+            depth.fetch_sub(1, std::memory_order_acq_rel);
+        }
+    } guard(mErrorCallbackDepth);
+
     if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) {
         return;
     }
@@ -184,7 +206,13 @@ void OboeAudioPlayer::onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Re
     if (error == oboe::Result::ErrorDisconnected) {
         for (int attempt = 0; attempt < 3; ++attempt) {
             if (attempt > 0) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(120));
+                // Sleep in short slices so ~OboeAudioPlayer() drains promptly on shutdown
+                for (int s = 0; s < 12; ++s) {
+                    if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) {
+                        return;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                }
             }
             if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) {
                 return;
@@ -193,6 +221,7 @@ void OboeAudioPlayer::onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Re
             if (mDestroying.load(std::memory_order_acquire) || mStopping.load(std::memory_order_acquire)) {
                 return;
             }
+            mStream.reset();
             int slot = mActiveSlot.load(std::memory_order_acquire);
             int sampleRate = mDecoders[slot] ? mDecoders[slot]->getSampleRate() : mSampleRate.load(std::memory_order_acquire);
             if (openStream(sampleRate)) {

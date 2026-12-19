@@ -70,6 +70,7 @@ private:
     bool openStream(int sampleRate = 48000);
     void closeStream();
     void waitForAudioCallbacksToDrain() const;
+    void waitForErrorCallbacksToDrain() const;
 
     mutable std::mutex mStreamMutex;
     std::shared_ptr<oboe::AudioStream> mStream;
@@ -77,6 +78,7 @@ private:
     std::atomic<bool> mStopping{false};
     std::atomic<bool> mDestroying{false};
     std::atomic<int32_t> mCallbackDepth{0};
+    std::atomic<int32_t> mErrorCallbackDepth{0};
     std::atomic<int> mSampleRate{48000};
     std::atomic<int> mDecoderSampleRate{48000};
     std::atomic<int64_t> mDurationMs{0};
