@@ -1,6 +1,7 @@
 #include "MediaCodecDecoder.h"
 #include <android/log.h>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <sys/resource.h>
 #include <vector>
@@ -18,7 +19,13 @@ MediaCodecDecoder::~MediaCodecDecoder() {
 }
 
 bool MediaCodecDecoder::setupExtractorAndCodec(int64_t startPositionMs) {
+    cleanup();
+    mTrackIndex = -1;
     mExtractor = AMediaExtractor_new();
+    if (!mExtractor) {
+        LOGE("Failed to allocate AMediaExtractor");
+        return false;
+    }
     if (AMediaExtractor_setDataSourceFd(mExtractor, mFd, mOffset, mLength) != AMEDIA_OK) {
         LOGE("Failed to set data source FD=%d", mFd);
         cleanup();
@@ -28,6 +35,7 @@ bool MediaCodecDecoder::setupExtractorAndCodec(int64_t startPositionMs) {
     size_t numTracks = AMediaExtractor_getTrackCount(mExtractor);
     for (size_t i = 0; i < numTracks; ++i) {
         AMediaFormat* format = AMediaExtractor_getTrackFormat(mExtractor, i);
+        if (!format) continue;
         const char* mime = nullptr;
         if (AMediaFormat_getString(format, AMEDIAFORMAT_KEY_MIME, &mime) && mime != nullptr) {
             if (std::strncmp(mime, "audio/", 6) == 0) {
@@ -62,7 +70,11 @@ bool MediaCodecDecoder::setupExtractorAndCodec(int64_t startPositionMs) {
     }
 
     const char* mime = nullptr;
-    AMediaFormat_getString(mFormat, AMEDIAFORMAT_KEY_MIME, &mime);
+    if (!AMediaFormat_getString(mFormat, AMEDIAFORMAT_KEY_MIME, &mime) || !mime) {
+        LOGE("Missing MIME type in audio track format");
+        cleanup();
+        return false;
+    }
     mCodec = AMediaCodec_createDecoderByType(mime);
     if (!mCodec) {
         LOGE("Failed to create codec for MIME: %s", mime ? mime : "null");
@@ -174,13 +186,22 @@ void MediaCodecDecoder::decodeLoop() {
             if (bufIdx >= 0) {
                 size_t bufSize = 0;
                 uint8_t* buf = AMediaCodec_getInputBuffer(mCodec, static_cast<size_t>(bufIdx), &bufSize);
+                if (!buf || bufSize == 0) {
+                    if (++consecutiveErrors >= kMaxConsecutiveErrors) {
+                        LOGE("Aborting stream: null/empty codec input buffer");
+                        mHadDecodeError.store(true, std::memory_order_release);
+                        mSawInputEOS = true;
+                        mSawOutputEOS = true;
+                    }
+                    continue;
+                }
                 ssize_t sampleSize = AMediaExtractor_readSampleData(mExtractor, buf, bufSize);
                 if (sampleSize < 0) {
                     sampleSize = 0;
                     mSawInputEOS = true;
                 }
                 int64_t ptsUs = AMediaExtractor_getSampleTime(mExtractor);
-                AMediaCodec_queueInputBuffer(
+                media_status_t qStatus = AMediaCodec_queueInputBuffer(
                     mCodec,
                     static_cast<size_t>(bufIdx),
                     0,
@@ -188,6 +209,15 @@ void MediaCodecDecoder::decodeLoop() {
                     static_cast<uint64_t>(ptsUs < 0 ? 0 : ptsUs),
                     mSawInputEOS ? AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM : 0
                 );
+                if (qStatus != AMEDIA_OK) {
+                    if (++consecutiveErrors >= kMaxConsecutiveErrors) {
+                        LOGE("Aborting corrupt input stream: queueInputBuffer failed (%d)", static_cast<int>(qStatus));
+                        mHadDecodeError.store(true, std::memory_order_release);
+                        mSawInputEOS = true;
+                        mSawOutputEOS = true;
+                    }
+                    continue;
+                }
                 if (!mSawInputEOS) {
                     AMediaExtractor_advance(mExtractor);
                 }
@@ -223,7 +253,7 @@ void MediaCodecDecoder::decodeLoop() {
                             case 4: { // ENCODING_PCM_FLOAT
                                 float v = 0.0f;
                                 std::memcpy(&v, ptr + sampleIndex * 4, 4);
-                                return v;
+                                return std::isfinite(v) ? v : 0.0f;
                             }
                             case 21: { // ENCODING_PCM_24BIT_PACKED (little-endian signed 24-bit, unsigned shift avoids UB)
                                 const uint8_t* p = ptr + sampleIndex * 3;
@@ -289,20 +319,22 @@ void MediaCodecDecoder::decodeLoop() {
                 AMediaCodec_releaseOutputBuffer(mCodec, static_cast<size_t>(status), false);
             } else if (status == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
                 AMediaFormat* format = AMediaCodec_getOutputFormat(mCodec);
-                int32_t outSr = mSampleRate.load(std::memory_order_acquire);
-                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_SAMPLE_RATE, &outSr);
-                if (outSr > 0) {
-                    mSampleRate.store(outSr, std::memory_order_release);
+                if (format) {
+                    int32_t outSr = mSampleRate.load(std::memory_order_acquire);
+                    AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_SAMPLE_RATE, &outSr);
+                    if (outSr > 0) {
+                        mSampleRate.store(outSr, std::memory_order_release);
+                    }
+                    int32_t outCh = mChannelCount;
+                    AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &outCh);
+                    if (outCh > 0) {
+                        mChannelCount = outCh;
+                    }
+                    AMediaFormat_getInt32(format, "pcm-encoding", &mPcmEncoding);
+                    AMediaFormat_delete(format);
+                    LOGI("Decoder output format changed: %d Hz, %d ch, pcm=%d",
+                         mSampleRate.load(std::memory_order_acquire), mChannelCount, mPcmEncoding);
                 }
-                int32_t outCh = mChannelCount;
-                AMediaFormat_getInt32(format, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &outCh);
-                if (outCh > 0) {
-                    mChannelCount = outCh;
-                }
-                AMediaFormat_getInt32(format, "pcm-encoding", &mPcmEncoding);
-                AMediaFormat_delete(format);
-                LOGI("Decoder output format changed: %d Hz, %d ch, pcm=%d",
-                     mSampleRate.load(std::memory_order_acquire), mChannelCount, mPcmEncoding);
             } else if (status < 0 &&
                        status != AMEDIACODEC_INFO_TRY_AGAIN_LATER &&
                        status != AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
