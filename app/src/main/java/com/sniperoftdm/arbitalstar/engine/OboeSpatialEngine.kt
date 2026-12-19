@@ -113,13 +113,17 @@ class OboeSpatialEngine(
     private var onTrackCompleted: (() -> Unit)? = null
     private var onGaplessAdvanced: (() -> Unit)? = null
     private var completionNotified = false
+    @Volatile
     private var initialized = false
+    @Volatile
+    private var released = false
     private var noisyReceiverRegistered = false
     private var resumeOnFocusGain = false
     private var isDucked = false
     private var userVolume = 1.0f
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        if (released || !initialized) return@OnAudioFocusChangeListener
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS -> {
                 resumeOnFocusGain = false
@@ -165,6 +169,7 @@ class OboeSpatialEngine(
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (released || !initialized) return
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && _isPlaying.value) {
                 resumeOnFocusGain = false
                 pauseInternal(abandonFocus = true)
@@ -183,7 +188,8 @@ class OboeSpatialEngine(
     }
 
     override fun initialize(): Boolean {
-        if (initialized) return true
+        if (initialized && !released) return true
+        released = false
         bridge.create()
         val hrtfLoaded = bridge.initHrtfAssets(context.assets)
         // Replay settings that may have been applied before the native engine existed
@@ -228,6 +234,7 @@ class OboeSpatialEngine(
     }
 
     override fun loadTrack(uri: String, startPositionMs: Long, autoPlay: Boolean): Boolean {
+        if (released) return false
         if (!initialized) initialize()
 
         clearPreloadedNextTrack()
@@ -273,7 +280,7 @@ class OboeSpatialEngine(
     }
 
     override fun preloadNextTrack(uri: String): Boolean {
-        if (!initialized) return false
+        if (released || !initialized) return false
         clearPreloadedNextTrack()
         val pfd = openFileDescriptor(uri) ?: return false
         if (pfd.statSize == 0L) {
@@ -294,7 +301,9 @@ class OboeSpatialEngine(
     }
 
     override fun clearPreloadedNextTrack() {
-        bridge.clearPreloadedNext()
+        if (!released && initialized) {
+            bridge.clearPreloadedNext()
+        }
         synchronized(pfdLock) {
             runCatching { preloadedPfd?.close() }
             preloadedPfd = null
@@ -302,7 +311,9 @@ class OboeSpatialEngine(
     }
 
     override fun setGaplessEnabled(enabled: Boolean) {
-        bridge.setGaplessEnabled(enabled)
+        if (!released && initialized) {
+            bridge.setGaplessEnabled(enabled)
+        }
         if (!enabled) {
             synchronized(pfdLock) {
                 runCatching { preloadedPfd?.close() }
@@ -312,6 +323,7 @@ class OboeSpatialEngine(
     }
 
     override fun start() {
+        if (released || !initialized) return
         if (!requestAudioFocus()) return
         resumeOnFocusGain = false
         isDucked = false
@@ -326,9 +338,11 @@ class OboeSpatialEngine(
     }
 
     private fun pauseInternal(abandonFocus: Boolean) {
-        bridge.pause()
+        if (!released && initialized) {
+            bridge.pause()
+            _positionMs.value = bridge.getPositionMs()
+        }
         _isPlaying.value = false
-        _positionMs.value = bridge.getPositionMs()
         if (abandonFocus) {
             abandonAudioFocus()
         }
@@ -336,7 +350,9 @@ class OboeSpatialEngine(
 
     override fun stop() {
         resumeOnFocusGain = false
-        bridge.stop()
+        if (!released && initialized) {
+            bridge.stop()
+        }
         clearPreloadedNextTrack()
         closeCurrentPfd()
         abandonAudioFocus()
@@ -346,6 +362,7 @@ class OboeSpatialEngine(
     }
 
     override fun seekTo(positionMs: Long) {
+        if (released || !initialized) return
         val clamped = positionMs.coerceAtLeast(0L)
         completionNotified = false
         bridge.seekTo(clamped)
@@ -603,11 +620,21 @@ class OboeSpatialEngine(
         _activeMode.value = SpatialMode.MANUAL
     }
 
-    override fun getPositionMs(): Long = bridge.getPositionMs()
+    override fun getPositionMs(): Long = if (released || !initialized) _positionMs.value else bridge.getPositionMs()
 
-    override fun getDurationMs(): Long = bridge.getDurationMs()
+    override fun getDurationMs(): Long = if (released || !initialized) _durationMs.value else bridge.getDurationMs()
 
     override fun getVisualizationState(): SpatialVisualizationState {
+        if (released || !initialized) {
+            val pos = _sourcePosition.value
+            return SpatialVisualizationState(
+                cartesian = pos,
+                spherical = pos.toSpherical(),
+                rmsLeft = 0f,
+                rmsRight = 0f,
+                isSpatialActive = false
+            )
+        }
         val metrics = bridge.getVisualizationMetrics()
         val pos = if (metrics.size >= 3) {
             SpatialPosition(metrics[0], metrics[1], metrics[2])
@@ -634,19 +661,21 @@ class OboeSpatialEngine(
     }
 
     override fun release() {
+        if (released) return
         stopAlgorithmicPath()
         playbackPollJob?.cancel()
         playbackPollJob = null
         if (initialized) {
-            audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
+            runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         }
         if (noisyReceiverRegistered) {
             runCatching { context.unregisterReceiver(becomingNoisyReceiver) }
             noisyReceiverRegistered = false
         }
         stop()
-        bridge.destroy()
+        released = true
         initialized = false
+        bridge.destroy()
     }
 
     private fun requestAudioFocus(): Boolean {
