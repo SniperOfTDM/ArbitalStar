@@ -5,12 +5,64 @@
 #include <cmath>
 #include <cstring>
 #include <thread>
+#if defined(__x86_64__) || defined(__i386__)
+#include <xmmintrin.h>
+#endif
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "OboeAudioPlayer", __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "OboeAudioPlayer", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "OboeAudioPlayer", __VA_ARGS__)
 
 namespace arbiter {
+
+namespace {
+struct ScopedFlushDenormals {
+#if defined(__aarch64__)
+    uint64_t prevFpcr = 0;
+    ScopedFlushDenormals() {
+        uint64_t fpcr = 0;
+        asm volatile("mrs %0, fpcr" : "=r"(fpcr));
+        prevFpcr = fpcr;
+        uint64_t next = fpcr | (1ULL << 24) | (1ULL << 25); // FZ | DN
+        if (next != fpcr) {
+            asm volatile("msr fpcr, %0" :: "r"(next));
+        }
+    }
+    ~ScopedFlushDenormals() {
+        asm volatile("msr fpcr, %0" :: "r"(prevFpcr));
+    }
+#elif defined(__x86_64__) || defined(__i386__)
+    unsigned int prevCsr = 0;
+    ScopedFlushDenormals() {
+        prevCsr = _mm_getcsr();
+        unsigned int next = prevCsr | 0x8040U; // FTZ (bit 15) | DAZ (bit 6)
+        if (next != prevCsr) {
+            _mm_setcsr(next);
+        }
+    }
+    ~ScopedFlushDenormals() {
+        _mm_setcsr(prevCsr);
+    }
+#elif defined(__arm__) && defined(__VFP_FP__) && !defined(__SOFTFP__)
+    uint32_t prevFpscr = 0;
+    ScopedFlushDenormals() {
+        uint32_t fpscr = 0;
+        asm volatile("vmrs %0, fpscr" : "=r"(fpscr));
+        prevFpscr = fpscr;
+        uint32_t next = fpscr | (1U << 24) | (1U << 25); // FZ | DN
+        if (next != fpscr) {
+            asm volatile("vmsr fpscr, %0" :: "r"(next));
+        }
+    }
+    ~ScopedFlushDenormals() {
+        asm volatile("vmsr fpscr, %0" :: "r"(prevFpscr));
+    }
+#else
+    ScopedFlushDenormals() = default;
+    ~ScopedFlushDenormals() = default;
+#endif
+};
+} // namespace
 
 OboeAudioPlayer::OboeAudioPlayer() {
     // Pre-allocate dual 4-second @ 48 kHz (2-second @ 96 kHz) stereo ring buffers for zero-alloc gapless handoff
@@ -543,6 +595,7 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
             depth.fetch_sub(1, std::memory_order_acq_rel);
         }
     } depthGuard(mCallbackDepth);
+    ScopedFlushDenormals ftzGuard;
 
     auto* floatData = static_cast<float*>(audioData);
     int32_t numChannels = audioStream->getChannelCount();

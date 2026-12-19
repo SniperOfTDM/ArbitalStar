@@ -4,6 +4,7 @@
 #include "HrtfDatabase.h"
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <mutex>
 #ifdef __ANDROID__
 #include <android/asset_manager.h>
@@ -34,6 +35,8 @@ struct FixedBandpass {
         float y = b0 * x + z1;
         z1 = z2 - a1 * y;
         z2 = b2 * x - a2 * y;
+        if (std::fabs(z1) < 1e-18f) z1 = 0.0f;
+        if (std::fabs(z2) < 1e-18f) z2 = 0.0f;
         return y;
     }
 };
@@ -54,6 +57,8 @@ struct FixedLowpass {
         float y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
         z2 = b2 * x - a2 * y;
+        if (std::fabs(z1) < 1e-18f) z1 = 0.0f;
+        if (std::fabs(z2) < 1e-18f) z2 = 0.0f;
         return y;
     }
 };
