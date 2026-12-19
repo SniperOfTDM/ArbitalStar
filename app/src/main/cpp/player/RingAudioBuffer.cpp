@@ -4,8 +4,19 @@
 
 namespace arbiter {
 
+size_t RingAudioBuffer::nextPowerOfTwo(size_t value) {
+    size_t p = 1;
+    size_t target = std::max<size_t>(1, value);
+    while (p < target && p <= (SIZE_MAX >> 1)) {
+        p <<= 1;
+    }
+    return p;
+}
+
 RingAudioBuffer::RingAudioBuffer(size_t capacityFrames)
-    : mCapacityFrames(std::max<size_t>(1, capacityFrames)), mChannels(2) {
+    : mCapacityFrames(nextPowerOfTwo(capacityFrames)),
+      mCapacityMask(mCapacityFrames - 1),
+      mChannels(2) {
     mBuffer.assign(mCapacityFrames * static_cast<size_t>(mChannels), 0.0f);
 }
 
@@ -19,7 +30,7 @@ size_t RingAudioBuffer::write(const float* data, size_t numFrames, int numChanne
     if (freeSpace == 0) return 0;
 
     const size_t framesToWrite = static_cast<size_t>(std::min<uint64_t>(numFrames, freeSpace));
-    const size_t writeIdx = static_cast<size_t>(writePos % mCapacityFrames);
+    const size_t writeIdx = static_cast<size_t>(writePos) & mCapacityMask;
     const size_t ch = static_cast<size_t>(mChannels);
 
     const size_t firstPart = std::min(framesToWrite, mCapacityFrames - writeIdx);
@@ -57,7 +68,7 @@ size_t RingAudioBuffer::read(float* data, size_t numFrames, int numChannels) {
     if (available == 0) return 0;
 
     const size_t framesToRead = static_cast<size_t>(std::min<uint64_t>(numFrames, available));
-    const size_t readIdx = static_cast<size_t>(readPos % mCapacityFrames);
+    const size_t readIdx = static_cast<size_t>(readPos) & mCapacityMask;
     const size_t ch = static_cast<size_t>(mChannels);
 
     const size_t firstPart = std::min(framesToRead, mCapacityFrames - readIdx);
@@ -92,7 +103,8 @@ void RingAudioBuffer::reset() {
 }
 
 void RingAudioBuffer::reconfigure(size_t capacityFrames) {
-    mCapacityFrames = std::max<size_t>(1, capacityFrames);
+    mCapacityFrames = nextPowerOfTwo(capacityFrames);
+    mCapacityMask = mCapacityFrames - 1;
     mBuffer.assign(mCapacityFrames * static_cast<size_t>(mChannels), 0.0f);
     reset();
 }

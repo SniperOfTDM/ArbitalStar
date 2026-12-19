@@ -34,8 +34,11 @@ public:
     size_t getCapacityFrames() const;
 
 private:
+    static size_t nextPowerOfTwo(size_t value);
+
     std::vector<float> mBuffer;
     size_t mCapacityFrames;
+    size_t mCapacityMask;
     int mChannels;
 
     std::atomic<uint64_t> mReadPos{0};     // Written only by consumer (and reset())
