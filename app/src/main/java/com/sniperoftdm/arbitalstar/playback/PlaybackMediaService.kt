@@ -14,9 +14,16 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import com.sniperoftdm.arbitalstar.ArbitalStarApp
 import com.sniperoftdm.arbitalstar.MainActivity
 import com.sniperoftdm.arbitalstar.R
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Foreground media playback service that posts the native lock screen & notification shade
@@ -37,6 +44,11 @@ class PlaybackMediaService : Service() {
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, err ->
+            Log.e("PlaybackMediaService", "Unhandled service coroutine error", err)
+        }
+    )
     private var isForeground = false
     private var lastPostedSignature: NotificationSignature? = null
     private var lastNotifyElapsedMs: Long = 0L
@@ -66,6 +78,11 @@ class PlaybackMediaService : Service() {
         ) == true
         if (startedAsForeground && !isForeground) {
             promoteToForegroundImmediately()
+        }
+
+        if (intent == null && controller.currentTrack == null) {
+            restoreFromCheckpointOrStop()
+            return START_NOT_STICKY
         }
 
         val action = intent?.action
@@ -229,7 +246,37 @@ class PlaybackMediaService : Service() {
         }
     }
 
+    private fun restoreFromCheckpointOrStop() {
+        serviceScope.launch {
+            val container = (application as? ArbitalStarApp)?.container
+            if (container == null) {
+                stopForegroundCompat(removeNotification = true)
+                stopSelf()
+                return@launch
+            }
+            val restored = runCatching {
+                container.queueManager.restore { ids ->
+                    container.libraryRepository.getTracksByIds(ids)
+                }
+            }.getOrNull()
+            val restoredTrack = restored?.queueState?.currentItem?.track
+            if (restoredTrack != null) {
+                controller.updatePlaybackState(
+                    isPlaying = false,
+                    positionMs = restored.resumePositionMs,
+                    speed = container.spatialEngine.playbackSpeed.value
+                )
+                controller.updateMetadata(restoredTrack, restoredTrack.durationMs, null)
+                refreshNotificationOnMain(isPlaying = false)
+            } else {
+                stopForegroundCompat(removeNotification = true)
+                stopSelf()
+            }
+        }
+    }
+
     override fun onDestroy() {
+        serviceScope.cancel()
         cancelPendingRefresh()
         releaseWakeLockSafe()
         lastPostedSignature = null
