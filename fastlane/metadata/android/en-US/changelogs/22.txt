@@ -1,0 +1,3 @@
+- Hardened native C++ audio engine, DSP filters, decoder, and JNI bridge
+- Added JNI exception guards, thread-safe engine lifecycle, and UnsatisfiedLinkError handling
+- Fixed biquad/filter NaN & denormal handling, seek generation races, tail clearing, xrun buffer adaptation, non-stereo output channel mapping, and 16 KB ELF page alignment
