@@ -162,9 +162,10 @@ class DefaultQueueManager(
         val current = _state.value
         if (current.isEmpty) return null
 
+        val safeCurrent = current.currentIndex.coerceIn(0, current.items.lastIndex)
         val targetIndex = when {
-            !userInitiated && current.repeatMode == RepeatMode.ONE -> current.currentIndex
-            current.currentIndex + 1 < current.items.size -> current.currentIndex + 1
+            !userInitiated && current.repeatMode == RepeatMode.ONE -> safeCurrent
+            safeCurrent + 1 < current.items.size -> safeCurrent + 1
             current.repeatMode == RepeatMode.ALL -> 0
             else -> return null
         }
@@ -179,8 +180,9 @@ class DefaultQueueManager(
         val current = _state.value
         if (current.isEmpty) return null
 
+        val safeCurrent = current.currentIndex.coerceIn(0, current.items.lastIndex)
         val targetIndex = when {
-            current.currentIndex - 1 >= 0 -> current.currentIndex - 1
+            safeCurrent - 1 >= 0 -> safeCurrent - 1
             current.repeatMode == RepeatMode.ALL -> current.items.lastIndex
             else -> 0
         }
