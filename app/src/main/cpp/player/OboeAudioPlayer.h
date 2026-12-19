@@ -99,8 +99,10 @@ private:
     std::atomic<int> mSlotSampleRate[2] = {48000, 48000};
 
     // Audio-thread-only pre-allocated stereo frame cache for varispeed & DAC rate resampling
+    static constexpr int32_t kMaxChunkFrames = 2048;
     static constexpr size_t kResampleCapacityFrames = 16384;
     std::vector<float> mResampleBuf;
+    std::vector<float> mStereoScratch;
     size_t mResampleCachedFrames = 0;
     double mResamplePhase = 0.0;
 

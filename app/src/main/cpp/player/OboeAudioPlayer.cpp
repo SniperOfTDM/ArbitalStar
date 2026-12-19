@@ -69,6 +69,7 @@ OboeAudioPlayer::OboeAudioPlayer() {
     mBuffers[0] = std::make_unique<RingAudioBuffer>(96000 * 2);
     mBuffers[1] = std::make_unique<RingAudioBuffer>(96000 * 2);
     mResampleBuf.resize(kResampleCapacityFrames * 2, 0.0f);
+    mStereoScratch.resize(static_cast<size_t>(kMaxChunkFrames) * 2, 0.0f);
 
     auto gainNode = std::make_unique<GainNode>();
     mGainNode = gainNode.get();
@@ -157,6 +158,7 @@ bool OboeAudioPlayer::openStream(int sampleRate) {
     }
 
     int32_t actualSr = mStream->getSampleRate();
+    int32_t actualCh = std::max(1, mStream->getChannelCount());
     int32_t burst = std::max(1, mStream->getFramesPerBurst());
     int32_t capacity = mStream->getBufferCapacityInFrames();
     int32_t targetBuffer = std::min(capacity, burst * 4);
@@ -166,8 +168,9 @@ bool OboeAudioPlayer::openStream(int sampleRate) {
 
     mSampleRate.store(actualSr > 0 ? actualSr : sampleRate, std::memory_order_release);
     mDspChain.configureAll(mSampleRate.load(std::memory_order_acquire), 2);
-    LOGI("Oboe stream opened: sr=%d burst=%d buf=%d/%d share=%d perf=%d",
+    LOGI("Oboe stream opened: sr=%d ch=%d burst=%d buf=%d/%d share=%d perf=%d",
          mSampleRate.load(std::memory_order_acquire),
+         actualCh,
          burst,
          mStream->getBufferSizeInFrames(),
          capacity,
@@ -636,7 +639,6 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
     ScopedFlushDenormals ftzGuard;
 
     auto* floatData = static_cast<float*>(audioData);
-    constexpr int32_t kMaxChunkFrames = 2048;
     int32_t offset = 0;
     while (offset < numFrames) {
         int32_t chunk = std::min(kMaxChunkFrames, numFrames - offset);
@@ -647,8 +649,10 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
     return oboe::DataCallbackResult::Continue;
 }
 
-void OboeAudioPlayer::renderAudioChunk(float* floatData, int32_t numFrames, int32_t numChannels) {
-    int32_t totalSamples = numFrames * numChannels;
+void OboeAudioPlayer::renderAudioChunk(float* outData, int32_t numFrames, int32_t numChannels) {
+    const int32_t totalOutSamples = numFrames * numChannels;
+    float* floatData = (numChannels == 2) ? outData : mStereoScratch.data();
+    const int32_t stereoSamples = numFrames * 2;
 
     if (mResetResampler.exchange(false, std::memory_order_acq_rel)) {
         mResampleCachedFrames = 0;
@@ -667,7 +671,7 @@ void OboeAudioPlayer::renderAudioChunk(float* floatData, int32_t numFrames, int3
             mResampleCachedFrames = 0;
             mResamplePhase = 0.0;
         }
-        std::fill(floatData, floatData + totalSamples, 0.0f);
+        std::fill(outData, outData + totalOutSamples, 0.0f);
         mRmsLeft.store(0.0f, std::memory_order_relaxed);
         mRmsRight.store(0.0f, std::memory_order_relaxed);
         return;
@@ -766,7 +770,7 @@ void OboeAudioPlayer::renderAudioChunk(float* floatData, int32_t numFrames, int3
     // Helper: render `outCount` stereo frames from the newly-flipped Track 2 at its exact sample rate & speed,
     // ensuring zero silence frames or boundary clicks when crossing e.g. 44.1 kHz <-> 48 kHz <-> 96 kHz.
     auto renderFlippedTail = [&](float* outPtr, int32_t outCount) {
-        if (outCount <= 0 || !activeBuf || numChannels != 2) return;
+        if (outCount <= 0 || !activeBuf) return;
         const double tailRatio = (newTrackSr > 0 && outSr > 0)
             ? (static_cast<double>(newTrackSr) / static_cast<double>(outSr))
             : 1.0;
@@ -820,10 +824,10 @@ void OboeAudioPlayer::renderAudioChunk(float* floatData, int32_t numFrames, int3
         mPlayedFrames.store(static_cast<int64_t>(consumed), std::memory_order_release);
     };
 
-    if (std::fabs(effectiveStep - 1.0) < 1e-4 || numChannels != 2) {
+    if (std::fabs(effectiveStep - 1.0) < 1e-4) {
         // Fast 1.0x path: flush any leftover cached resample frames first, then read directly
         size_t written = 0;
-        if (mResampleCachedFrames > 0 && numChannels == 2) {
+        if (mResampleCachedFrames > 0) {
             size_t take = std::min(mResampleCachedFrames, static_cast<size_t>(numFrames));
             std::memcpy(floatData, mResampleBuf.data(), take * 2 * sizeof(float));
             size_t rem = mResampleCachedFrames - take;
@@ -838,11 +842,11 @@ void OboeAudioPlayer::renderAudioChunk(float* floatData, int32_t numFrames, int3
 
         size_t need = static_cast<size_t>(numFrames) - written;
         size_t framesRead = (need > 0)
-            ? readGaplessAware(floatData + written * static_cast<size_t>(numChannels), need, numChannels, true)
+            ? readGaplessAware(floatData + written * 2, need, 2, true)
             : 0;
         size_t totalWritten = written + framesRead;
 
-        if (gaplessFlippedInBlock && gaplessRateChanged && numChannels == 2 &&
+        if (gaplessFlippedInBlock && gaplessRateChanged &&
             static_cast<int32_t>(totalWritten) < numFrames) {
             // Immediately stitch Track 2 at its exact sample rate with zero silence gap
             renderFlippedTail(floatData + totalWritten * 2, numFrames - static_cast<int32_t>(totalWritten));
@@ -857,8 +861,8 @@ void OboeAudioPlayer::renderAudioChunk(float* floatData, int32_t numFrames, int3
             if (activeDecoder && !activeDecoder->isFinished()) {
                 mUnderrunCount.fetch_add(1, std::memory_order_relaxed);
             }
-            std::fill(floatData + (totalWritten * static_cast<size_t>(numChannels)),
-                      floatData + totalSamples,
+            std::fill(floatData + (totalWritten * 2),
+                      floatData + stereoSamples,
                       0.0f);
         }
     } else {
@@ -941,20 +945,31 @@ void OboeAudioPlayer::renderAudioChunk(float* floatData, int32_t numFrames, int3
         }
     }
 
-    mDspChain.process(floatData, numFrames, numChannels);
+    mDspChain.process(floatData, numFrames, 2);
 
     float sumSqL = 0.0f;
     float sumSqR = 0.0f;
     for (int32_t i = 0; i < numFrames; ++i) {
-        float* frame = floatData + i * numChannels;
-        for (int32_t ch = 0; ch < numChannels; ++ch) {
-            float s = frame[ch];
-            frame[ch] = std::isfinite(s) ? std::clamp(s, -1.0f, 1.0f) : 0.0f;
-        }
-        float l = frame[0];
-        float r = (numChannels > 1) ? frame[1] : l;
+        float rawL = floatData[i * 2];
+        float rawR = floatData[i * 2 + 1];
+        float l = std::isfinite(rawL) ? std::clamp(rawL, -1.0f, 1.0f) : 0.0f;
+        float r = std::isfinite(rawR) ? std::clamp(rawR, -1.0f, 1.0f) : 0.0f;
         sumSqL += l * l;
         sumSqR += r * r;
+
+        if (numChannels == 2) {
+            outData[i * 2] = l;
+            outData[i * 2 + 1] = r;
+        } else if (numChannels == 1) {
+            outData[i] = 0.5f * (l + r);
+        } else {
+            float* frame = outData + i * numChannels;
+            frame[0] = l;
+            frame[1] = r;
+            for (int32_t ch = 2; ch < numChannels; ++ch) {
+                frame[ch] = 0.0f;
+            }
+        }
     }
 
     if (numFrames > 0) {
