@@ -59,6 +59,7 @@ public:
     void onErrorAfterClose(oboe::AudioStream* audioStream, oboe::Result error) override;
 
 private:
+    void renderAudioChunk(float* floatData, int32_t numFrames, int32_t numChannels);
     enum class SlotState : int {
         Empty = 0,
         Ready = 1,

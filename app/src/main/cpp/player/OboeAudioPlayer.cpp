@@ -586,6 +586,15 @@ void OboeAudioPlayer::getOutputRms(float& outLeft, float& outRight) const {
 oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioStream,
                                                        void* audioData,
                                                        int32_t numFrames) {
+    if (!audioStream || !audioData || numFrames <= 0) {
+        return oboe::DataCallbackResult::Continue;
+    }
+
+    int32_t numChannels = audioStream->getChannelCount();
+    if (numChannels <= 0) {
+        return oboe::DataCallbackResult::Continue;
+    }
+
     struct CallbackDepthGuard {
         std::atomic<int32_t>& depth;
         explicit CallbackDepthGuard(std::atomic<int32_t>& d) : depth(d) {
@@ -598,7 +607,18 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
     ScopedFlushDenormals ftzGuard;
 
     auto* floatData = static_cast<float*>(audioData);
-    int32_t numChannels = audioStream->getChannelCount();
+    constexpr int32_t kMaxChunkFrames = 2048;
+    int32_t offset = 0;
+    while (offset < numFrames) {
+        int32_t chunk = std::min(kMaxChunkFrames, numFrames - offset);
+        renderAudioChunk(floatData + static_cast<size_t>(offset) * static_cast<size_t>(numChannels), chunk, numChannels);
+        offset += chunk;
+    }
+
+    return oboe::DataCallbackResult::Continue;
+}
+
+void OboeAudioPlayer::renderAudioChunk(float* floatData, int32_t numFrames, int32_t numChannels) {
     int32_t totalSamples = numFrames * numChannels;
 
     if (mResetResampler.exchange(false, std::memory_order_acq_rel)) {
@@ -621,7 +641,7 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         std::fill(floatData, floatData + totalSamples, 0.0f);
         mRmsLeft.store(0.0f, std::memory_order_relaxed);
         mRmsRight.store(0.0f, std::memory_order_relaxed);
-        return oboe::DataCallbackResult::Continue;
+        return;
     }
 
     // Sync dynamic decoder sample rate (e.g. HE-AAC / SBR reporting 24 kHz in header then 48 kHz after decode)
@@ -913,8 +933,6 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         mRmsLeft.store(std::sqrt(sumSqL * invN), std::memory_order_relaxed);
         mRmsRight.store(std::sqrt(sumSqR * invN), std::memory_order_relaxed);
     }
-
-    return oboe::DataCallbackResult::Continue;
 }
 
 #ifdef __ANDROID__
