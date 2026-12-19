@@ -185,6 +185,10 @@ void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
 #ifdef __ANDROID__
 bool SpatializerNode::init(AAssetManager* assetManager, int maxBlockSize, int sampleRate,
                            const char* assetPath, const char* secondaryAssetPath) {
+    std::lock_guard<std::mutex> lock(mExtLoadMutex);
+    if (mHrtfLoaded.load(std::memory_order_acquire) && mSlotLoaded[0].load(std::memory_order_acquire)) {
+        return true;
+    }
     bool ok0 = mHrtfDbs[0].loadFromAsset(assetManager, assetPath);
     mSlotLoaded[0].store(ok0, std::memory_order_release);
     if (ok0) {
