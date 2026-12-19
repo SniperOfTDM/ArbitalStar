@@ -55,9 +55,16 @@ internal class PlaybackTrackMediaController(
 
     val batchWaveforms: StateFlow<BackgroundWaveformParseState> = backgroundWaveformParser.state
 
+    private var artworkJob: Job? = null
+    private var qualityJob: Job? = null
+    private var lyricsJob: Job? = null
     private var waveformJob: Job? = null
 
     fun clearCurrentMedia() {
+        artworkJob?.cancel()
+        qualityJob?.cancel()
+        lyricsJob?.cancel()
+        waveformJob?.cancel()
         _currentArtwork.value = ArtworkResult()
         _currentQuality.value = null
         _currentWaveform.value = null
@@ -65,15 +72,27 @@ internal class PlaybackTrackMediaController(
     }
 
     fun onTrackSelected(track: Track, collectorScope: CoroutineScope) {
-        collectorScope.launch {
-            _currentArtwork.value = artworkLoader.getCached(track)
-            _currentArtwork.value = artworkLoader.load(track)
+        artworkJob?.cancel()
+        qualityJob?.cancel()
+        lyricsJob?.cancel()
+        _currentArtwork.value = artworkLoader.getCached(track)
+        artworkJob = collectorScope.launch {
+            val loaded = artworkLoader.load(track)
+            if (queueManager.currentItem.value?.track?.id == track.id) {
+                _currentArtwork.value = loaded
+            }
         }
-        collectorScope.launch {
-            _currentQuality.value = audioQualityExtractor.inspect(track)
+        qualityJob = collectorScope.launch {
+            val quality = audioQualityExtractor.inspect(track)
+            if (queueManager.currentItem.value?.track?.id == track.id) {
+                _currentQuality.value = quality
+            }
         }
-        collectorScope.launch {
-            _currentLyrics.value = LyricsExtractor.loadForTrack(track, overridesStore)
+        lyricsJob = collectorScope.launch {
+            val lyrics = LyricsExtractor.loadForTrack(track, overridesStore)
+            if (queueManager.currentItem.value?.track?.id == track.id) {
+                _currentLyrics.value = lyrics
+            }
         }
         loadWaveformForTrack(track)
     }

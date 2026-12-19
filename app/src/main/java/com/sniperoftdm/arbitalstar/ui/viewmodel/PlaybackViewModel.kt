@@ -424,7 +424,8 @@ class PlaybackViewModel(
     fun retryCurrentTrack() {
         val current = queueManager.currentItem.value ?: return
         lastLoadedUid = current.uid
-        viewModelScope.launch { loadTrackIntoEngine(item = current, startPositionMs = 0L, autoPlay = true) }
+        loadTrackJob?.cancel()
+        loadTrackJob = backgroundScope.launch { loadTrackIntoEngine(item = current, startPositionMs = 0L, autoPlay = true) }
     }
 
     private suspend fun loadTrackIntoEngine(item: QueueItem, startPositionMs: Long, autoPlay: Boolean) {
@@ -476,7 +477,8 @@ class PlaybackViewModel(
             val pos = spatialEngine.positionMs.value
             if (lastLoadedUid != current.uid) {
                 lastLoadedUid = current.uid
-                backgroundScope.launch {
+                loadTrackJob?.cancel()
+                loadTrackJob = backgroundScope.launch {
                     loadTrackIntoEngine(current, pos.coerceAtLeast(0L), autoPlay = true)
                 }
             } else {
