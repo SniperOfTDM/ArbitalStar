@@ -84,6 +84,7 @@ bool MediaCodecDecoder::setupExtractorAndCodec(int64_t startPositionMs) {
 
     mSawInputEOS = false;
     mSawOutputEOS = false;
+    mAwaitingPostSeekData.store(false, std::memory_order_release);
     mFinished.store(false, std::memory_order_release);
     mDecodedFrames.store(0, std::memory_order_release);
     mHadDecodeError.store(false, std::memory_order_release);
@@ -110,6 +111,7 @@ void MediaCodecDecoder::stop() {
 
 void MediaCodecDecoder::seekTo(int64_t positionMs) {
     mSeekTargetMs.store(positionMs, std::memory_order_release);
+    mAwaitingPostSeekData.store(true, std::memory_order_release);
     mSeekRequestedGen.fetch_add(1, std::memory_order_acq_rel);
 }
 
@@ -160,6 +162,7 @@ void MediaCodecDecoder::decodeLoop() {
         }
 
         if (mSawOutputEOS) {
+            mAwaitingPostSeekData.store(false, std::memory_order_release);
             mFinished.store(true, std::memory_order_release);
             // Stay alive so seekTo(0) (RepeatMode.ONE or replay-from-end) restarts cleanly
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -273,6 +276,9 @@ void MediaCodecDecoder::decodeLoop() {
                         written += chunk;
                         if (chunk > 0) {
                             mDecodedFrames.fetch_add(chunk, std::memory_order_release);
+                            if (mSeekRequestedGen.load(std::memory_order_acquire) == activeSeekGen) {
+                                mAwaitingPostSeekData.store(false, std::memory_order_release);
+                            }
                         }
                         if (written < static_cast<size_t>(numFrames)) {
                             std::this_thread::sleep_for(std::chrono::milliseconds(2));

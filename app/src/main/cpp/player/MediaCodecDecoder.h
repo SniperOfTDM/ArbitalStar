@@ -25,7 +25,8 @@ public:
     bool isFinished() const { return mFinished.load(std::memory_order_acquire); }
     bool isSeekPending() const {
         return mSeekCompletedGen.load(std::memory_order_acquire) !=
-               mSeekRequestedGen.load(std::memory_order_acquire);
+               mSeekRequestedGen.load(std::memory_order_acquire) ||
+               mAwaitingPostSeekData.load(std::memory_order_acquire);
     }
     uint64_t getDecodedFrames() const { return mDecodedFrames.load(std::memory_order_acquire); }
     bool hadDecodeError() const { return mHadDecodeError.load(std::memory_order_acquire); }
@@ -44,6 +45,7 @@ private:
     std::atomic<bool> mShouldStop{false};
     std::atomic<uint64_t> mSeekRequestedGen{0};
     std::atomic<uint64_t> mSeekCompletedGen{0};
+    std::atomic<bool> mAwaitingPostSeekData{false};
     std::atomic<int64_t> mSeekTargetMs{0};
     std::atomic<bool> mFinished{false};
     std::atomic<uint64_t> mDecodedFrames{0};
