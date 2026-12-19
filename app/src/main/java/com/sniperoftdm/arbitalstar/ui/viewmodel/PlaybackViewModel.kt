@@ -2,6 +2,7 @@ package com.sniperoftdm.arbitalstar.ui.viewmodel
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.sniperoftdm.arbitalstar.app.AppSettings
@@ -37,9 +38,11 @@ import com.sniperoftdm.arbitalstar.queue.QueueManager
 import com.sniperoftdm.arbitalstar.queue.QueueState
 import com.sniperoftdm.arbitalstar.queue.RepeatMode
 import java.io.File
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -72,7 +75,11 @@ class PlaybackViewModel(
     val extensionsManager: ArbitalExtensionsManager,
     val overridesStore: TrackOverridesStore,
     private val mediaSessionController: MediaSessionController,
-    private val backgroundScope: CoroutineScope = CoroutineScope(Dispatchers.Main.immediate)
+    private val backgroundScope: CoroutineScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, err ->
+            Log.e("PlaybackViewModel", "Unhandled background playback error", err)
+        }
+    )
 ) : ViewModel() {
 
     private val engineMutex = Mutex()

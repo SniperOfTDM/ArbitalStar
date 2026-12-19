@@ -12,9 +12,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.sniperoftdm.arbitalstar.BuildConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,7 +90,11 @@ class AppUpdateManager(
     private val settingsStore: AppSettingsStore
 ) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, throwable ->
+            Log.e("AppUpdateManager", "Unhandled update coroutine error", throwable)
+        }
+    )
     private val updatesDir = File(appContext.cacheDir, "updates")
 
     private val _state = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)

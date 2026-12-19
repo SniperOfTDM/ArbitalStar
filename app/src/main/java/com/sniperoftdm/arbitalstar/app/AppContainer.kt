@@ -1,6 +1,7 @@
 package com.sniperoftdm.arbitalstar.app
 
 import android.content.Context
+import android.util.Log
 import com.sniperoftdm.arbitalstar.engine.OboeSpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialSensorTracker
@@ -15,6 +16,7 @@ import com.sniperoftdm.arbitalstar.playback.MediaSessionController
 import com.sniperoftdm.arbitalstar.queue.DefaultQueueManager
 import com.sniperoftdm.arbitalstar.queue.PlaybackCheckpointStore
 import com.sniperoftdm.arbitalstar.queue.QueueManager
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,7 +29,11 @@ import kotlinx.coroutines.SupervisorJob
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
-    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e("ArbitalStar", "Unhandled coroutine exception", throwable)
+    }
+
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + scopeExceptionHandler)
 
     val libraryDatabase: LibraryDatabase = LibraryDatabase.create(appContext)
     val trackOverridesStore: TrackOverridesStore = TrackOverridesStore(appContext)
@@ -74,7 +80,7 @@ class AppContainer(context: Context) {
         backgroundPlaybackJob?.cancel()
         val job = SupervisorJob(appScope.coroutineContext[Job])
         backgroundPlaybackJob = job
-        return CoroutineScope(job + Dispatchers.Main.immediate)
+        return CoroutineScope(job + Dispatchers.Main.immediate + scopeExceptionHandler)
     }
 
     val viewModelFactory: AppViewModelFactory = AppViewModelFactory(this)
