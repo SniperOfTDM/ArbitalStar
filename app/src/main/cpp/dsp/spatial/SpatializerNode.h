@@ -32,9 +32,17 @@ struct FixedBandpass {
     void configure(float centerHz, float q, float sampleRate);
     void reset() { z1 = 0.0f; z2 = 0.0f; }
     inline float process(float x) {
+        if (!std::isfinite(x)) {
+            reset();
+            return 0.0f;
+        }
         float y = b0 * x + z1;
         z1 = z2 - a1 * y;
         z2 = b2 * x - a2 * y;
+        if (!std::isfinite(y) || !std::isfinite(z1) || !std::isfinite(z2)) {
+            reset();
+            return 0.0f;
+        }
         if (std::fabs(z1) < 1e-18f) z1 = 0.0f;
         if (std::fabs(z2) < 1e-18f) z2 = 0.0f;
         return y;
@@ -54,9 +62,17 @@ struct FixedLowpass {
     void configure(float cutoffHz, float sampleRate);
     void reset() { z1 = 0.0f; z2 = 0.0f; }
     inline float process(float x) {
+        if (!std::isfinite(x)) {
+            reset();
+            return 0.0f;
+        }
         float y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
         z2 = b2 * x - a2 * y;
+        if (!std::isfinite(y) || !std::isfinite(z1) || !std::isfinite(z2)) {
+            reset();
+            return 0.0f;
+        }
         if (std::fabs(z1) < 1e-18f) z1 = 0.0f;
         if (std::fabs(z2) < 1e-18f) z2 = 0.0f;
         return y;

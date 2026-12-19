@@ -26,6 +26,7 @@ target_compile_options(
         PRIVATE
         -O2
         -ffast-math
+        -fno-finite-math-only
 )
 
 target_link_libraries(

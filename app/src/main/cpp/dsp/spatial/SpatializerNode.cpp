@@ -646,8 +646,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         const float targetShoulderTap = std::clamp(sr * (0.00072f + 0.00023f * upFactor), 8.0f, static_cast<float>(kShoulderDelaySize - 4));
         mSmoothedShoulderTap += smoothCoeff * (targetShoulderTap - mSmoothedShoulderTap);
 
-        float dryL = buffer[i * 2];
-        float dryR = buffer[i * 2 + 1];
+        float dryL = std::isfinite(buffer[i * 2]) ? buffer[i * 2] : 0.0f;
+        float dryR = std::isfinite(buffer[i * 2 + 1]) ? buffer[i * 2 + 1] : 0.0f;
 
         // Optional < 100 Hz Bass Anchor (OFF by default): keeps deep sub-bass solid & centered in stereo
         float subL = mSubLpL.process(dryL);
@@ -707,6 +707,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         float combinedAlpha = std::clamp(baseAlpha * (1.0f - downFactor * maxTorsoShadow), 0.22f, 1.0f);
         mLowpassStateL = combinedAlpha * outL + (1.0f - combinedAlpha) * mLowpassStateL;
         mLowpassStateR = combinedAlpha * outR + (1.0f - combinedAlpha) * mLowpassStateR;
+        if (!std::isfinite(mLowpassStateL)) mLowpassStateL = 0.0f;
+        if (!std::isfinite(mLowpassStateR)) mLowpassStateR = 0.0f;
         outL = mLowpassStateL;
         outR = mLowpassStateR;
 
@@ -730,6 +732,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
 
         mShoulderLpL = 0.36f * shRawL + 0.64f * mShoulderLpL;
         mShoulderLpR = 0.36f * shRawR + 0.64f * mShoulderLpR;
+        if (!std::isfinite(mShoulderLpL)) mShoulderLpL = 0.0f;
+        if (!std::isfinite(mShoulderLpR)) mShoulderLpR = 0.0f;
         outL += mShoulderLpL * shoulderWet;
         outR += mShoulderLpR * shoulderWet;
 
@@ -758,6 +762,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         const float dampAlpha = mSmoothedRoomDamp;
         mRoomLpL = dampAlpha * reflL + (1.0f - dampAlpha) * mRoomLpL;
         mRoomLpR = dampAlpha * reflR + (1.0f - dampAlpha) * mRoomLpR;
+        if (!std::isfinite(mRoomLpL)) mRoomLpL = 0.0f;
+        if (!std::isfinite(mRoomLpR)) mRoomLpR = 0.0f;
 
         const float datasetRoomFactor = 1.04f - 0.18f * mSmoothedKemarChar;
         const float roomMix = mSmoothedRoomWet * distRoomScale * datasetRoomFactor;

@@ -55,9 +55,17 @@ void BiquadFilter::getCoefficients(float& b0, float& b1, float& b2, float& a1, f
 }
 
 float BiquadFilter::process(float in) {
+    if (!std::isfinite(in)) {
+        reset();
+        return 0.0f;
+    }
     float out = in * mB0 + mZ1;
     mZ1 = in * mB1 - out * mA1 + mZ2;
     mZ2 = in * mB2 - out * mA2;
+    if (!std::isfinite(out) || !std::isfinite(mZ1) || !std::isfinite(mZ2)) {
+        reset();
+        return 0.0f;
+    }
     if (std::fabs(mZ1) < 1e-18f) mZ1 = 0.0f;
     if (std::fabs(mZ2) < 1e-18f) mZ2 = 0.0f;
     return out;
