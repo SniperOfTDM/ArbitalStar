@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -249,8 +250,8 @@ internal fun WheelInfoPanel(
 
         Spacer(Modifier.height(14.dp))
 
-        // Fixed-height stack for smooth ~150ms crossfade + slide
-        Box(modifier = Modifier.height(124.dp)) {
+        // Flexible min-height stack for smooth ~150ms crossfade + slide without clipping at 1.3x font scale
+        Box(modifier = Modifier.heightIn(min = 124.dp)) {
             AnimatedContent(
                 targetState = item,
                 transitionSpec = {
@@ -271,6 +272,8 @@ internal fun WheelInfoPanel(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.7).sp,
                         lineHeight = 35.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.graphicsLayer { alpha = titleAlpha }
                     )
                     Spacer(Modifier.height(10.dp))
@@ -279,6 +282,8 @@ internal fun WheelInfoPanel(
                         color = Color(0xFFA6A3B4),
                         fontSize = 13.5.sp,
                         lineHeight = 19.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.graphicsLayer {
                             alpha = fastAlpha
                             translationY = (1f - fastAlpha) * 14f
