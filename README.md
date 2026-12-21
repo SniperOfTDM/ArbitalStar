@@ -9,6 +9,8 @@
 <p>
   <a href="https://github.com/SniperOfTDM/ArbitalStar/releases/latest"><strong>Download APK</strong></a>
   &nbsp;|&nbsp;
+  <a href="#demo-video"><strong>Watch Demo</strong></a>
+  &nbsp;|&nbsp;
   <a href="#interface">Themes</a>
   &nbsp;|&nbsp;
   <a href="#screen-guide">Screen Guide</a>
@@ -26,6 +28,7 @@
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/DSP-C%2B%2B20%20%2F%20Oboe-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++20 and Google Oboe" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="GPL-3.0 License" /></a>
+  <a href="https://youtu.be/vieMrvneQGQ"><img src="https://img.shields.io/badge/Demo-Watch%208D%20Video-FF0000?style=flat-square&logo=youtube&logoColor=white" alt="Watch 8D Demo on YouTube" /></a>
 </p>
 
 <br />
@@ -36,6 +39,18 @@
 ArbitalStar decodes local audio with Android's NDK `AMediaCodec`, runs its own 32-bit float DSP graph at 48 kHz in C++20, and outputs straight through Google Oboe. Headphones are recommended for the 3D binaural stage, though there is a speaker preview toggle if you just want to test the controls.
 
 Download the latest signed APK from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest), or check [`app/src/main/cpp/`](app/src/main/cpp/) if you are mainly here for the native audio code.
+
+## Demo Video
+
+<div align="center">
+  <a href="https://youtu.be/vieMrvneQGQ">
+    <img src="https://i.ytimg.com/vi/vieMrvneQGQ/maxresdefault.jpg" alt="ArbitalStar 8D Audio Demo on YouTube (Best with headphones)" width="88%" />
+  </a>
+  <br />
+  <sub>
+    <strong><a href="https://youtu.be/vieMrvneQGQ">Watch the 2:40 walkthrough on YouTube</a></strong> &nbsp;&middot;&nbsp; Best with headphones &mdash; live Stereo A/B comparison, 0.31&nbsp;s cold start, 6 HRTF head models, 3D flight paths &amp; Gyro Lock, 5-band EQ with AutoEQ, and Glass-Clay / OLED Liquid Glass themes.
+  </sub>
+</div>
 
 ## Features
 
