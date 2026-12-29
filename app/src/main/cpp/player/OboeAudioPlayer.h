@@ -47,6 +47,60 @@ public:
 
     void getOutputRms(float& outLeft, float& outRight) const;
 
+    // Q0.1 - Q0.3: Lock-free audio callback jitter probe & stream telemetry
+    struct CallbackProbe {
+        static constexpr int kNumBuckets = 256;       // 50 us per bucket (0 .. 12,750+ us)
+        static constexpr uint32_t kBucketWidthUs = 50;
+        static constexpr uint32_t kSnapshotCadence = 256;
+
+        struct Snapshot {
+            uint32_t buckets[kNumBuckets]{};
+            uint64_t totalCallbacks = 0;
+            uint64_t overrunCount = 0;
+            uint32_t maxUs = 0;
+            uint32_t budgetUs = 5333;
+        };
+
+        Snapshot snapshots[2]{};
+        std::atomic<int> publishedIndex{0};
+        std::atomic<uint64_t> overrunCount{0};
+        std::atomic<uint32_t> callbackBudgetUs{5333};
+
+        // Audio-thread-only accumulator state (no locks, no allocations, no floats)
+        uint32_t accBuckets[kNumBuckets]{};
+        uint64_t accTotal = 0;
+        uint32_t accMaxUs = 0;
+        uint32_t cbSincePublish = 0;
+        int writeIndex = 1;
+
+        void reset(uint32_t budgetUs);
+        void recordAudioThread(uint64_t durUs);
+    };
+
+    struct DspTelemetry {
+        float cbP50Us = 0.0f;
+        float cbP95Us = 0.0f;
+        float cbP99Us = 0.0f;
+        float cbP999Us = 0.0f;
+        float cbMaxUs = 0.0f;
+        uint64_t cbOverruns = 0;
+        uint64_t hrirTotalRefreshes = 0;
+        uint64_t hrirAudioThreadRefreshes = 0;
+        uint64_t hrirWorkerRefreshes = 0;
+        float hrirCrossfadeActivePct = 0.0f;
+        int hrirActiveIrLength = 128;
+        int hrirRefreshSource = 0;
+        float streamLatencyMs = 0.0f;
+        int32_t xRunCount = 0;
+        int32_t streamSampleRate = 48000;
+        int32_t framesPerCallback = 0;
+        int32_t bufferSizeFrames = 0;
+        int64_t outputLatencyNs = 0;
+    };
+
+    DspTelemetry getDspTelemetry() const;
+    int64_t getOutputLatencyNs() const { return mOutputLatencyNs.load(std::memory_order_relaxed); }
+
     SpatializerNode* getSpatializerNode() { return mSpatializerNode; }
 
 #ifdef __ANDROID__
@@ -90,6 +144,16 @@ private:
     std::atomic<int32_t> mUnderrunCount{0};
     int32_t mLastObservedXRuns = 0;
     int32_t mLastObservedUnderruns = 0;
+    CallbackProbe mCallbackProbe;
+    std::atomic<int64_t> mOutputLatencyNs{0};
+    std::atomic<int32_t> mLastFramesPerCallback{0};
+    std::atomic<int32_t> mLastBufferSizeFrames{0};
+    std::atomic<int32_t> mLastXRunCount{0};
+    void* mAdpfLib = nullptr;
+    void* mAdpfSession = nullptr;
+    void initAdpfSessionIfSupported(int64_t targetDurationNs);
+    void closeAdpfSession();
+    void updateStreamLatencyTelemetry();
     std::atomic<float> mPlaybackSpeed{1.0f};
     std::atomic<bool> mResetResampler{false};
     std::atomic<bool> mResetDspState{false};

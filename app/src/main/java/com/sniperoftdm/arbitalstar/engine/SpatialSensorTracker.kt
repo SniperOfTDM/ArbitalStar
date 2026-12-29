@@ -5,6 +5,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,6 +17,13 @@ import kotlin.math.hypot
 data class DeviceOrientationDelta(
     val yawDeltaDeg: Float = 0f,
     val pitchDeltaDeg: Float = 0f
+)
+
+data class SensorTelemetry(
+    val lastSensorAgeMs: Float = 0f,
+    val sensorUpdateRateHz: Float = 0f,
+    val quaternionDeadbandHits: Long = 0L,
+    val totalEvents: Long = 0L
 )
 
 /**
@@ -58,6 +66,34 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
     private var lastEmittedYawDeg = 0f
     private var lastEmittedPitchDeg = 0f
 
+    // Q0.4: Pre-allocated sensor telemetry state (zero per-event allocations)
+    private val eventTimestampsNs = LongArray(100)
+    private var eventTimestampCursor = 0
+    private var eventTimestampCount = 0
+    @Volatile
+    private var lastSensorTimestampNs = 0L
+    @Volatile
+    private var cachedUpdateRateHz = 0f
+    @Volatile
+    private var deadbandHits = 0L
+    @Volatile
+    private var totalSensorEvents = 0L
+
+    fun getSensorTelemetry(): SensorTelemetry {
+        val lastTs = lastSensorTimestampNs
+        val ageMs = if (lastTs > 0L) {
+            ((SystemClock.elapsedRealtimeNanos() - lastTs).coerceAtLeast(0L)) / 1_000_000f
+        } else {
+            0f
+        }
+        return SensorTelemetry(
+            lastSensorAgeMs = ageMs,
+            sensorUpdateRateHz = cachedUpdateRateHz,
+            quaternionDeadbandHits = deadbandHits,
+            totalEvents = totalSensorEvents
+        )
+    }
+
     fun start(): Boolean {
         val manager = sensorManager ?: return false
         val sensor = rotationSensor ?: return false
@@ -68,6 +104,12 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         yawDriftOffsetDeg = 0f
         lastEmittedYawDeg = 0f
         lastEmittedPitchDeg = 0f
+        eventTimestampCursor = 0
+        eventTimestampCount = 0
+        lastSensorTimestampNs = 0L
+        cachedUpdateRateHz = 0f
+        deadbandHits = 0L
+        totalSensorEvents = 0L
         _orientationDelta.value = DeviceOrientationDelta()
         isListening = runCatching {
             manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
@@ -101,6 +143,26 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         val vals = event.values
         if (vals.size < 3 || vals.any { !it.isFinite() }) return
+
+        // Q0.4: Record rolling sensor update rate & timestamp age (zero allocation)
+        val tsNs = event.timestamp
+        if (tsNs > 0L) {
+            lastSensorTimestampNs = tsNs
+            eventTimestampsNs[eventTimestampCursor] = tsNs
+            eventTimestampCursor = (eventTimestampCursor + 1) % eventTimestampsNs.size
+            if (eventTimestampCount < eventTimestampsNs.size) {
+                eventTimestampCount++
+            }
+            if (eventTimestampCount >= 2) {
+                val oldestIdx = if (eventTimestampCount < eventTimestampsNs.size) 0 else eventTimestampCursor
+                val oldestTs = eventTimestampsNs[oldestIdx]
+                val spanNs = tsNs - oldestTs
+                if (spanNs > 0L) {
+                    cachedUpdateRateHz = ((eventTimestampCount - 1) * 1_000_000_000.0 / spanNs).toFloat()
+                }
+            }
+        }
+        totalSensorEvents++
 
         // Uses physical device -> world ENU rotation matrix directly (never display-remapped),
         // so screen rotations and split-screen resizes keep the soundstage locked to the room.
@@ -163,6 +225,7 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         if (diffYaw < -180f) diffYaw += 360f
         val diffPitch = rawPitch - lastEmittedPitchDeg
         if (kotlin.math.abs(diffYaw) < 0.15f && kotlin.math.abs(diffPitch) < 0.15f) {
+            deadbandHits++
             return
         }
 

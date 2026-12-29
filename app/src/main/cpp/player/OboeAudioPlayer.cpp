@@ -4,7 +4,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <dlfcn.h>
 #include <thread>
+#include <time.h>
+#include <unistd.h>
 #if defined(__x86_64__) || defined(__i386__)
 #include <xmmintrin.h>
 #endif
@@ -64,6 +67,167 @@ struct ScopedFlushDenormals {
 };
 } // namespace
 
+namespace {
+inline uint64_t monotonicRawNs() {
+    struct timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC_RAW, &ts);
+    return static_cast<uint64_t>(ts.tv_sec) * 1000000000ULL + static_cast<uint64_t>(ts.tv_nsec);
+}
+
+// Optional ADPF (API 31+) function signatures loaded via dlsym so minSdk 26 links cleanly
+struct APerformanceHintManager;
+struct APerformanceHintSession;
+using FnGetManager = APerformanceHintManager* (*)();
+using FnCreateSession = APerformanceHintSession* (*)(APerformanceHintManager*, const int32_t*, size_t, int64_t);
+using FnCloseSession = void (*)(APerformanceHintSession*);
+
+float percentileFromHistogram(const uint32_t* buckets, int numBuckets, uint64_t total, double pct, uint32_t bucketWidthUs) {
+    if (total == 0) return 0.0f;
+    const uint64_t targetRank = std::max<uint64_t>(1, static_cast<uint64_t>(std::ceil(pct * static_cast<double>(total))));
+    uint64_t acc = 0;
+    for (int i = 0; i < numBuckets; ++i) {
+        acc += buckets[i];
+        if (acc >= targetRank) {
+            return static_cast<float>(static_cast<uint32_t>(i) * bucketWidthUs + (bucketWidthUs / 2));
+        }
+    }
+    return static_cast<float>((numBuckets - 1) * bucketWidthUs);
+}
+} // namespace
+
+void OboeAudioPlayer::CallbackProbe::reset(uint32_t budgetUs) {
+    std::memset(accBuckets, 0, sizeof(accBuckets));
+    accTotal = 0;
+    accMaxUs = 0;
+    cbSincePublish = 0;
+    writeIndex = 1;
+    overrunCount.store(0, std::memory_order_relaxed);
+    callbackBudgetUs.store(budgetUs > 0 ? budgetUs : 5333u, std::memory_order_relaxed);
+    std::memset(&snapshots[0], 0, sizeof(Snapshot));
+    std::memset(&snapshots[1], 0, sizeof(Snapshot));
+    snapshots[0].budgetUs = budgetUs > 0 ? budgetUs : 5333u;
+    snapshots[1].budgetUs = snapshots[0].budgetUs;
+    publishedIndex.store(0, std::memory_order_release);
+}
+
+void OboeAudioPlayer::CallbackProbe::recordAudioThread(uint64_t durUs) {
+    const uint32_t dur32 = (durUs > 0xFFFFFFFFULL) ? 0xFFFFFFFFu : static_cast<uint32_t>(durUs);
+    uint32_t bucket = dur32 / kBucketWidthUs;
+    if (bucket >= static_cast<uint32_t>(kNumBuckets)) {
+        bucket = static_cast<uint32_t>(kNumBuckets - 1);
+    }
+    ++accBuckets[bucket];
+    ++accTotal;
+    if (dur32 > accMaxUs) {
+        accMaxUs = dur32;
+    }
+    const uint32_t budget = callbackBudgetUs.load(std::memory_order_relaxed);
+    if (budget > 0 && dur32 > budget) {
+        overrunCount.fetch_add(1, std::memory_order_relaxed);
+    }
+    ++cbSincePublish;
+    if (cbSincePublish >= kSnapshotCadence || (accTotal <= 64 && (accTotal & 31) == 0)) {
+        cbSincePublish = 0;
+        Snapshot& dst = snapshots[writeIndex];
+        std::memcpy(dst.buckets, accBuckets, sizeof(accBuckets));
+        dst.totalCallbacks = accTotal;
+        dst.overrunCount = overrunCount.load(std::memory_order_relaxed);
+        dst.maxUs = accMaxUs;
+        dst.budgetUs = budget;
+        publishedIndex.store(writeIndex, std::memory_order_release);
+        writeIndex ^= 1;
+    }
+}
+
+void OboeAudioPlayer::initAdpfSessionIfSupported(int64_t targetDurationNs) {
+    closeAdpfSession();
+    if (targetDurationNs <= 0) return;
+    void* lib = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) return;
+    auto getMgr = reinterpret_cast<FnGetManager>(dlsym(lib, "APerformanceHint_getManager"));
+    auto createSession = reinterpret_cast<FnCreateSession>(dlsym(lib, "APerformanceHint_createSession"));
+    if (!getMgr || !createSession) {
+        dlclose(lib);
+        return;
+    }
+    APerformanceHintManager* mgr = getMgr();
+    if (!mgr) {
+        dlclose(lib);
+        return;
+    }
+    int32_t tid = static_cast<int32_t>(gettid());
+    APerformanceHintSession* session = createSession(mgr, &tid, 1, targetDurationNs);
+    if (!session) {
+        dlclose(lib);
+        return;
+    }
+    mAdpfLib = lib;
+    mAdpfSession = session;
+}
+
+void OboeAudioPlayer::closeAdpfSession() {
+    if (mAdpfSession && mAdpfLib) {
+        auto closeFn = reinterpret_cast<FnCloseSession>(dlsym(mAdpfLib, "APerformanceHint_closeSession"));
+        if (closeFn) {
+            closeFn(static_cast<APerformanceHintSession*>(mAdpfSession));
+        }
+    }
+    mAdpfSession = nullptr;
+    if (mAdpfLib) {
+        dlclose(mAdpfLib);
+        mAdpfLib = nullptr;
+    }
+}
+
+void OboeAudioPlayer::updateStreamLatencyTelemetry() {
+    std::unique_lock<std::mutex> lock(mStreamMutex, std::try_to_lock);
+    if (!lock.owns_lock() || !mStream || mStream->getState() != oboe::StreamState::Started) {
+        return;
+    }
+    auto latRes = mStream->calculateLatencyMillis();
+    if (latRes && std::isfinite(latRes.value()) && latRes.value() > 0.0) {
+        mOutputLatencyNs.store(static_cast<int64_t>(latRes.value() * 1e6), std::memory_order_relaxed);
+    }
+    auto xrunsRes = mStream->getXRunCount();
+    if (xrunsRes) {
+        mLastXRunCount.store(xrunsRes.value(), std::memory_order_relaxed);
+    }
+    mLastBufferSizeFrames.store(mStream->getBufferSizeInFrames(), std::memory_order_relaxed);
+}
+
+OboeAudioPlayer::DspTelemetry OboeAudioPlayer::getDspTelemetry() const {
+    DspTelemetry t;
+    const int idx = mCallbackProbe.publishedIndex.load(std::memory_order_acquire);
+    const CallbackProbe::Snapshot& snap = mCallbackProbe.snapshots[idx];
+    t.cbP50Us = percentileFromHistogram(snap.buckets, CallbackProbe::kNumBuckets, snap.totalCallbacks, 0.50, CallbackProbe::kBucketWidthUs);
+    t.cbP95Us = percentileFromHistogram(snap.buckets, CallbackProbe::kNumBuckets, snap.totalCallbacks, 0.95, CallbackProbe::kBucketWidthUs);
+    t.cbP99Us = percentileFromHistogram(snap.buckets, CallbackProbe::kNumBuckets, snap.totalCallbacks, 0.99, CallbackProbe::kBucketWidthUs);
+    t.cbP999Us = percentileFromHistogram(snap.buckets, CallbackProbe::kNumBuckets, snap.totalCallbacks, 0.999, CallbackProbe::kBucketWidthUs);
+    t.cbMaxUs = static_cast<float>(snap.maxUs);
+    t.cbOverruns = mCallbackProbe.overrunCount.load(std::memory_order_relaxed);
+
+    if (mSpatializerNode) {
+        auto h = mSpatializerNode->getHrirTelemetry();
+        t.hrirTotalRefreshes = h.totalRefreshCount;
+        t.hrirAudioThreadRefreshes = h.audioThreadRefreshCount;
+        t.hrirWorkerRefreshes = h.workerRefreshCount;
+        t.hrirCrossfadeActivePct = (h.totalSubBlocks > 0)
+            ? static_cast<float>((100.0 * static_cast<double>(h.crossfadeActiveSubBlocks)) / static_cast<double>(h.totalSubBlocks))
+            : 0.0f;
+        t.hrirActiveIrLength = h.activeIrLength;
+        t.hrirRefreshSource = h.lastRefreshSource;
+    }
+
+    const int64_t latNs = mOutputLatencyNs.load(std::memory_order_relaxed);
+    t.outputLatencyNs = latNs;
+    t.streamLatencyMs = static_cast<float>(static_cast<double>(latNs) / 1e6);
+    t.xRunCount = mLastXRunCount.load(std::memory_order_relaxed);
+    t.streamSampleRate = mSampleRate.load(std::memory_order_relaxed);
+    t.framesPerCallback = mLastFramesPerCallback.load(std::memory_order_relaxed);
+    t.bufferSizeFrames = mLastBufferSizeFrames.load(std::memory_order_relaxed);
+    return t;
+}
+
 OboeAudioPlayer::OboeAudioPlayer() {
     // Pre-allocate dual 4-second @ 48 kHz (2-second @ 96 kHz) stereo ring buffers for zero-alloc gapless handoff
     mBuffers[0] = std::make_unique<RingAudioBuffer>(96000 * 2);
@@ -99,6 +263,7 @@ OboeAudioPlayer::~OboeAudioPlayer() {
     mDestroying.store(true, std::memory_order_release);
     stop();
     closeStream();
+    closeAdpfSession();
     waitForErrorCallbacksToDrain();
 }
 
@@ -167,9 +332,18 @@ bool OboeAudioPlayer::openStream(int sampleRate) {
     }
     auto initialXRuns = mStream->getXRunCount();
     mLastObservedXRuns = initialXRuns ? initialXRuns.value() : 0;
+    mLastXRunCount.store(mLastObservedXRuns, std::memory_order_relaxed);
     mLastObservedUnderruns = mUnderrunCount.load(std::memory_order_relaxed);
 
-    mSampleRate.store(actualSr > 0 ? actualSr : sampleRate, std::memory_order_release);
+    const int32_t effSr = actualSr > 0 ? actualSr : (sampleRate > 0 ? sampleRate : 48000);
+    const int32_t fpc = mStream->getFramesPerDataCallback() > 0 ? mStream->getFramesPerDataCallback() : burst;
+    const uint32_t budgetUs = static_cast<uint32_t>((static_cast<uint64_t>(std::max(1, fpc)) * 1000000ULL) / static_cast<uint64_t>(effSr));
+    mCallbackProbe.reset(budgetUs);
+    mLastFramesPerCallback.store(fpc, std::memory_order_relaxed);
+    mLastBufferSizeFrames.store(mStream->getBufferSizeInFrames(), std::memory_order_relaxed);
+    initAdpfSessionIfSupported(static_cast<int64_t>(budgetUs) * 1000LL);
+
+    mSampleRate.store(effSr, std::memory_order_release);
     mDspChain.configureAll(mSampleRate.load(std::memory_order_acquire), 2);
     LOGI("Oboe stream opened: sr=%d ch=%d burst=%d buf=%d/%d share=%d perf=%d",
          mSampleRate.load(std::memory_order_acquire),
@@ -184,6 +358,7 @@ bool OboeAudioPlayer::openStream(int sampleRate) {
 
 void OboeAudioPlayer::closeStream() {
     std::lock_guard<std::mutex> lock(mStreamMutex);
+    closeAdpfSession();
     if (mStream) {
         if (mStream->getState() != oboe::StreamState::Closed) {
             mStream->stop();
@@ -448,6 +623,7 @@ void OboeAudioPlayer::setGaplessEnabled(bool enabled) {
 }
 
 void OboeAudioPlayer::tuneBufferSizeIfNeeded() {
+    updateStreamLatencyTelemetry();
     std::unique_lock<std::mutex> lock(mStreamMutex, std::try_to_lock);
     if (!lock.owns_lock() || !mStream || mStream->getState() != oboe::StreamState::Started) {
         return;
@@ -656,6 +832,9 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         return oboe::DataCallbackResult::Continue;
     }
 
+    const uint64_t probeStartNs = monotonicRawNs();
+    mLastFramesPerCallback.store(numFrames, std::memory_order_relaxed);
+
     int32_t numChannels = audioStream->getChannelCount();
     if (numChannels <= 0) {
         return oboe::DataCallbackResult::Continue;
@@ -679,6 +858,10 @@ oboe::DataCallbackResult OboeAudioPlayer::onAudioReady(oboe::AudioStream* audioS
         renderAudioChunk(floatData + static_cast<size_t>(offset) * static_cast<size_t>(numChannels), chunk, numChannels);
         offset += chunk;
     }
+
+    const uint64_t probeEndNs = monotonicRawNs();
+    const uint64_t durUs = (probeEndNs > probeStartNs) ? ((probeEndNs - probeStartNs) / 1000ULL) : 0ULL;
+    mCallbackProbe.recordAudioThread(durUs);
 
     return oboe::DataCallbackResult::Continue;
 }

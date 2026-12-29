@@ -83,6 +83,8 @@ class NativeSpatialEngine {
     external fun setBassAnchorEnabled(enabled: Boolean)
     external fun notifyOutputDeviceType(type: Int)
     external fun getVisualizationMetrics(): FloatArray
+    external fun getDspTelemetry(): FloatArray
+    external fun getOutputLatencyNs(): Long
 }
 
 /**
@@ -129,6 +131,8 @@ interface SpatialBridge {
     fun setBassAnchorEnabled(enabled: Boolean)
     fun notifyOutputDeviceType(type: Int)
     fun getVisualizationMetrics(): FloatArray
+    fun getDspTelemetry(): FloatArray
+    fun getOutputLatencyNs(): Long
 }
 
 class OboeNativeSpatialBridge(
@@ -202,6 +206,10 @@ class OboeNativeSpatialBridge(
     override fun notifyOutputDeviceType(type: Int) = runNative { native.notifyOutputDeviceType(type) }
     override fun getVisualizationMetrics(): FloatArray =
         callNative(floatArrayOf(0f, 0f, -1f, 0f, 0f)) { native.getVisualizationMetrics() }
+    override fun getDspTelemetry(): FloatArray =
+        callNative(FloatArray(17)) { native.getDspTelemetry() }
+    override fun getOutputLatencyNs(): Long =
+        callNative(0L) { native.getOutputLatencyNs() }
 }
 
 class FakeSpatialBridge : SpatialBridge {
@@ -272,4 +280,6 @@ class FakeSpatialBridge : SpatialBridge {
         val p = position.get()
         return floatArrayOf(p[0], p[1], p[2], 0f, 0f)
     }
+    override fun getDspTelemetry(): FloatArray = FloatArray(17)
+    override fun getOutputLatencyNs(): Long = 0L
 }

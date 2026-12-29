@@ -451,4 +451,50 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getVisualizationMetr
     JNI_CATCH_RET("getVisualizationMetrics", nullptr)
 }
 
+JNIEXPORT jfloatArray JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getDspTelemetry(JNIEnv* env, jobject) {
+    JNI_TRY
+    constexpr jsize kTelemetryLen = 17;
+    jfloatArray result = env->NewFloatArray(kTelemetryLen);
+    if (clearPendingJniException(env) || !result) {
+        return nullptr;
+    }
+    float out[kTelemetryLen] = {0.0f};
+    auto player = acquirePlayer();
+    if (player) {
+        auto t = player->getDspTelemetry();
+        out[0] = t.cbP50Us;
+        out[1] = t.cbP95Us;
+        out[2] = t.cbP99Us;
+        out[3] = t.cbP999Us;
+        out[4] = t.cbMaxUs;
+        out[5] = static_cast<float>(t.cbOverruns);
+        out[6] = static_cast<float>(t.hrirTotalRefreshes);
+        out[7] = static_cast<float>(t.hrirAudioThreadRefreshes);
+        out[8] = static_cast<float>(t.hrirWorkerRefreshes);
+        out[9] = t.hrirCrossfadeActivePct;
+        out[10] = static_cast<float>(t.hrirActiveIrLength);
+        out[11] = static_cast<float>(t.hrirRefreshSource);
+        out[12] = t.streamLatencyMs;
+        out[13] = static_cast<float>(t.xRunCount);
+        out[14] = static_cast<float>(t.streamSampleRate);
+        out[15] = static_cast<float>(t.framesPerCallback);
+        out[16] = static_cast<float>(t.bufferSizeFrames);
+    }
+    env->SetFloatArrayRegion(result, 0, kTelemetryLen, out);
+    if (clearPendingJniException(env)) {
+        return nullptr;
+    }
+    return result;
+    JNI_CATCH_RET("getDspTelemetry", nullptr)
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getOutputLatencyNs(JNIEnv*, jobject) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    return player ? static_cast<jlong>(player->getOutputLatencyNs()) : 0L;
+    JNI_CATCH_RET("getOutputLatencyNs", 0L)
+}
+
 } // extern "C"
