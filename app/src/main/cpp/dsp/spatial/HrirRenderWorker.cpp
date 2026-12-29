@@ -52,8 +52,13 @@ void HrirRenderWorker::start(const HrtfDatabase* dbs,
     mNumDbSlots = numDbSlots;
     mDbMutex = dbMutex;
     mStopRequested.store(false, std::memory_order_release);
+    mThreadStarted.store(false, std::memory_order_release);
     mRunning.store(true, std::memory_order_release);
     mThread = std::thread(&HrirRenderWorker::workerLoop, this);
+    // Ensure OS has scheduled the worker thread before init() returns
+    for (int i = 0; i < 100000 && !mThreadStarted.load(std::memory_order_acquire); ++i) {
+        std::this_thread::yield();
+    }
 }
 
 void HrirRenderWorker::stop() {
@@ -65,6 +70,10 @@ void HrirRenderWorker::stop() {
         std::lock_guard<std::mutex> lock(mWakeMutex);
     }
     mWakeCv.notify_all();
+    {
+        std::lock_guard<std::mutex> lock(mIdleMutex);
+    }
+    mIdleCv.notify_all();
     if (mThread.joinable()) {
         mThread.join();
     }
@@ -80,9 +89,19 @@ void HrirRenderWorker::submitTargetAudioThread(const TargetParams& params) {
     mTargetGen.fetch_add(1, std::memory_order_release);
 }
 
+void HrirRenderWorker::wakeOffAudioThread() {
+    mWakePending.store(true, std::memory_order_release);
+    if (mWorkerSleeping.load(std::memory_order_acquire)) {
+        {
+            std::lock_guard<std::mutex> lock(mWakeMutex);
+        }
+        mWakeCv.notify_one();
+    }
+}
+
 void HrirRenderWorker::submitTargetAndWake(const TargetParams& params) {
     submitTargetAudioThread(params);
-    mWakeCv.notify_one();
+    wakeOffAudioThread();
 }
 
 bool HrirRenderWorker::readLatestTarget(TargetParams& outParams, uint64_t& outGen) const {
@@ -107,12 +126,10 @@ bool HrirRenderWorker::readLatestTarget(TargetParams& outParams, uint64_t& outGe
 
 void HrirRenderWorker::renderImmediateOffAudioThread(const TargetParams& params) {
     std::lock_guard<std::mutex> serLock(mRenderSerializeMutex);
-    uint64_t newGen = mTargetGen.fetch_add(1, std::memory_order_acq_rel) + 1;
     renderIntoSlot(params, mSlots[mWorkerSlot], false);
-    mSlots[mWorkerSlot].gen = newGen;
+    mSlots[mWorkerSlot].gen = mLastRenderedGen.load(std::memory_order_acquire);
     mWorkerSlot = mMailboxSlot.exchange(mWorkerSlot, std::memory_order_acq_rel);
     mMailboxFresh.store(true, std::memory_order_release);
-    mLastRenderedGen.store(newGen, std::memory_order_release);
 }
 
 void HrirRenderWorker::waitUntilIdleForBench() {
@@ -120,14 +137,16 @@ void HrirRenderWorker::waitUntilIdleForBench() {
     if (mLastRenderedGen.load(std::memory_order_acquire) >= target) {
         return;
     }
-    mWakeCv.notify_one();
-    for (int i = 0; i < 50000; ++i) {
-        if (mLastRenderedGen.load(std::memory_order_acquire) >= target ||
-            !mRunning.load(std::memory_order_acquire)) {
-            return;
-        }
-        std::this_thread::yield();
+    mIdleWaiters.fetch_add(1, std::memory_order_acq_rel);
+    wakeOffAudioThread();
+    {
+        std::unique_lock<std::mutex> lock(mIdleMutex);
+        mIdleCv.wait_for(lock, std::chrono::milliseconds(50), [&]() {
+            return mLastRenderedGen.load(std::memory_order_acquire) >= target ||
+                   !mRunning.load(std::memory_order_acquire);
+        });
     }
+    mIdleWaiters.fetch_sub(1, std::memory_order_acq_rel);
 }
 
 const HrirRenderWorker::HrirRenderSlot* HrirRenderWorker::tryAcquireLatestAudioThread(int& inOutAudioSlotIdx) {
@@ -270,13 +289,19 @@ void HrirRenderWorker::renderIntoSlot(const TargetParams& params, HrirRenderSlot
 }
 
 void HrirRenderWorker::workerLoop() {
+    mThreadStarted.store(true, std::memory_order_release);
     uint64_t lastGen = mLastRenderedGen.load(std::memory_order_acquire);
     int idleSpins = 0;
 
     while (!mStopRequested.load(std::memory_order_acquire)) {
         const uint64_t curTargetGen = mTargetGen.load(std::memory_order_acquire);
-        if (curTargetGen != lastGen) {
+        const uint64_t alreadyRendered = mLastRenderedGen.load(std::memory_order_acquire);
+        if (alreadyRendered > lastGen) {
+            lastGen = alreadyRendered;
+        }
+        if (curTargetGen > lastGen) {
             idleSpins = 0;
+            mWakePending.store(false, std::memory_order_relaxed);
             TargetParams params;
             uint64_t readGen = curTargetGen;
             if (readLatestTarget(params, readGen)) {
@@ -287,19 +312,37 @@ void HrirRenderWorker::workerLoop() {
                 mMailboxFresh.store(true, std::memory_order_release);
                 lastGen = readGen;
                 mLastRenderedGen.store(lastGen, std::memory_order_release);
+                if (mIdleWaiters.load(std::memory_order_acquire) > 0) {
+                    {
+                        std::lock_guard<std::mutex> lock(mIdleMutex);
+                    }
+                    mIdleCv.notify_all();
+                }
             }
             continue;
         }
 
-        // Brief active spin-yield when freshly active (~200 Hz responsiveness), then low-power 2 ms wait (0.0% idle CPU)
-        if (++idleSpins < 16) {
+        if (mWakePending.exchange(false, std::memory_order_acq_rel)) {
+            idleSpins = 0;
+            std::this_thread::yield();
+            continue;
+        }
+
+        // Keep CPU overhead near zero: brief 4-yield window, then park cleanly on condvar
+        if (++idleSpins < 4) {
             std::this_thread::yield();
         } else {
             std::unique_lock<std::mutex> lock(mWakeMutex);
-            mWakeCv.wait_for(lock, std::chrono::milliseconds(2), [&]() {
+            mWorkerSleeping.store(true, std::memory_order_release);
+            mWakeCv.wait_for(lock, std::chrono::milliseconds(4), [&]() {
                 return mStopRequested.load(std::memory_order_acquire) ||
+                       mWakePending.load(std::memory_order_acquire) ||
                        mTargetGen.load(std::memory_order_acquire) != lastGen;
             });
+            mWorkerSleeping.store(false, std::memory_order_release);
+            if (mWakePending.exchange(false, std::memory_order_acq_rel)) {
+                idleSpins = 0;
+            }
         }
     }
 }

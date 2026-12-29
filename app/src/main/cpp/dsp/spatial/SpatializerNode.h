@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../AudioProcessorNode.h"
+#include "HrirRenderWorker.h"
 #include "HrtfDatabase.h"
 #include <array>
 #include <atomic>
@@ -82,7 +83,7 @@ struct FixedLowpass {
 class SpatializerNode : public AudioProcessorNode {
 public:
     SpatializerNode();
-    ~SpatializerNode() override = default;
+    ~SpatializerNode() override;
 
 #ifdef __ANDROID__
     bool init(AAssetManager* assetManager, int maxBlockSize, int sampleRate,
@@ -142,10 +143,15 @@ public:
         uint64_t crossfadeActiveSubBlocks = 0;
         int activeIrLength = 128;
         int lastRefreshSource = 0;
+        double workerP99Us = 0.0;
+        double workerMaxUs = 0.0;
     };
 
     HrirTelemetry getHrirTelemetry() const;
     void resetHrirTelemetry();
+
+    // Non-audio-thread helper for deterministic host benchmarking (waits for worker to publish latest target)
+    void waitForWorkerIdleForBench();
 
     float getDistanceGain(float distance) const;
     float getDistanceLowpassAlpha(float distance) const;
@@ -153,44 +159,55 @@ public:
 private:
     void processSubBlock(float* buffer, int32_t numFrames, bool active);
     void prepareBuffers(int maxBlockSize, int sampleRate);
+    void initFadeRamps();
+    void renderInitialSlotOffAudioThread(bool isDatasetSwap);
     void configureElevationFilters(int sampleRate);
     void resetFilterStates();
 
     // Slot 0 = built-in MIT KEMAR; Slots 1 & 2 = double-buffered external packs for race-free hot-swap
     static constexpr int kNumSlots = 3;
-    static constexpr int kSlotNone = -1;
-    static constexpr int kSlotAcquiring = -2;
     HrtfDatabase mHrtfDbs[kNumSlots];
     std::atomic<bool> mSlotLoaded[kNumSlots] = {false, false, false};
-    std::mutex mExtLoadMutex;
+    std::mutex mExtLoadMutex; // Shared ONLY between loader thread and HrirRenderWorker (never audio thread)
     std::atomic<int> mLastExtSlot{1};
-    std::atomic<int> mAudioReadingSlot{kSlotNone};
     std::atomic<uint32_t> mDatasetGeneration{0};
 
-    static constexpr int kMaxIrLength = 256;
+    // Off-thread HRIR synthesis worker + 3-slot atomic triple buffer (Q1)
+    HrirRenderWorker mHrirWorker;
+    int mAudioWorkerSlotIdx = 2;
+    const HrirRenderWorker::HrirRenderSlot* mActiveSlotPtr = nullptr;
+
+    static constexpr int kMaxIrLength = HrirRenderWorker::kMaxIrLength; // 512 taps
+    static constexpr int kMicroFadeLen = 256;    // 5.33 ms @ 48 kHz
+    static constexpr int kLongFadeLen = 576;     // 12.0 ms @ 48 kHz (large HRIR jump)
+    static constexpr int kDatasetFadeLen = 1152; // 24.0 ms @ 48 kHz (dataset hot-swap)
+    static constexpr int kBypassLutLen = 256;
     static constexpr int kRoomDelaySize = 8192;     // power-of-two ring (~85 ms @ 96 kHz, ~170 ms @ 48 kHz)
     static constexpr int kShoulderDelaySize = 512;  // power-of-two ring for ~0.85 ms shoulder bounce up to 192 kHz
 
-    // Doubled contiguous stereo histories so 128/256-tap FIR convolution reads linearly without modulo
-    std::array<float, kMaxIrLength * 2> mHistL{};
-    std::array<float, kMaxIrLength * 2> mHistR{};
+    // Doubled contiguous stereo histories so 128/256/512-tap FIR convolution reads linearly without modulo
+    alignas(64) std::array<float, kMaxIrLength * 2> mHistL{};
+    alignas(64) std::array<float, kMaxIrLength * 2> mHistR{};
     int mHistIdx = 0;
 
-    // 2x2 time-reversed HRIR matrix (L->L, L->R, R->L, R->R) for zero-alloc Dual-Source Stereo & Point 8D
-    std::array<float, kMaxIrLength> mRevIrActiveLL{};
-    std::array<float, kMaxIrLength> mRevIrActiveLR{};
-    std::array<float, kMaxIrLength> mRevIrActiveRL{};
-    std::array<float, kMaxIrLength> mRevIrActiveRR{};
-    std::array<float, kMaxIrLength> mRevIrTargetLL{};
-    std::array<float, kMaxIrLength> mRevIrTargetLR{};
-    std::array<float, kMaxIrLength> mRevIrTargetRL{};
-    std::array<float, kMaxIrLength> mRevIrTargetRR{};
-    std::array<float, kMaxIrLength> mRevIrBlendLL{};
-    std::array<float, kMaxIrLength> mRevIrBlendLR{};
-    std::array<float, kMaxIrLength> mRevIrBlendRL{};
-    std::array<float, kMaxIrLength> mRevIrBlendRR{};
-    std::array<float, kMaxIrLength> mTempLeftIr{};
-    std::array<float, kMaxIrLength> mTempRightIr{};
+    // Audio-thread-local previous HRIR snapshot used during output-rate micro-fades (zero locks, zero allocs)
+    alignas(64) std::array<float, kMaxIrLength> mPrevRevLL{};
+    alignas(64) std::array<float, kMaxIrLength> mPrevRevLR{};
+    alignas(64) std::array<float, kMaxIrLength> mPrevRevRL{};
+    alignas(64) std::array<float, kMaxIrLength> mPrevRevRR{};
+    int mPrevIrLength = 128;
+
+    // Precomputed fade ramps (zero sin/cos on audio thread)
+    std::array<float, kMicroFadeLen> mMicroFadeRamp{};
+    std::array<float, kLongFadeLen> mLongFadeRamp{};
+    std::array<float, kDatasetFadeLen> mDatasetFadeRamp{};
+    std::array<float, kBypassLutLen> mBypassSinLut{};
+    std::array<float, kBypassLutLen> mBypassCosLut{};
+
+    const float* mActiveFadeRamp = nullptr;
+    int mFadePos = 0;
+    int mFadeLen = 0;
+    bool mFadeActive = false;
 
     // Multi-tap early acoustic room reflection delay lines + subtle damped shoulder reflection
     std::array<float, kRoomDelaySize> mRoomDelayL{};
@@ -211,8 +228,6 @@ private:
     FixedLowpass mSubLpL;
     FixedLowpass mSubLpR;
 
-    int mCrossfadeFramesLeft = 0;
-    int mCrossfadeFramesTotal = 0;
     std::atomic<int> mActiveIrLength{128};
 
     // Lock-free HRIR work telemetry counters (Q0.2)
@@ -238,6 +253,7 @@ private:
     std::atomic<bool> mBassAnchor{false};
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
+    std::atomic<bool> mAudioProcessActive{false};
 
     // Smoothed 3D Cartesian position to prevent stair-stepping on large Bluetooth bursts
     float mSmoothPosX = 0.0f;

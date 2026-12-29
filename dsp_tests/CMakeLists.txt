@@ -53,6 +53,8 @@ add_executable(dsp_bench
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
 )
 
+target_link_libraries(dsp_bench PRIVATE Threads::Threads)
+
 target_include_directories(dsp_bench PRIVATE
     "${CPP_ROOT}"
     "${CPP_ROOT}/dsp"

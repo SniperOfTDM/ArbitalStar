@@ -129,8 +129,10 @@ void runScenarioA360Orbit() {
             buf[i * 2] = s;
             buf[i * 2 + 1] = s;
         }
+        spatialPtr->waitForWorkerIdleForBench();
         chain.process(buf.data(), kBlock, 2);
     }
+    spatialPtr->waitForWorkerIdleForBench();
     spatialPtr->resetHrirTelemetry();
 
     std::vector<double> timesUs;
@@ -151,6 +153,10 @@ void runScenarioA360Orbit() {
             buf[i * 2] = s;
             buf[i * 2 + 1] = s;
         }
+
+        // Let off-thread worker publish previous block's target before timing the audio callback
+        // (simulates real-time 5.33 ms pacing and guarantees deterministic output hash run-to-run)
+        spatialPtr->waitForWorkerIdleForBench();
 
         auto t0 = std::chrono::steady_clock::now();
         chain.process(buf.data(), kBlock, 2);
@@ -189,6 +195,7 @@ void runScenarioA360Orbit() {
               << "HRIR refreshes (total):   " << tel.totalRefreshCount << " (" << refreshPerSec << "/s)\n"
               << "HRIR audio-thread calls:  " << tel.audioThreadRefreshCount << "\n"
               << "HRIR worker calls:        " << tel.workerRefreshCount << "\n"
+              << "Worker compute p99/max:   " << tel.workerP99Us << " / " << tel.workerMaxUs << " us\n"
               << "Crossfade active pct:     " << cfPct << "%\n"
               << "Active IR length:         " << tel.activeIrLength << " taps\n"
               << "Max sample step:          " << std::setprecision(5) << maxStep << "\n"
@@ -264,6 +271,7 @@ void runScenarioGyroNoise(const char* label, double sensorHz) {
 } // namespace
 
 int main() {
+    std::cout << std::unitbuf;
     constexpr int kSr = 48000;
     constexpr int kIrLen = 128;
 

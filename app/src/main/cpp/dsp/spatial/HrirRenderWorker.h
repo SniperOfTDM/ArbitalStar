@@ -74,6 +74,9 @@ public:
     // Lock-free target submission callable from audio thread (never blocks, never allocates).
     void submitTargetAudioThread(const TargetParams& params);
 
+    // Non-audio-thread fast wakeup (only locks mWakeMutex if worker is currently asleep; zero alloc)
+    void wakeOffAudioThread();
+
     // Non-audio-thread submission that also wakes the worker immediately.
     void submitTargetAndWake(const TargetParams& params);
 
@@ -86,8 +89,9 @@ public:
     void waitUntilIdleForBench();
 
     // Audio-thread wait-free check & slot claim.
-    // Returns pointer to the newly claimed slot (now exclusively owned by audio thread),
-    // or nullptr if no newer generation is ready.
+    bool hasLatestAudioThread() const {
+        return mMailboxFresh.load(std::memory_order_acquire);
+    }
     const HrirRenderSlot* tryAcquireLatestAudioThread(int& inOutAudioSlotIdx);
 
     // Returns pointer to the audio thread's currently owned slot.
@@ -139,9 +143,15 @@ private:
 
     std::thread mThread;
     std::atomic<bool> mRunning{false};
+    std::atomic<bool> mThreadStarted{false};
     std::atomic<bool> mStopRequested{false};
+    std::atomic<bool> mWorkerSleeping{false};
+    std::atomic<bool> mWakePending{false};
     std::mutex mWakeMutex;
     std::condition_variable mWakeCv;
+    std::mutex mIdleMutex;
+    std::condition_variable mIdleCv;
+    std::atomic<int> mIdleWaiters{0};
     std::mutex mRenderSerializeMutex; // Serializes immediate off-thread render vs worker thread only
 };
 
