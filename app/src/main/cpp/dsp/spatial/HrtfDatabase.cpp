@@ -109,7 +109,65 @@ bool HrtfDatabase::parseBuffer(const uint8_t* ptr, size_t len) {
     mEntries = std::move(parsed);
     mIrLength = irLength;
     mSampleRate = sampleRate;
+    buildLookupGrid();
     return true;
+}
+
+void HrtfDatabase::buildLookupGrid() {
+    mLookupGrid.clear();
+    if (mEntries.empty() || mEntries.size() <= static_cast<size_t>(kCandidatesPerCell)) {
+        return;
+    }
+
+    constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+    mLookupGrid.resize(static_cast<size_t>(kLookupAzBins * kLookupElBins));
+
+    const size_t n = mEntries.size();
+    for (int azBin = 0; azBin < kLookupAzBins; ++azBin) {
+        const float azDeg = static_cast<float>(azBin * 2) + 1.0f;
+        const float azRad = azDeg * kDegToRad;
+        const float sinAz = std::sin(azRad);
+        const float cosAz = std::cos(azRad);
+
+        for (int elBin = 0; elBin < kLookupElBins; ++elBin) {
+            const float elDeg = std::clamp(static_cast<float>(elBin * 2 - 90), -90.0f, 90.0f);
+            const float elRad = elDeg * kDegToRad;
+            const float cosEl = std::cos(elRad);
+            const float tx = cosEl * sinAz;
+            const float ty = std::sin(elRad);
+            const float tz = -cosEl * cosAz;
+
+            float bestDist[kCandidatesPerCell];
+            uint16_t bestIdx[kCandidatesPerCell];
+            for (int k = 0; k < kCandidatesPerCell; ++k) {
+                bestDist[k] = 1e9f;
+                bestIdx[k] = 0;
+            }
+
+            for (size_t i = 0; i < n; ++i) {
+                const float dx = mEntries[i].ux - tx;
+                const float dy = mEntries[i].uy - ty;
+                const float dz = mEntries[i].uz - tz;
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < bestDist[kCandidatesPerCell - 1]) {
+                    int pos = kCandidatesPerCell - 1;
+                    while (pos > 0 && d2 < bestDist[pos - 1]) {
+                        bestDist[pos] = bestDist[pos - 1];
+                        bestIdx[pos] = bestIdx[pos - 1];
+                        --pos;
+                    }
+                    bestDist[pos] = d2;
+                    bestIdx[pos] = static_cast<uint16_t>(i);
+                }
+            }
+
+            LookupCell& cell = mLookupGrid[static_cast<size_t>(azBin * kLookupElBins + elBin)];
+            cell.count = static_cast<uint8_t>(std::min<size_t>(n, static_cast<size_t>(kCandidatesPerCell)));
+            for (uint8_t k = 0; k < cell.count; ++k) {
+                cell.indices[k] = bestIdx[k];
+            }
+        }
+    }
 }
 
 #ifdef __ANDROID__
@@ -182,7 +240,7 @@ void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
     float ty = std::sin(elRad);
     float tz = -cosEl * std::cos(azRad);
 
-    for (const auto& entry : mEntries) {
+    auto considerEntry = [&](const HrirEntry& entry) {
         float dx = entry.ux - tx;
         float dy = entry.uy - ty;
         float dz = entry.uz - tz;
@@ -197,6 +255,22 @@ void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
                 dists[i] = {distSq, &entry};
                 break;
             }
+        }
+    };
+
+    // O(1) lookup via precomputed 2x2-degree spatial grid (eliminates 710-entry linear scan)
+    if (mLookupGrid.size() == static_cast<size_t>(kLookupAzBins * kLookupElBins)) {
+        int azBin = static_cast<int>(normAz * 0.5f);
+        if (azBin >= kLookupAzBins) azBin = 0;
+        int elBin = static_cast<int>(std::lround((clampedEl + 90.0f) * 0.5f));
+        elBin = std::clamp(elBin, 0, kLookupElBins - 1);
+        const LookupCell& cell = mLookupGrid[static_cast<size_t>(azBin * kLookupElBins + elBin)];
+        for (uint8_t c = 0; c < cell.count; ++c) {
+            considerEntry(mEntries[cell.indices[c]]);
+        }
+    } else {
+        for (const auto& entry : mEntries) {
+            considerEntry(entry);
         }
     }
 

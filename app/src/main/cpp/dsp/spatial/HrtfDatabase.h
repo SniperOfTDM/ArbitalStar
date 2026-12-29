@@ -54,14 +54,24 @@ public:
     static constexpr uint32_t kMinSampleRate = 8000;
     static constexpr uint32_t kMaxSampleRate = 384000;
     static constexpr size_t kMaxFileBytes = 32ULL * 1024ULL * 1024ULL;
+    static constexpr int kLookupAzBins = 180; // 2-degree azimuth grid
+    static constexpr int kLookupElBins = 91;  // 2-degree elevation grid (-90..+90)
+    static constexpr int kCandidatesPerCell = 8;
 
 private:
+    struct LookupCell {
+        uint16_t indices[kCandidatesPerCell]{};
+        uint8_t count = 0;
+    };
+
     std::vector<HrirEntry> mEntries;
+    std::vector<LookupCell> mLookupGrid;
     uint32_t mIrLength = 128;
     uint32_t mSampleRate = 48000;
     bool mTimeAligned = false;
 
     bool parseBuffer(const uint8_t* ptr, size_t len);
+    void buildLookupGrid();
     void findNearestEntries(float azimuthDeg, float elevationDeg,
                             const HrirEntry* nearest[4], float weights[4]) const;
 };
