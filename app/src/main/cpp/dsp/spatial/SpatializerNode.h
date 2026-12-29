@@ -124,7 +124,28 @@ public:
 
     void getPosition(float& x, float& y, float& z) const;
     bool isHrtfLoaded() const;
-    int getActiveIrLength() const { return mActiveIrLength; }
+    int getActiveIrLength() const { return mActiveIrLength.load(std::memory_order_relaxed); }
+
+    enum class HrirRefreshSource : int {
+        None = 0,
+        InitialLoad = 1,
+        DirectionChange = 2,
+        DatasetSwap = 3,
+        ParamChange = 4
+    };
+
+    struct HrirTelemetry {
+        uint64_t totalRefreshCount = 0;
+        uint64_t audioThreadRefreshCount = 0;
+        uint64_t workerRefreshCount = 0;
+        uint64_t totalSubBlocks = 0;
+        uint64_t crossfadeActiveSubBlocks = 0;
+        int activeIrLength = 128;
+        int lastRefreshSource = 0;
+    };
+
+    HrirTelemetry getHrirTelemetry() const;
+    void resetHrirTelemetry();
 
     float getDistanceGain(float distance) const;
     float getDistanceLowpassAlpha(float distance) const;
@@ -192,7 +213,15 @@ private:
 
     int mCrossfadeFramesLeft = 0;
     int mCrossfadeFramesTotal = 0;
-    int mActiveIrLength = 128;
+    std::atomic<int> mActiveIrLength{128};
+
+    // Lock-free HRIR work telemetry counters (Q0.2)
+    std::atomic<uint64_t> mHrirRefreshCount{0};
+    std::atomic<uint64_t> mAudioThreadHrirRefreshCount{0};
+    std::atomic<uint64_t> mWorkerHrirRefreshCount{0};
+    std::atomic<uint64_t> mTotalSubBlocks{0};
+    std::atomic<uint64_t> mCrossfadeActiveSubBlocks{0};
+    std::atomic<int> mHrirRefreshSource{0};
 
     std::atomic<float> mPosX{0.0f};
     std::atomic<float> mPosY{0.0f};

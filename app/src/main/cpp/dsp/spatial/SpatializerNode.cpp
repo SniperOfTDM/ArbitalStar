@@ -388,6 +388,27 @@ bool SpatializerNode::isHrtfLoaded() const {
     return mHrtfLoaded.load(std::memory_order_acquire);
 }
 
+SpatializerNode::HrirTelemetry SpatializerNode::getHrirTelemetry() const {
+    HrirTelemetry t;
+    t.totalRefreshCount = mHrirRefreshCount.load(std::memory_order_relaxed);
+    t.audioThreadRefreshCount = mAudioThreadHrirRefreshCount.load(std::memory_order_relaxed);
+    t.workerRefreshCount = mWorkerHrirRefreshCount.load(std::memory_order_relaxed);
+    t.totalSubBlocks = mTotalSubBlocks.load(std::memory_order_relaxed);
+    t.crossfadeActiveSubBlocks = mCrossfadeActiveSubBlocks.load(std::memory_order_relaxed);
+    t.activeIrLength = mActiveIrLength.load(std::memory_order_relaxed);
+    t.lastRefreshSource = mHrirRefreshSource.load(std::memory_order_relaxed);
+    return t;
+}
+
+void SpatializerNode::resetHrirTelemetry() {
+    mHrirRefreshCount.store(0, std::memory_order_relaxed);
+    mAudioThreadHrirRefreshCount.store(0, std::memory_order_relaxed);
+    mWorkerHrirRefreshCount.store(0, std::memory_order_relaxed);
+    mTotalSubBlocks.store(0, std::memory_order_relaxed);
+    mCrossfadeActiveSubBlocks.store(0, std::memory_order_relaxed);
+    mHrirRefreshSource.store(static_cast<int>(HrirRefreshSource::None), std::memory_order_relaxed);
+}
+
 void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
     (void)channels;
     int validSr = (sampleRate > 0) ? sampleRate : 48000;
@@ -523,7 +544,21 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
             const float dbSr = static_cast<float>(std::max<uint32_t>(8000, mHrtfDbs[slot].getSampleRate()));
             const float effRateRatio = (dbSr / sr) * std::clamp(pinnaScale, 0.80f, 1.25f);
             const int effTaps = static_cast<int>(std::ceil(static_cast<float>(dbIrLen) / std::max(effRateRatio, 0.25f)));
-            mActiveIrLength = (effTaps > 128) ? 256 : 128;
+            mActiveIrLength.store((effTaps > 128) ? 256 : 128, std::memory_order_relaxed);
+
+            // Q0.2: record HRIR work telemetry on audio thread
+            HrirRefreshSource src = HrirRefreshSource::DirectionChange;
+            if (firstInit) {
+                src = HrirRefreshSource::InitialLoad;
+            } else if (datasetChanged) {
+                src = HrirRefreshSource::DatasetSwap;
+            } else if (pinnaChanged || spreadChanged || forceRefresh) {
+                src = HrirRefreshSource::ParamChange;
+            }
+            mHrirRefreshSource.store(static_cast<int>(src), std::memory_order_relaxed);
+            const uint64_t callsThisRefresh = wideStereo ? 2ULL : 1ULL;
+            mHrirRefreshCount.fetch_add(callsThisRefresh, std::memory_order_relaxed);
+            mAudioThreadHrirRefreshCount.fetch_add(callsThisRefresh, std::memory_order_relaxed);
 
             if (!firstInit) {
                 if (mCrossfadeFramesLeft > 0) {
@@ -629,7 +664,11 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     const float baseAlpha = std::clamp(distAlpha * (1.0f - rearFactor * 0.26f), 0.25f, 1.0f);
     const float distRoomScale = 0.72f + 0.28f * std::clamp(target.distance / 3.0f, 0.0f, 1.0f);
     const float smoothCoeff = mElevSmoothCoeff;
-    const bool useFast128 = (mActiveIrLength <= 128);
+    const bool useFast128 = (mActiveIrLength.load(std::memory_order_relaxed) <= 128);
+    mTotalSubBlocks.fetch_add(1, std::memory_order_relaxed);
+    if (mCrossfadeFramesLeft > 0) {
+        mCrossfadeActiveSubBlocks.fetch_add(1, std::memory_order_relaxed);
+    }
 
     for (int32_t i = 0; i < numFrames; ++i) {
         mSmoothedElevNorm += smoothCoeff * (targetElevNorm - mSmoothedElevNorm);
