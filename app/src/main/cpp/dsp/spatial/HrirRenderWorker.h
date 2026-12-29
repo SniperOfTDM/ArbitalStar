@@ -1,0 +1,148 @@
+#pragma once
+
+#include "HrtfDatabase.h"
+#include <array>
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
+#include <thread>
+
+namespace arbiter {
+
+/**
+ * Off-thread HRIR synthesis worker with a wait-free 3-slot triple buffer.
+ *
+ * Threading contract (100% wait-free & allocation-free on audio thread):
+ * - Audio thread publishes target parameters via a lock-free seqlock mailbox (no mutex, no syscall).
+ * - Audio thread claims the latest rendered slot via a single atomic exchange on `mMailboxSlot`
+ *   and never waits, locks, allocates, or accesses `HrtfDatabase`.
+ * - Worker thread owns `mWorkerSlot` exclusively while synthesizing the 2x2 time-reversed HRIR
+ *   matrix, then publishes it via `mMailboxSlot.exchange(mWorkerSlot, acq_rel)`.
+ * - Dataset hot-swaps synchronize ONLY with the worker thread via `mDbMutex` (never the audio thread).
+ */
+class HrirRenderWorker {
+public:
+    static constexpr int kSlotCount = 3;
+    static constexpr int kMaxIrLength = 512;
+
+    struct TargetParams {
+        float azimuthDeg = 0.0f;
+        float elevationDeg = 0.0f;
+        float pinnaScale = 1.0f;
+        float spreadDeg = 30.0f;
+        int32_t sampleRate = 48000;
+        int32_t datasetSlot = 0;
+        uint32_t datasetGen = 0;
+        uint8_t isDatasetSwap = 0;
+    };
+
+    struct alignas(64) HrirRenderSlot {
+        alignas(64) std::array<float, kMaxIrLength> revLL{};
+        alignas(64) std::array<float, kMaxIrLength> revLR{};
+        alignas(64) std::array<float, kMaxIrLength> revRL{};
+        alignas(64) std::array<float, kMaxIrLength> revRR{};
+        uint16_t taps = 128;
+        uint8_t isDatasetSwap = 0;
+        uint8_t isLargeJump = 0;
+        int32_t sampleRate = 48000;
+        int32_t datasetSlot = 0;
+        uint32_t datasetGen = 0;
+        uint64_t gen = 0;
+    };
+
+    struct WorkerStats {
+        uint64_t totalRenders = 0;
+        uint64_t totalHrirCalls = 0;
+        double p99ComputeUs = 0.0;
+        double maxComputeUs = 0.0;
+    };
+
+    HrirRenderWorker();
+    ~HrirRenderWorker();
+
+    HrirRenderWorker(const HrirRenderWorker&) = delete;
+    HrirRenderWorker& operator=(const HrirRenderWorker&) = delete;
+
+    // Binds the worker to SpatializerNode's database slots and starts the background thread.
+    void start(const HrtfDatabase* dbs,
+               const std::atomic<bool>* slotLoaded,
+               int numDbSlots,
+               std::mutex* dbMutex);
+    void stop();
+
+    // Lock-free target submission callable from audio thread (never blocks, never allocates).
+    void submitTargetAudioThread(const TargetParams& params);
+
+    // Non-audio-thread submission that also wakes the worker immediately.
+    void submitTargetAndWake(const TargetParams& params);
+
+    // Synchronously renders `params` on the calling non-audio thread and publishes it into the
+    // triple buffer (used at init / configure / dataset swap so block 0 has valid HRIRs immediately).
+    void renderImmediateOffAudioThread(const TargetParams& params);
+
+    // Blocks the calling non-audio thread (e.g. deterministic host benchmark) until the worker
+    // finishes rendering the latest submitted target. Never call from the audio thread.
+    void waitUntilIdleForBench();
+
+    // Audio-thread wait-free check & slot claim.
+    // Returns pointer to the newly claimed slot (now exclusively owned by audio thread),
+    // or nullptr if no newer generation is ready.
+    const HrirRenderSlot* tryAcquireLatestAudioThread(int& inOutAudioSlotIdx);
+
+    // Returns pointer to the audio thread's currently owned slot.
+    const HrirRenderSlot* getSlot(int slotIdx) const {
+        return &mSlots[(slotIdx >= 0 && slotIdx < kSlotCount) ? slotIdx : 0];
+    }
+
+    int getInitialAudioSlotIndex() const { return 2; }
+    uint64_t getPublishedGen() const { return mLastRenderedGen.load(std::memory_order_acquire); }
+
+    WorkerStats getStats() const;
+    void resetStats();
+
+private:
+    void workerLoop();
+    void renderIntoSlot(const TargetParams& params, HrirRenderSlot& slot, bool countAsWorker);
+    bool readLatestTarget(TargetParams& outParams, uint64_t& outGen) const;
+
+    const HrtfDatabase* mDbs = nullptr;
+    const std::atomic<bool>* mSlotLoaded = nullptr;
+    int mNumDbSlots = 0;
+    std::mutex* mDbMutex = nullptr;
+
+    // Pre-allocated triple buffer: slot 0 = worker write, slot 1 = mailbox, slot 2 = audio read
+    HrirRenderSlot mSlots[kSlotCount]{};
+    int mWorkerSlot = 0;
+    std::atomic<int> mMailboxSlot{1};
+    std::atomic<bool> mMailboxFresh{false};
+
+    // Lock-free seqlock target mailbox (audio thread / UI -> worker)
+    mutable std::atomic<uint64_t> mSeqLock{0};
+    TargetParams mTargetBox{};
+    std::atomic<uint64_t> mTargetGen{0};
+    std::atomic<uint64_t> mLastRenderedGen{0};
+
+    // Pre-allocated worker-only scratch buffers (zero heap allocation in worker loop)
+    std::array<float, kMaxIrLength> mTempL{};
+    std::array<float, kMaxIrLength> mTempR{};
+    std::array<float, kMaxIrLength> mPrevRenderLL{};
+    std::array<float, kMaxIrLength> mPrevRenderRR{};
+    bool mHasPrevRender = false;
+
+    // Worker compute-time histogram (10 us buckets, 0..2550+ us)
+    static constexpr int kHistBuckets = 256;
+    std::atomic<uint32_t> mComputeHist[kHistBuckets]{};
+    std::atomic<uint64_t> mTotalRenders{0};
+    std::atomic<uint64_t> mTotalHrirCalls{0};
+    std::atomic<uint32_t> mMaxComputeUs{0};
+
+    std::thread mThread;
+    std::atomic<bool> mRunning{false};
+    std::atomic<bool> mStopRequested{false};
+    std::mutex mWakeMutex;
+    std::condition_variable mWakeCv;
+    std::mutex mRenderSerializeMutex; // Serializes immediate off-thread render vs worker thread only
+};
+
+} // namespace arbiter

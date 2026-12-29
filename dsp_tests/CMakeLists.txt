@@ -15,6 +15,7 @@ add_executable(dsp_unit_tests
     "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
     "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
     "${CPP_ROOT}/player/RingAudioBuffer.cpp"
 )
@@ -48,6 +49,7 @@ add_executable(dsp_bench
     "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
     "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
 )
 
