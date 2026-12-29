@@ -40,6 +40,13 @@ public:
     uint32_t getIrLength() const { return mIrLength; }
     size_t getDirectionCount() const { return mEntries.size(); }
 
+    // Q0/Q2 inspection hooks for host verification (read-only, off-audio-thread)
+    bool hasTimeAlignment() const { return mTimeAligned; }
+    bool getEntryAligned(size_t index, const float*& outAlignedL, const float*& outAlignedR,
+                         float& outDelayL, float& outDelayR) const;
+    bool getRawEntry(size_t index, float& outAzDeg, float& outElDeg,
+                     const int16_t*& outRawL, const int16_t*& outRawR) const;
+
     static constexpr uint32_t kMinEntryCount = 1;
     static constexpr uint32_t kMaxEntryCount = 20000;
     static constexpr uint32_t kMinIrLength = 32;
@@ -52,6 +59,7 @@ private:
     std::vector<HrirEntry> mEntries;
     uint32_t mIrLength = 128;
     uint32_t mSampleRate = 48000;
+    bool mTimeAligned = false;
 
     bool parseBuffer(const uint8_t* ptr, size_t len);
     void findNearestEntries(float azimuthDeg, float elevationDeg,

@@ -68,3 +68,26 @@ if (MSVC)
 else()
     target_compile_options(dsp_bench PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+# Q0.6 Quality Pass host tests (added without altering existing dsp_unit_tests)
+add_executable(test_hrtf_continuity
+    test_hrtf_continuity.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+)
+target_include_directories(test_hrtf_continuity PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_hrtf_continuity PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_hrtf_continuity COMMAND test_hrtf_continuity)
+
+add_executable(test_hrir_time_alignment
+    test_hrir_time_alignment.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+)
+target_include_directories(test_hrir_time_alignment PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_hrir_time_alignment PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_hrir_time_alignment COMMAND test_hrir_time_alignment)
+
+add_executable(test_src_aliasing
+    test_src_aliasing.cpp
+)
+target_include_directories(test_src_aliasing PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/player")
+add_test(NAME test_src_aliasing COMMAND test_src_aliasing)

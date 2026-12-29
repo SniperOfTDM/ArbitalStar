@@ -10,6 +10,26 @@ bool HrtfDatabase::loadFromBuffer(const uint8_t* ptr, size_t len) {
     return parseBuffer(ptr, len);
 }
 
+bool HrtfDatabase::getEntryAligned(size_t index, const float*& outAlignedL, const float*& outAlignedR,
+                                   float& outDelayL, float& outDelayR) const {
+    (void)index;
+    outAlignedL = nullptr;
+    outAlignedR = nullptr;
+    outDelayL = 0.0f;
+    outDelayR = 0.0f;
+    return false;
+}
+
+bool HrtfDatabase::getRawEntry(size_t index, float& outAzDeg, float& outElDeg,
+                               const int16_t*& outRawL, const int16_t*& outRawR) const {
+    if (index >= mEntries.size()) return false;
+    outAzDeg = mEntries[index].azimuthDeg;
+    outElDeg = mEntries[index].elevationDeg;
+    outRawL = mEntries[index].leftIr.data();
+    outRawR = mEntries[index].rightIr.data();
+    return true;
+}
+
 bool HrtfDatabase::parseBuffer(const uint8_t* ptr, size_t len) {
     if (!ptr || len < 12 || len > kMaxFileBytes) return false;
 
