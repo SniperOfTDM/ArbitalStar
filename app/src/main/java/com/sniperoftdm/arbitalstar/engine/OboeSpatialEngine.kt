@@ -573,6 +573,18 @@ class OboeSpatialEngine(
     override fun normalizeActiveHrtfDiffuseFieldEq(): Boolean =
         if (released || !initialized) false else bridge.normalizeActiveHrtfDiffuseFieldEq()
 
+    override fun setPhysicalDistanceRolloffEnabled(enabled: Boolean) {
+        bridge.setPhysicalDistanceRolloffEnabled(enabled)
+    }
+
+    override fun setDistanceRolloffExponent(exponent: Float) {
+        bridge.setDistanceRolloffExponent(exponent)
+    }
+
+    override fun setDopplerEnabled(enabled: Boolean) {
+        bridge.setDopplerEnabled(enabled)
+    }
+
     override fun setBassAnchorEnabled(enabled: Boolean) {
         _bassAnchorEnabled.value = enabled
         bridge.setBassAnchorEnabled(enabled)

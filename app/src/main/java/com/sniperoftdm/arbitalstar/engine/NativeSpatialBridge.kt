@@ -98,6 +98,9 @@ class NativeSpatialEngine {
     external fun setFrontBackEqEnabled(enabled: Boolean)
     external fun auditExternalHrtfPack(path: String): FloatArray
     external fun normalizeActiveHrtfDiffuseFieldEq(): Boolean
+    external fun setPhysicalDistanceRolloffEnabled(enabled: Boolean)
+    external fun setDistanceRolloffExponent(exponent: Float)
+    external fun setDopplerEnabled(enabled: Boolean)
     external fun setBassAnchorEnabled(enabled: Boolean)
     external fun notifyOutputDeviceType(type: Int)
     external fun getVisualizationMetrics(): FloatArray
@@ -169,6 +172,9 @@ interface SpatialBridge {
     fun setFrontBackEqEnabled(enabled: Boolean) = Unit
     fun auditExternalHrtfPack(path: String): FloatArray = FloatArray(14)
     fun normalizeActiveHrtfDiffuseFieldEq(): Boolean = false
+    fun setPhysicalDistanceRolloffEnabled(enabled: Boolean) = Unit
+    fun setDistanceRolloffExponent(exponent: Float) = Unit
+    fun setDopplerEnabled(enabled: Boolean) = Unit
     fun setBassAnchorEnabled(enabled: Boolean)
     fun notifyOutputDeviceType(type: Int)
     fun getVisualizationMetrics(): FloatArray
@@ -271,6 +277,12 @@ class OboeNativeSpatialBridge(
         callNative(FloatArray(14)) { native.auditExternalHrtfPack(path) }
     override fun normalizeActiveHrtfDiffuseFieldEq(): Boolean =
         callNative(false) { native.normalizeActiveHrtfDiffuseFieldEq() }
+    override fun setPhysicalDistanceRolloffEnabled(enabled: Boolean) =
+        runNative { native.setPhysicalDistanceRolloffEnabled(enabled) }
+    override fun setDistanceRolloffExponent(exponent: Float) =
+        runNative { native.setDistanceRolloffExponent(exponent) }
+    override fun setDopplerEnabled(enabled: Boolean) =
+        runNative { native.setDopplerEnabled(enabled) }
     override fun setBassAnchorEnabled(enabled: Boolean) = runNative { native.setBassAnchorEnabled(enabled) }
     override fun notifyOutputDeviceType(type: Int) = runNative { native.notifyOutputDeviceType(type) }
     override fun getVisualizationMetrics(): FloatArray =

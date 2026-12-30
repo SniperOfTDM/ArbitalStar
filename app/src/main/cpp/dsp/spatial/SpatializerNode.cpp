@@ -256,6 +256,7 @@ SpatializerNode::SpatializerNode() {
     mAudioWorkerSlotIdx = mHrirWorker.getInitialAudioSlotIndex();
     mActiveSlotPtr = mHrirWorker.getSlot(mAudioWorkerSlotIdx);
     initFadeRamps();
+    rebuildDistanceRolloffLut(1.0f);
     configureElevationFilters(48000);
 }
 
@@ -562,6 +563,17 @@ void SpatializerNode::setPosition(float x, float y, float z) {
     mPosX.store(x, std::memory_order_relaxed);
     mPosY.store(y, std::memory_order_relaxed);
     mPosZ.store(z, std::memory_order_relaxed);
+    if (mDopplerEnabled.load(std::memory_order_relaxed)) {
+        const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        const float dtSec = (mLastPosUpdateNs > 0 && nowNs > mLastPosUpdateNs)
+            ? static_cast<float>(nowNs - mLastPosUpdateNs) * 1e-9f
+            : 0.0f;
+        mLastPosUpdateNs = nowNs;
+        mDopplerScale.store(mDopplerEngine.updateFromPosition(x, y, z, dtSec, true), std::memory_order_relaxed);
+    } else {
+        mDopplerScale.store(1.0f, std::memory_order_relaxed);
+    }
     if (!mAudioProcessActive.load(std::memory_order_acquire) &&
         mHrtfLoaded.load(std::memory_order_acquire)) {
         renderInitialSlotOffAudioThread(false);
@@ -977,7 +989,77 @@ void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
     mBypassCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kBypassCrossfadeTimeMs / 1000.0f)));
 }
 
+void SpatializerNode::rebuildDistanceRolloffLut(float exponent) {
+    const float expClamped = std::clamp(exponent, 0.5f, 2.0f);
+    for (int i = 0; i < kRolloffLutSize; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(kRolloffLutSize - 1);
+        const float d = 1.0f + t * (kRolloffMaxDist - 1.0f);
+        mRolloffLut[static_cast<size_t>(i)] = std::pow(1.0f / d, expClamped);
+    }
+}
+
+void SpatializerNode::setPhysicalDistanceRolloffEnabled(bool enabled) {
+    mPhysicalDistanceRolloff.store(enabled, std::memory_order_relaxed);
+}
+
+void SpatializerNode::setDistanceRolloffExponent(float exponent) {
+    if (!std::isfinite(exponent)) return;
+    const float clamped = std::clamp(exponent, 0.5f, 2.0f);
+    mDistanceRolloffExp.store(clamped, std::memory_order_relaxed);
+    rebuildDistanceRolloffLut(clamped);
+}
+
+void SpatializerNode::setDopplerEnabled(bool enabled) {
+    mDopplerEnabled.store(enabled, std::memory_order_relaxed);
+    if (!enabled) {
+        mDopplerEngine.reset();
+        mDopplerScale.store(1.0f, std::memory_order_relaxed);
+        mLastPosUpdateNs = 0;
+    }
+}
+
+void SpatializerNode::setSourceVelocity(float vx, float vy, float vz) {
+    if (!std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz)) return;
+    const bool en = mDopplerEnabled.load(std::memory_order_relaxed);
+    if (!en) {
+        mDopplerScale.store(1.0f, std::memory_order_relaxed);
+        return;
+    }
+    const float px = mPosX.load(std::memory_order_relaxed);
+    const float py = mPosY.load(std::memory_order_relaxed);
+    const float pz = mPosZ.load(std::memory_order_relaxed);
+    mDopplerScale.store(mDopplerEngine.updateFromExplicitVelocity(px, py, pz, vx, vy, vz, true),
+                        std::memory_order_relaxed);
+}
+
+float SpatializerNode::computePhysicalDistanceGain(float distance, float refDist, float exponent) {
+    const float d = std::isfinite(distance) ? std::max(distance, refDist) : refDist;
+    const float r = std::max(0.05f, refDist);
+    const float e = std::clamp(exponent, 0.5f, 2.0f);
+    return std::pow(r / std::max(d, r), e);
+}
+
 float SpatializerNode::getDistanceGain(float distance) const {
+    if (mPhysicalDistanceRolloff.load(std::memory_order_relaxed)) {
+        // Zero pow() on audio thread: exact algebraic fast paths for common exponents + LUT fallback
+        const float d = std::max(1.0f, distance);
+        const float expVal = mDistanceRolloffExp.load(std::memory_order_relaxed);
+        if (std::fabs(expVal - 1.0f) < 1e-4f) {
+            return 1.0f / d;
+        }
+        if (std::fabs(expVal - 0.5f) < 1e-4f) {
+            return 1.0f / std::sqrt(d);
+        }
+        if (std::fabs(expVal - 2.0f) < 1e-4f) {
+            return 1.0f / (d * d);
+        }
+        const float clampedD = std::clamp(d, 1.0f, kRolloffMaxDist);
+        const float pos = ((clampedD - 1.0f) / (kRolloffMaxDist - 1.0f)) * static_cast<float>(kRolloffLutSize - 1);
+        const int idx = std::min(kRolloffLutSize - 2, static_cast<int>(pos));
+        const float frac = pos - static_cast<float>(idx);
+        return mRolloffLut[static_cast<size_t>(idx)] * (1.0f - frac)
+             + mRolloffLut[static_cast<size_t>(idx + 1)] * frac;
+    }
     if (distance <= 1.8f) {
         float closeness = std::clamp((1.8f - distance) / 1.8f, 0.0f, 1.0f);
         return 1.0f + 0.16f * closeness;

@@ -91,6 +91,9 @@ interface SpatialEngine {
     fun setFrontBackEqEnabled(enabled: Boolean) = Unit
     fun auditExternalHrtfPack(path: String): FloatArray = FloatArray(14)
     fun normalizeActiveHrtfDiffuseFieldEq(): Boolean = false
+    fun setPhysicalDistanceRolloffEnabled(enabled: Boolean) = Unit
+    fun setDistanceRolloffExponent(exponent: Float) = Unit
+    fun setDopplerEnabled(enabled: Boolean) = Unit
     fun setBassAnchorEnabled(enabled: Boolean)
     fun loadExternalHrtfFile(path: String): Boolean
     fun useBuiltInHrtf()

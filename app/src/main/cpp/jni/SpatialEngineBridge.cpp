@@ -620,6 +620,36 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_normalizeActiveHrtfD
 }
 
 JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setPhysicalDistanceRolloffEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setPhysicalDistanceRolloffEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setPhysicalDistanceRolloffEnabled")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setDistanceRolloffExponent(JNIEnv*, jobject, jfloat exponent) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setDistanceRolloffExponent(exponent);
+    }
+    JNI_CATCH_VOID("setDistanceRolloffExponent")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setDopplerEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setDopplerEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setDopplerEnabled")
+}
+
+JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setBassAnchorEnabled(JNIEnv*, jobject, jboolean enabled) {
     JNI_TRY
     auto player = acquirePlayer();

@@ -246,3 +246,50 @@ target_link_libraries(test_elevation_eq PRIVATE Threads::Threads)
 target_include_directories(test_elevation_eq PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
 target_compile_definitions(test_elevation_eq PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
 add_test(NAME test_elevation_eq COMMAND test_elevation_eq)
+
+# Q7 Stage 2: Air absorption, 1/r distance rolloff, Doppler shift, and 3-band wall materials
+add_executable(test_air_absorption
+    test_air_absorption.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+)
+target_include_directories(test_air_absorption PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+add_test(NAME test_air_absorption COMMAND test_air_absorption)
+
+add_executable(test_distance_rolloff
+    test_distance_rolloff.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_distance_rolloff PRIVATE Threads::Threads)
+target_include_directories(test_distance_rolloff PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+add_test(NAME test_distance_rolloff COMMAND test_distance_rolloff)
+
+add_executable(test_doppler_shift
+    test_doppler_shift.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_doppler_shift PRIVATE Threads::Threads)
+target_include_directories(test_doppler_shift PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+add_test(NAME test_doppler_shift COMMAND test_doppler_shift)
+
+add_executable(test_wall_materials
+    test_wall_materials.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+)
+target_include_directories(test_wall_materials PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+add_test(NAME test_wall_materials COMMAND test_wall_materials)

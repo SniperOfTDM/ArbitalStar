@@ -77,6 +77,7 @@ internal class PlaybackSpatialDspController(
         spatialEngine.setRoomAirAbsorption(initialSettings.roomAirAbsorption)
         spatialEngine.setRoomListenerOffset(initialSettings.roomListenerOffsetX, 0f)
         spatialEngine.setEarlyReflectionHrtfEnabled(initialSettings.earlyReflectionHrtf)
+        spatialEngine.setDopplerEnabled(initialSettings.dopplerEnabled)
         spatialEngine.setHrirRepresentationMode(if (initialSettings.minPhaseHrirEnabled) 1 else 0)
         spatialEngine.setHrtfInterpolationMode(if (initialSettings.magnitudeItdInterpEnabled) 1 else 0)
         spatialEngine.setNearFieldEnabled(initialSettings.nearFieldHrtfEnabled)
@@ -218,6 +219,7 @@ internal class PlaybackSpatialDspController(
 
     fun setDopplerEnabled(enabled: Boolean) {
         settingsStore.setDopplerEnabled(enabled)
+        spatialEngine.setDopplerEnabled(enabled)
     }
 
     fun setMinPhaseHrirEnabled(enabled: Boolean) {

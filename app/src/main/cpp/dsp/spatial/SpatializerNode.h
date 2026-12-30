@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../AudioProcessorNode.h"
+#include "DopplerEngine.h"
 #include "HeadTracker.h"
 #include "HrirRenderWorker.h"
 #include "HrtfDatabase.h"
@@ -201,6 +202,14 @@ public:
     void setFrontBackEqEnabled(bool enabled);
     bool auditExternalHrtfPack(const char* path, HrtfPackAuditReport& outReport);
     bool normalizeActiveHrtfDiffuseFieldEq();
+
+    // Q7 Stage 2: Physical 1/r distance rolloff (default OFF) + Doppler shift (default OFF)
+    void setPhysicalDistanceRolloffEnabled(bool enabled);
+    void setDistanceRolloffExponent(float exponent); // 0.5 .. 2.0 (1.0 = inverse distance law)
+    void setDopplerEnabled(bool enabled);
+    void setSourceVelocity(float vx, float vy, float vz);
+    float getDopplerScale() const { return mDopplerEnabled.load(std::memory_order_relaxed) ? mDopplerScale.load(std::memory_order_relaxed) : 1.0f; }
+    static float computePhysicalDistanceGain(float distance, float refDist, float exponent);
     // Sub-bass (< 100 Hz) stereo anchor (OFF by default) so deep bass stays centered while >100 Hz orbits in 3D
     void setBassAnchorEnabled(bool enabled);
     void notifyOutputDeviceType(int type);
@@ -261,6 +270,7 @@ private:
     void initFadeRamps();
     void renderInitialSlotOffAudioThread(bool isDatasetSwap);
     void notifyRoomParamsChanged();
+    void rebuildDistanceRolloffLut(float exponent);
     void configureElevationFilters(int sampleRate);
     void resetFilterStates();
 
@@ -393,6 +403,17 @@ private:
     std::atomic<uint32_t> mStage1ParamGen{1};
     uint32_t mLastStage1ParamGen = 0;
     float mLastNearFieldDist = 1.5f;
+
+    // Q7 Stage 2: Physical 1/r distance rolloff LUT (zero pow() on audio thread) & Doppler state
+    static constexpr int kRolloffLutSize = 512;
+    static constexpr float kRolloffMaxDist = 50.0f;
+    std::atomic<bool> mPhysicalDistanceRolloff{false};
+    std::atomic<float> mDistanceRolloffExp{1.0f};
+    std::array<float, kRolloffLutSize> mRolloffLut{};
+    std::atomic<bool> mDopplerEnabled{false};
+    std::atomic<float> mDopplerScale{1.0f};
+    DopplerEngine mDopplerEngine;
+    int64_t mLastPosUpdateNs = 0;
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
     std::atomic<bool> mAudioProcessActive{false};

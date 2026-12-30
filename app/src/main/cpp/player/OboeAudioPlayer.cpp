@@ -932,7 +932,9 @@ void OboeAudioPlayer::renderAudioChunk(float* outData, int32_t numFrames, int32_
         mDecoderSampleRate.store(liveDecSr, std::memory_order_release);
     }
 
-    const float speed = std::clamp(mPlaybackSpeed.load(std::memory_order_relaxed), 0.5f, 2.0f);
+    const float baseSpeed = std::clamp(mPlaybackSpeed.load(std::memory_order_relaxed), 0.5f, 2.0f);
+    const float dopplerScale = mSpatializerNode ? mSpatializerNode->getDopplerScale() : 1.0f;
+    const float speed = std::clamp(baseSpeed * dopplerScale, 0.5f, 2.0f);
     const int decSr = mDecoderSampleRate.load(std::memory_order_relaxed);
     const int outSr = mSampleRate.load(std::memory_order_relaxed);
     const double srRatio = (decSr > 0 && outSr > 0)
