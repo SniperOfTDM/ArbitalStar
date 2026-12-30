@@ -503,6 +503,46 @@ class OboeSpatialEngine(
         bridge.setRoomDamping(clamped)
     }
 
+    override fun setRoomPreset(presetIndex: Int) {
+        bridge.setRoomPreset(presetIndex.coerceIn(0, 5))
+    }
+
+    override fun setWallMaterial(materialIndex: Int) {
+        bridge.setWallMaterial(materialIndex.coerceIn(0, 5))
+    }
+
+    override fun setRoomRt60(rt60Seconds: Float) {
+        bridge.setRoomRt60(rt60Seconds.coerceIn(0.2f, 8.0f))
+    }
+
+    override fun setRoomSizeMeters(sizeMeters: Float) {
+        bridge.setRoomSizeMeters(sizeMeters.coerceIn(2.0f, 40.0f))
+    }
+
+    override fun setRoomMixTimeMs(mixTimeMs: Float) {
+        bridge.setRoomMixTimeMs(mixTimeMs.coerceIn(10.0f, 120.0f))
+    }
+
+    override fun setRoomWallDamping3Band(low: Float, mid: Float, high: Float) {
+        bridge.setRoomWallDamping3Band(low.coerceIn(0f, 1f), mid.coerceIn(0f, 1f), high.coerceIn(0f, 1f))
+    }
+
+    override fun setRoomDryWet(dryWetRatio: Float) {
+        bridge.setRoomDryWet(dryWetRatio.coerceIn(0f, 1f))
+    }
+
+    override fun setRoomAirAbsorption(hfAirAbsorption: Float) {
+        bridge.setRoomAirAbsorption(hfAirAbsorption.coerceIn(0f, 1f))
+    }
+
+    override fun setRoomListenerOffset(offsetXNorm: Float, offsetZNorm: Float) {
+        bridge.setRoomListenerOffset(offsetXNorm.coerceIn(-0.4f, 0.4f), offsetZNorm.coerceIn(-0.4f, 0.4f))
+    }
+
+    override fun setEarlyReflectionHrtfEnabled(enabled: Boolean) {
+        bridge.setEarlyReflectionHrtfEnabled(enabled)
+    }
+
     override fun setBassAnchorEnabled(enabled: Boolean) {
         _bassAnchorEnabled.value = enabled
         bridge.setBassAnchorEnabled(enabled)

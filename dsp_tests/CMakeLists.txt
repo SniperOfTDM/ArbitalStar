@@ -17,6 +17,7 @@ add_executable(dsp_unit_tests
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
     "${CPP_ROOT}/player/RingAudioBuffer.cpp"
 )
@@ -52,6 +53,7 @@ add_executable(dsp_bench
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
 )
 
@@ -105,6 +107,7 @@ add_executable(test_hrir_tap_lengths
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
 )
 target_link_libraries(test_hrir_tap_lengths PRIVATE Threads::Threads)
@@ -125,6 +128,7 @@ add_executable(test_zero_alloc_worker_path
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
 )
 target_link_libraries(test_zero_alloc_worker_path PRIVATE Threads::Threads)
@@ -138,6 +142,7 @@ add_executable(test_acoustic_polish
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
 )
 target_link_libraries(test_acoustic_polish PRIVATE Threads::Threads)
@@ -145,3 +150,18 @@ target_include_directories(test_acoustic_polish PRIVATE
     "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial")
 target_compile_definitions(test_acoustic_polish PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
 add_test(NAME test_acoustic_polish COMMAND test_acoustic_polish)
+
+# Q7 Stage 0: Full Room Acoustics Engine (6-wall IS + 16-line Hadamard FDN + ISO 9613-1 air absorption)
+add_executable(test_room_engine
+    test_room_engine.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_room_engine PRIVATE Threads::Threads)
+target_include_directories(test_room_engine PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_room_engine PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_room_engine COMMAND test_room_engine)

@@ -80,6 +80,16 @@ class NativeSpatialEngine {
     external fun setStereoSpreadDeg(spreadDeg: Float)
     external fun setRoomSize(sizeScale: Float)
     external fun setRoomDamping(dampingAlpha: Float)
+    external fun setRoomPreset(presetIndex: Int)
+    external fun setWallMaterial(materialIndex: Int)
+    external fun setRoomRt60(rt60Seconds: Float)
+    external fun setRoomSizeMeters(sizeMeters: Float)
+    external fun setRoomMixTimeMs(mixTimeMs: Float)
+    external fun setRoomWallDamping3Band(low: Float, mid: Float, high: Float)
+    external fun setRoomDryWet(dryWetRatio: Float)
+    external fun setRoomAirAbsorption(hfAirAbsorption: Float)
+    external fun setRoomListenerOffset(offsetXNorm: Float, offsetZNorm: Float)
+    external fun setEarlyReflectionHrtfEnabled(enabled: Boolean)
     external fun setBassAnchorEnabled(enabled: Boolean)
     external fun notifyOutputDeviceType(type: Int)
     external fun getVisualizationMetrics(): FloatArray
@@ -133,6 +143,16 @@ interface SpatialBridge {
     fun setStereoSpreadDeg(spreadDeg: Float)
     fun setRoomSize(sizeScale: Float)
     fun setRoomDamping(dampingAlpha: Float)
+    fun setRoomPreset(presetIndex: Int) = Unit
+    fun setWallMaterial(materialIndex: Int) = Unit
+    fun setRoomRt60(rt60Seconds: Float) = Unit
+    fun setRoomSizeMeters(sizeMeters: Float) = Unit
+    fun setRoomMixTimeMs(mixTimeMs: Float) = Unit
+    fun setRoomWallDamping3Band(low: Float, mid: Float, high: Float) = Unit
+    fun setRoomDryWet(dryWetRatio: Float) = Unit
+    fun setRoomAirAbsorption(hfAirAbsorption: Float) = Unit
+    fun setRoomListenerOffset(offsetXNorm: Float, offsetZNorm: Float) = Unit
+    fun setEarlyReflectionHrtfEnabled(enabled: Boolean) = Unit
     fun setBassAnchorEnabled(enabled: Boolean)
     fun notifyOutputDeviceType(type: Int)
     fun getVisualizationMetrics(): FloatArray
@@ -212,6 +232,19 @@ class OboeNativeSpatialBridge(
     override fun setStereoSpreadDeg(spreadDeg: Float) = runNative { native.setStereoSpreadDeg(spreadDeg) }
     override fun setRoomSize(sizeScale: Float) = runNative { native.setRoomSize(sizeScale) }
     override fun setRoomDamping(dampingAlpha: Float) = runNative { native.setRoomDamping(dampingAlpha) }
+    override fun setRoomPreset(presetIndex: Int) = runNative { native.setRoomPreset(presetIndex) }
+    override fun setWallMaterial(materialIndex: Int) = runNative { native.setWallMaterial(materialIndex) }
+    override fun setRoomRt60(rt60Seconds: Float) = runNative { native.setRoomRt60(rt60Seconds) }
+    override fun setRoomSizeMeters(sizeMeters: Float) = runNative { native.setRoomSizeMeters(sizeMeters) }
+    override fun setRoomMixTimeMs(mixTimeMs: Float) = runNative { native.setRoomMixTimeMs(mixTimeMs) }
+    override fun setRoomWallDamping3Band(low: Float, mid: Float, high: Float) =
+        runNative { native.setRoomWallDamping3Band(low, mid, high) }
+    override fun setRoomDryWet(dryWetRatio: Float) = runNative { native.setRoomDryWet(dryWetRatio) }
+    override fun setRoomAirAbsorption(hfAirAbsorption: Float) = runNative { native.setRoomAirAbsorption(hfAirAbsorption) }
+    override fun setRoomListenerOffset(offsetXNorm: Float, offsetZNorm: Float) =
+        runNative { native.setRoomListenerOffset(offsetXNorm, offsetZNorm) }
+    override fun setEarlyReflectionHrtfEnabled(enabled: Boolean) =
+        runNative { native.setEarlyReflectionHrtfEnabled(enabled) }
     override fun setBassAnchorEnabled(enabled: Boolean) = runNative { native.setBassAnchorEnabled(enabled) }
     override fun notifyOutputDeviceType(type: Int) = runNative { native.notifyOutputDeviceType(type) }
     override fun getVisualizationMetrics(): FloatArray =

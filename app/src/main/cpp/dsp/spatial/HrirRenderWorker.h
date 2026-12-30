@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HrtfDatabase.h"
+#include "RoomEngine.h"
 #include <array>
 #include <atomic>
 #include <condition_variable>
@@ -35,6 +36,12 @@ public:
         int32_t datasetSlot = 0;
         uint32_t datasetGen = 0;
         uint8_t isDatasetSwap = 0;
+        uint8_t updateHrir = 1;
+        uint8_t updateRoom = 0;
+        float srcX = 0.0f;
+        float srcY = 0.0f;
+        float srcZ = -1.5f;
+        RoomParams roomParams{};
     };
 
     struct alignas(64) HrirRenderSlot {
@@ -68,7 +75,8 @@ public:
     void start(const HrtfDatabase* dbs,
                const std::atomic<bool>* slotLoaded,
                int numDbSlots,
-               std::mutex* dbMutex);
+               std::mutex* dbMutex,
+               RoomEngine* roomEngine = nullptr);
     void stop();
 
     // Lock-free target submission callable from audio thread (never blocks, never allocates).
@@ -114,6 +122,7 @@ private:
     const std::atomic<bool>* mSlotLoaded = nullptr;
     int mNumDbSlots = 0;
     std::mutex* mDbMutex = nullptr;
+    RoomEngine* mRoomEngine = nullptr;
 
     // Pre-allocated triple buffer: slot 0 = worker write, slot 1 = mailbox, slot 2 = audio read
     HrirRenderSlot mSlots[kSlotCount]{};

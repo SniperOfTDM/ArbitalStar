@@ -250,6 +250,7 @@ SphericalCoord cartesianToSpherical(float x, float y, float z) {
 }
 
 SpatializerNode::SpatializerNode() {
+    mRoomEngine = std::make_unique<RoomEngine>();
     mPrevRevLL[kMaxIrLength - 1] = 1.0f;
     mPrevRevRR[kMaxIrLength - 1] = 1.0f;
     mAudioWorkerSlotIdx = mHrirWorker.getInitialAudioSlotIndex();
@@ -287,11 +288,10 @@ void SpatializerNode::initFadeRamps() {
 
 void SpatializerNode::renderInitialSlotOffAudioThread(bool isDatasetSwap) {
     HrirRenderWorker::TargetParams p;
-    SphericalCoord sph = cartesianToSpherical(
-        mPosX.load(std::memory_order_relaxed),
-        mPosY.load(std::memory_order_relaxed),
-        mPosZ.load(std::memory_order_relaxed)
-    );
+    const float px = mPosX.load(std::memory_order_relaxed);
+    const float py = mPosY.load(std::memory_order_relaxed);
+    const float pz = mPosZ.load(std::memory_order_relaxed);
+    SphericalCoord sph = cartesianToSpherical(px, py, pz);
     p.azimuthDeg = sph.azimuthDeg;
     p.elevationDeg = sph.elevationDeg;
     p.pinnaScale = mPinnaScale.load(std::memory_order_relaxed);
@@ -300,6 +300,12 @@ void SpatializerNode::renderInitialSlotOffAudioThread(bool isDatasetSwap) {
     p.datasetSlot = mActiveSlot.load(std::memory_order_acquire);
     p.datasetGen = mDatasetGeneration.load(std::memory_order_acquire);
     p.isDatasetSwap = isDatasetSwap ? 1 : 0;
+    p.updateHrir = 1;
+    p.updateRoom = 1;
+    p.srcX = px;
+    p.srcY = py;
+    p.srcZ = pz;
+    p.roomParams = getRoomParams();
     mHrirWorker.renderImmediateOffAudioThread(p);
     // Sync active IR length immediately for callers that inspect getActiveIrLength() right after configure()
     if (p.datasetSlot >= 0 && p.datasetSlot < kNumSlots && mSlotLoaded[p.datasetSlot].load(std::memory_order_acquire)) {
@@ -309,6 +315,27 @@ void SpatializerNode::renderInitialSlotOffAudioThread(bool isDatasetSwap) {
         int outTaps = static_cast<int>(std::ceil(static_cast<double>(dbIrLen) * (static_cast<double>(std::max(8000, p.sampleRate)) / dbSr) / static_cast<double>(std::clamp(p.pinnaScale, 0.80f, 1.25f))));
         outTaps = std::clamp(outTaps, 32, kMaxIrLength);
         mActiveIrLength.store(outTaps, std::memory_order_relaxed);
+    }
+}
+
+void SpatializerNode::notifyRoomParamsChanged() {
+    mRoomParamGen.fetch_add(1, std::memory_order_acq_rel);
+    if (!mAudioProcessActive.load(std::memory_order_acquire) && mRoomEngine) {
+        const float px = mPosX.load(std::memory_order_relaxed);
+        const float py = mPosY.load(std::memory_order_relaxed);
+        const float pz = mPosZ.load(std::memory_order_relaxed);
+        RoomParams rp = getRoomParams();
+        if (rp.earlyReflectionHrtf && mHrtfLoaded.load(std::memory_order_acquire)) {
+            int slot = mActiveSlot.load(std::memory_order_acquire);
+            if (slot >= 0 && slot < kNumSlots && mSlotLoaded[slot].load(std::memory_order_acquire)) {
+                std::lock_guard<std::mutex> lock(mExtLoadMutex);
+                mRoomEngine->recomputeAndPublishOffAudioThread(rp, px, py, pz, mSampleRate, &mHrtfDbs[slot]);
+                return;
+            }
+        }
+        mRoomEngine->recomputeAndPublishOffAudioThread(rp, px, py, pz, mSampleRate, nullptr);
+    } else {
+        mHrirWorker.wakeOffAudioThread();
     }
 }
 
@@ -349,6 +376,9 @@ void SpatializerNode::resetFilterStates() {
     mRoomLpR = 0.0f;
     mShoulderLpL = 0.0f;
     mShoulderLpR = 0.0f;
+    if (mRoomEngine) {
+        mRoomEngine->reset();
+    }
     mFadeActive = false;
     mFadePos = 0;
 }
@@ -367,7 +397,10 @@ void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
     mHrirsInitialized = false;
     mForceHrirRefresh.store(true, std::memory_order_release);
 
-    mHrirWorker.start(mHrtfDbs, mSlotLoaded, kNumSlots, &mExtLoadMutex);
+    mHrirWorker.start(mHrtfDbs, mSlotLoaded, kNumSlots, &mExtLoadMutex, mRoomEngine.get());
+    if (mRoomEngine) {
+        mRoomEngine->configure(mSampleRate);
+    }
     renderInitialSlotOffAudioThread(false);
 
     mHrtfLoaded.store(true, std::memory_order_release);
@@ -596,23 +629,153 @@ void SpatializerNode::setRoomMode(int mode) {
     if (clamped == 0) {
         mRoomSizeScale.store(0.85f, std::memory_order_relaxed);
         mRoomDampingAlpha.store(0.38f, std::memory_order_relaxed);
+        mRoomRt60.store(0.35f, std::memory_order_relaxed);
+        mRoomSizeMeters.store(3.0f, std::memory_order_relaxed);
+        mRoomMixTimeMs.store(18.0f, std::memory_order_relaxed);
+        mRoomDampLow.store(0.15f, std::memory_order_relaxed);
+        mRoomDampMid.store(0.25f, std::memory_order_relaxed);
+        mRoomDampHigh.store(0.35f, std::memory_order_relaxed);
+        mRoomDryWet.store(0.0f, std::memory_order_relaxed);
+        mRoomHfAir.store(0.0f, std::memory_order_relaxed);
     } else if (clamped == 1) {
         mRoomSizeScale.store(1.00f, std::memory_order_relaxed);
         mRoomDampingAlpha.store(0.34f, std::memory_order_relaxed);
+        mRoomRt60.store(0.80f, std::memory_order_relaxed);
+        mRoomSizeMeters.store(5.5f, std::memory_order_relaxed);
+        mRoomMixTimeMs.store(30.0f, std::memory_order_relaxed);
+        mRoomDampLow.store(0.10f, std::memory_order_relaxed);
+        mRoomDampMid.store(0.15f, std::memory_order_relaxed);
+        mRoomDampHigh.store(0.20f, std::memory_order_relaxed);
+        mRoomDryWet.store(0.24f, std::memory_order_relaxed);
+        mRoomHfAir.store(0.0f, std::memory_order_relaxed);
     } else {
         mRoomSizeScale.store(1.85f, std::memory_order_relaxed);
         mRoomDampingAlpha.store(0.26f, std::memory_order_relaxed);
+        mRoomRt60.store(2.20f, std::memory_order_relaxed);
+        mRoomSizeMeters.store(20.0f, std::memory_order_relaxed);
+        mRoomMixTimeMs.store(65.0f, std::memory_order_relaxed);
+        mRoomDampLow.store(0.08f, std::memory_order_relaxed);
+        mRoomDampMid.store(0.12f, std::memory_order_relaxed);
+        mRoomDampHigh.store(0.18f, std::memory_order_relaxed);
+        mRoomDryWet.store(0.42f, std::memory_order_relaxed);
+        mRoomHfAir.store(0.25f, std::memory_order_relaxed);
     }
+    notifyRoomParamsChanged();
 }
 
 void SpatializerNode::setRoomSize(float sizeScale) {
     if (!std::isfinite(sizeScale)) return;
-    mRoomSizeScale.store(std::clamp(sizeScale, 0.50f, 2.20f), std::memory_order_relaxed);
+    float clamped = std::clamp(sizeScale, 0.50f, 2.20f);
+    mRoomSizeScale.store(clamped, std::memory_order_relaxed);
+    mRoomSizeMeters.store(std::clamp(clamped * 5.5f, 2.0f, 40.0f), std::memory_order_relaxed);
+    notifyRoomParamsChanged();
 }
 
 void SpatializerNode::setRoomDamping(float dampingAlpha) {
     if (!std::isfinite(dampingAlpha)) return;
-    mRoomDampingAlpha.store(std::clamp(dampingAlpha, 0.15f, 0.60f), std::memory_order_relaxed);
+    float clamped = std::clamp(dampingAlpha, 0.15f, 0.60f);
+    mRoomDampingAlpha.store(clamped, std::memory_order_relaxed);
+    // Legacy brightness knob: higher dampingAlpha = brighter walls = lower HF absorption
+    float hfAbs = std::clamp(1.0f - (clamped / 0.65f), 0.05f, 0.80f);
+    mRoomDampHigh.store(hfAbs, std::memory_order_relaxed);
+    mRoomDampMid.store(hfAbs * 0.70f, std::memory_order_relaxed);
+    mRoomDampLow.store(hfAbs * 0.45f, std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+void SpatializerNode::setRoomParams(const RoomParams& params) {
+    if (std::isfinite(params.rt60Seconds)) mRoomRt60.store(std::clamp(params.rt60Seconds, 0.2f, 8.0f), std::memory_order_relaxed);
+    if (std::isfinite(params.roomSizeMeters)) mRoomSizeMeters.store(std::clamp(params.roomSizeMeters, 2.0f, 40.0f), std::memory_order_relaxed);
+    if (std::isfinite(params.mixTimeMs)) mRoomMixTimeMs.store(std::clamp(params.mixTimeMs, 10.0f, 120.0f), std::memory_order_relaxed);
+    if (std::isfinite(params.wallDampingLow)) mRoomDampLow.store(std::clamp(params.wallDampingLow, 0.0f, 1.0f), std::memory_order_relaxed);
+    if (std::isfinite(params.wallDampingMid)) mRoomDampMid.store(std::clamp(params.wallDampingMid, 0.0f, 1.0f), std::memory_order_relaxed);
+    if (std::isfinite(params.wallDampingHigh)) mRoomDampHigh.store(std::clamp(params.wallDampingHigh, 0.0f, 1.0f), std::memory_order_relaxed);
+    if (std::isfinite(params.dryWetRatio)) mRoomDryWet.store(std::clamp(params.dryWetRatio, 0.0f, 1.0f), std::memory_order_relaxed);
+    if (std::isfinite(params.hfAirAbsorption)) mRoomHfAir.store(std::clamp(params.hfAirAbsorption, 0.0f, 1.0f), std::memory_order_relaxed);
+    if (std::isfinite(params.listenerOffsetX)) mRoomListenerOffX.store(std::clamp(params.listenerOffsetX, -0.4f, 0.4f), std::memory_order_relaxed);
+    if (std::isfinite(params.listenerOffsetZ)) mRoomListenerOffZ.store(std::clamp(params.listenerOffsetZ, -0.4f, 0.4f), std::memory_order_relaxed);
+    mRoomEarlyHrtf.store(params.earlyReflectionHrtf, std::memory_order_relaxed);
+    mRoomDistCoupled.store(params.distanceCoupledDryWet, std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+void SpatializerNode::setRoomPreset(RoomPreset preset) {
+    if (preset == RoomPreset::Custom) return;
+    setRoomParams(RoomEngine::presetParams(preset));
+}
+
+void SpatializerNode::setWallMaterial(WallMaterial material) {
+    if (material == WallMaterial::Custom) return;
+    float lo = 0.1f, mid = 0.15f, hi = 0.2f;
+    RoomEngine::wallMaterialDamping(material, lo, mid, hi);
+    setRoomWallDamping3Band(lo, mid, hi);
+}
+
+void SpatializerNode::setRoomRt60(float rt60Seconds) {
+    if (!std::isfinite(rt60Seconds)) return;
+    mRoomRt60.store(std::clamp(rt60Seconds, 0.2f, 8.0f), std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+void SpatializerNode::setRoomSizeMeters(float sizeMeters) {
+    if (!std::isfinite(sizeMeters)) return;
+    mRoomSizeMeters.store(std::clamp(sizeMeters, 2.0f, 40.0f), std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+void SpatializerNode::setRoomMixTimeMs(float mixTimeMs) {
+    if (!std::isfinite(mixTimeMs)) return;
+    mRoomMixTimeMs.store(std::clamp(mixTimeMs, 10.0f, 120.0f), std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+void SpatializerNode::setRoomWallDamping3Band(float low, float mid, float high) {
+    if (!std::isfinite(low) || !std::isfinite(mid) || !std::isfinite(high)) return;
+    mRoomDampLow.store(std::clamp(low, 0.0f, 1.0f), std::memory_order_relaxed);
+    mRoomDampMid.store(std::clamp(mid, 0.0f, 1.0f), std::memory_order_relaxed);
+    mRoomDampHigh.store(std::clamp(high, 0.0f, 1.0f), std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+void SpatializerNode::setRoomDryWet(float dryWetRatio) {
+    if (!std::isfinite(dryWetRatio)) return;
+    mRoomDryWet.store(std::clamp(dryWetRatio, 0.0f, 1.0f), std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+void SpatializerNode::setRoomAirAbsorption(float hfAirAbsorption) {
+    if (!std::isfinite(hfAirAbsorption)) return;
+    mRoomHfAir.store(std::clamp(hfAirAbsorption, 0.0f, 1.0f), std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+void SpatializerNode::setRoomListenerOffset(float offsetXNorm, float offsetZNorm) {
+    if (!std::isfinite(offsetXNorm) || !std::isfinite(offsetZNorm)) return;
+    mRoomListenerOffX.store(std::clamp(offsetXNorm, -0.4f, 0.4f), std::memory_order_relaxed);
+    mRoomListenerOffZ.store(std::clamp(offsetZNorm, -0.4f, 0.4f), std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+void SpatializerNode::setEarlyReflectionHrtfEnabled(bool enabled) {
+    mRoomEarlyHrtf.store(enabled, std::memory_order_relaxed);
+    notifyRoomParamsChanged();
+}
+
+RoomParams SpatializerNode::getRoomParams() const {
+    RoomParams p;
+    p.rt60Seconds = mRoomRt60.load(std::memory_order_relaxed);
+    p.roomSizeMeters = mRoomSizeMeters.load(std::memory_order_relaxed);
+    p.mixTimeMs = mRoomMixTimeMs.load(std::memory_order_relaxed);
+    p.wallDampingLow = mRoomDampLow.load(std::memory_order_relaxed);
+    p.wallDampingMid = mRoomDampMid.load(std::memory_order_relaxed);
+    p.wallDampingHigh = mRoomDampHigh.load(std::memory_order_relaxed);
+    p.dryWetRatio = mRoomDryWet.load(std::memory_order_relaxed);
+    p.hfAirAbsorption = mRoomHfAir.load(std::memory_order_relaxed);
+    p.listenerOffsetX = mRoomListenerOffX.load(std::memory_order_relaxed);
+    p.listenerOffsetZ = mRoomListenerOffZ.load(std::memory_order_relaxed);
+    p.earlyReflectionHrtf = mRoomEarlyHrtf.load(std::memory_order_relaxed);
+    p.distanceCoupledDryWet = mRoomDistCoupled.load(std::memory_order_relaxed);
+    return p;
 }
 
 void SpatializerNode::setBassAnchorEnabled(bool enabled) {
@@ -699,6 +862,9 @@ void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
             8.0f,
             static_cast<float>(kShoulderDelaySize - 4)
         );
+        if (mRoomEngine) {
+            mRoomEngine->configure(mSampleRate);
+        }
         mForceHrirRefresh.store(true, std::memory_order_release);
         if (mHrtfLoaded.load(std::memory_order_acquire)) {
             renderInitialSlotOffAudioThread(false);
@@ -881,26 +1047,50 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         }
     }
 
-    const bool forceRefresh = mForceHrirRefresh.load(std::memory_order_acquire);
-    if (active && (forceRefresh || dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg || pinnaChanged || datasetChanged || spreadChanged)) {
-        // Q1: Lock-free target submission to off-thread HrirRenderWorker — ZERO HRIR compute on audio thread!
-        HrirRefreshSource src = HrirRefreshSource::DirectionChange;
-        if (!mHrirsInitialized) {
-            src = HrirRefreshSource::InitialLoad;
-        } else if (datasetChanged) {
-            src = HrirRefreshSource::DatasetSwap;
-        } else if (pinnaChanged || spreadChanged || forceRefresh) {
-            src = HrirRefreshSource::ParamChange;
-        }
-        mHrirRefreshSource.store(static_cast<int>(src), std::memory_order_relaxed);
+    // Q7 Stage 0: Wait-free RoomEngine triple-buffer claim (zero allocs, zero trig, zero locks)
+    if (mRoomEngine) {
+        mRoomEngine->consumePublishedStateAudioThread();
+    }
 
-        mForceHrirRefresh.store(false, std::memory_order_release);
-        mLastAzimuth = target.azimuthDeg;
-        mLastElevation = target.elevationDeg;
-        mLastPinnaScale = pinnaScale;
-        mLastSpreadDeg = spreadDeg;
-        mLastSlot = slot;
-        mLastGeneration = gen;
+    const uint32_t roomGen = mRoomParamGen.load(std::memory_order_acquire);
+    const float roomDx = mSmoothPosX - mLastRoomSrcX;
+    const float roomDy = mSmoothPosY - mLastRoomSrcY;
+    const float roomDz = mSmoothPosZ - mLastRoomSrcZ;
+    const float roomPosMovedSq = roomDx * roomDx + roomDy * roomDy + roomDz * roomDz;
+    const bool roomChanged = (roomGen != mLastRoomParamGen) ||
+                             (std::abs(target.distance - mLastRoomDist) > 0.12f) ||
+                             (roomPosMovedSq > 0.25f); // ~0.50 m movement updates image sources
+
+    const bool forceRefresh = mForceHrirRefresh.load(std::memory_order_acquire);
+    const bool hrirNeedsUpdate = forceRefresh || dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg ||
+                                 pinnaChanged || datasetChanged || spreadChanged;
+    if (active && (hrirNeedsUpdate || roomChanged)) {
+        // Q1 + Q7: Lock-free target submission to off-thread HrirRenderWorker — ZERO HRIR/room compute on audio thread!
+        if (hrirNeedsUpdate) {
+            HrirRefreshSource src = HrirRefreshSource::DirectionChange;
+            if (!mHrirsInitialized) {
+                src = HrirRefreshSource::InitialLoad;
+            } else if (datasetChanged) {
+                src = HrirRefreshSource::DatasetSwap;
+            } else if (pinnaChanged || spreadChanged || forceRefresh) {
+                src = HrirRefreshSource::ParamChange;
+            }
+            mHrirRefreshSource.store(static_cast<int>(src), std::memory_order_relaxed);
+            mForceHrirRefresh.store(false, std::memory_order_release);
+            mLastAzimuth = target.azimuthDeg;
+            mLastElevation = target.elevationDeg;
+            mLastPinnaScale = pinnaScale;
+            mLastSpreadDeg = spreadDeg;
+            mLastSlot = slot;
+            mLastGeneration = gen;
+        }
+        if (roomChanged || forceRefresh) {
+            mLastRoomParamGen = roomGen;
+            mLastRoomSrcX = mSmoothPosX;
+            mLastRoomSrcY = mSmoothPosY;
+            mLastRoomSrcZ = mSmoothPosZ;
+            mLastRoomDist = target.distance;
+        }
 
         HrirRenderWorker::TargetParams tp;
         tp.azimuthDeg = target.azimuthDeg;
@@ -911,6 +1101,12 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         tp.datasetSlot = slot;
         tp.datasetGen = gen;
         tp.isDatasetSwap = datasetChanged ? 1 : 0;
+        tp.updateHrir = hrirNeedsUpdate ? 1 : 0;
+        tp.updateRoom = (roomChanged || forceRefresh || datasetChanged) ? 1 : 0;
+        tp.srcX = mSmoothPosX;
+        tp.srcY = mSmoothPosY;
+        tp.srcZ = mSmoothPosZ;
+        tp.roomParams = getRoomParams();
         mHrirWorker.submitTargetAudioThread(tp);
     }
 
@@ -947,25 +1143,11 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     }
     const float targetBassAnchor = mBassAnchor.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
 
-    const int roomMode = mRoomMode.load(std::memory_order_relaxed);
-    float targetRoomWet = 0.24f;
-    float targetRoomFb = 0.10f;
-    if (roomMode == 0) {
-        targetRoomWet = 0.03f;
-        targetRoomFb = 0.00f;
-    } else if (roomMode == 2) {
-        targetRoomWet = 0.34f;
-        targetRoomFb = 0.22f;
-    }
-    const float targetRoomScale = std::clamp(mRoomSizeScale.load(std::memory_order_relaxed), 0.50f, 2.20f);
-    const float targetRoomDamp = std::clamp(mRoomDampingAlpha.load(std::memory_order_relaxed), 0.15f, 0.60f);
-
     float rearFactor = 0.0f;
     if (target.azimuthDeg > 90.0f && target.azimuthDeg < 270.0f) {
         rearFactor = 1.0f - std::abs(target.azimuthDeg - 180.0f) / 90.0f;
     }
     const float baseAlpha = std::clamp(distAlpha * (1.0f - rearFactor * 0.26f), 0.25f, 1.0f);
-    const float distRoomScale = 0.72f + 0.28f * std::clamp(target.distance / 3.0f, 0.0f, 1.0f);
     const float smoothCoeff = mElevSmoothCoeff;
     const auto* currSlot = mActiveSlotPtr;
     const int currTaps = currSlot ? static_cast<int>(currSlot->taps) : 128;
@@ -975,19 +1157,62 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         mCrossfadeActiveSubBlocks.fetch_add(1, std::memory_order_relaxed);
     }
 
+    constexpr int32_t kMaxSubFrames = 256;
+    float dryBufL[kMaxSubFrames];
+    float dryBufR[kMaxSubFrames];
+    float feedBufL[kMaxSubFrames];
+    float feedBufR[kMaxSubFrames];
+    float subBufL[kMaxSubFrames];
+    float subBufR[kMaxSubFrames];
+    float sideBuf[kMaxSubFrames];
+    float anchorBuf[kMaxSubFrames];
+    float distGainBuf[kMaxSubFrames];
+    float sideMixBuf[kMaxSubFrames];
+    float spatialBufL[kMaxSubFrames];
+    float spatialBufR[kMaxSubFrames];
+    float roomWetBufL[kMaxSubFrames];
+    float roomWetBufR[kMaxSubFrames];
+
+    // Stage 1: Dry input sanitization, LR4 Bass Anchor split & pre-HRTF ISO 9613-1 air absorption
+    for (int32_t i = 0; i < numFrames; ++i) {
+        mSmoothedBassAnchor += smoothCoeff * (targetBassAnchor - mSmoothedBassAnchor);
+        mSmoothedSideMix += smoothCoeff * (targetSideMix - mSmoothedSideMix);
+        mSmoothedDistGain += smoothCoeff * (distGain - mSmoothedDistGain);
+
+        const float dryL = std::isfinite(buffer[i * 2]) ? buffer[i * 2] : 0.0f;
+        const float dryR = std::isfinite(buffer[i * 2 + 1]) ? buffer[i * 2 + 1] : 0.0f;
+        dryBufL[i] = dryL;
+        dryBufR[i] = dryR;
+
+        float subL = 0.0f, hiFeedL = dryL;
+        float subR = 0.0f, hiFeedR = dryR;
+        mSubXoL.process(dryL, subL, hiFeedL);
+        mSubXoR.process(dryR, subR, hiFeedR);
+        const float anchor = mSmoothedBassAnchor;
+        const float feedL = dryL + anchor * (hiFeedL - dryL);
+        const float feedR = dryR + anchor * (hiFeedR - dryR);
+
+        subBufL[i] = subL;
+        subBufR[i] = subR;
+        feedBufL[i] = feedL;
+        feedBufR[i] = feedR;
+        sideBuf[i] = (feedL - feedR) * 0.5f;
+        anchorBuf[i] = anchor;
+        distGainBuf[i] = mSmoothedDistGain;
+        sideMixBuf[i] = mSmoothedSideMix;
+    }
+
+    if (mRoomEngine && mRoomEngine->isAirAbsorptionActive()) {
+        mRoomEngine->processAirAbsorptionBlockAudioThread(feedBufL, feedBufR, numFrames);
+    }
+
+    // Stage 2: Direct-path HRIR FIR convolution, elevation shelving & shoulder bounce
     for (int32_t i = 0; i < numFrames; ++i) {
         mSmoothedElevNorm += smoothCoeff * (targetElevNorm - mSmoothedElevNorm);
         mSmoothedEnhMix += smoothCoeff * (targetEnhMix - mSmoothedEnhMix);
-        mSmoothedRoomWet += smoothCoeff * (targetRoomWet - mSmoothedRoomWet);
-        mSmoothedRoomFb += smoothCoeff * (targetRoomFb - mSmoothedRoomFb);
-        mSmoothedRoomScale += smoothCoeff * (targetRoomScale - mSmoothedRoomScale);
-        mSmoothedRoomDamp += smoothCoeff * (targetRoomDamp - mSmoothedRoomDamp);
-        mSmoothedSideMix += smoothCoeff * (targetSideMix - mSmoothedSideMix);
         mSmoothedKemarChar += smoothCoeff * (targetKemarChar - mSmoothedKemarChar);
         mSmoothedPinnaEnhance += smoothCoeff * (targetPinnaEnhance - mSmoothedPinnaEnhance);
         mSmoothedElevEnhance += smoothCoeff * (targetElevEnhance - mSmoothedElevEnhance);
-        mSmoothedBassAnchor += smoothCoeff * (targetBassAnchor - mSmoothedBassAnchor);
-        mSmoothedDistGain += smoothCoeff * (distGain - mSmoothedDistGain);
 
         const float upFactor = std::max(0.0f, mSmoothedElevNorm);
         const float downFactor = std::max(0.0f, -mSmoothedElevNorm);
@@ -1004,18 +1229,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         const float targetShoulderTap = std::clamp(sr * (0.00072f + 0.00023f * upFactor), 8.0f, static_cast<float>(kShoulderDelaySize - 4));
         mSmoothedShoulderTap += smoothCoeff * (targetShoulderTap - mSmoothedShoulderTap);
 
-        float dryL = std::isfinite(buffer[i * 2]) ? buffer[i * 2] : 0.0f;
-        float dryR = std::isfinite(buffer[i * 2 + 1]) ? buffer[i * 2 + 1] : 0.0f;
-
-        // Q6.3: Phase-coherent LR4 Bass Anchor crossover (90 Hz): |LP + HP| == 1.000 (zero crossover notch)
-        float subL = 0.0f, hiFeedL = dryL;
-        float subR = 0.0f, hiFeedR = dryR;
-        mSubXoL.process(dryL, subL, hiFeedL);
-        mSubXoR.process(dryR, subR, hiFeedR);
-        float anchor = mSmoothedBassAnchor;
-        float feedL = dryL + anchor * (hiFeedL - dryL);
-        float feedR = dryR + anchor * (hiFeedR - dryR);
-        float side = (feedL - feedR) * 0.5f;
+        const float feedL = feedBufL[i];
+        const float feedR = feedBufR[i];
 
         mHistIdx = (mHistIdx + 1) & (kMaxIrLength - 1);
         mHistL[mHistIdx] = feedL;
@@ -1089,45 +1304,33 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
 
         // Protect output headroom so elevation & pinna boosts never clip loud mastered tracks
         float elevHeadroom = 1.0f / (1.0f + 0.28f * overheadAdd + 0.22f * chestAdd + 0.35f * shoulderWet + 0.20f * pinnaAdd);
-        float spatialL = outL * mSmoothedDistGain * kWetGainBoost * elevHeadroom;
-        float spatialR = outR * mSmoothedDistGain * kWetGainBoost * elevHeadroom;
+        spatialBufL[i] = outL * distGainBuf[i] * kWetGainBoost * elevHeadroom;
+        spatialBufR[i] = outR * distGainBuf[i] * kWetGainBoost * elevHeadroom;
+    }
 
-        // 4-tap decorrelated early-reflection room externalizer (tunable size & wall damping)
-        const float timeScale = mSmoothedRoomScale * (1.0f - 0.14f * upFactor + 0.16f * downFactor);
-        const float rFeedL = std::clamp(spatialL + mRoomLpR * mSmoothedRoomFb, -4.0f, 4.0f);
-        const float rFeedR = std::clamp(spatialR + mRoomLpL * mSmoothedRoomFb, -4.0f, 4.0f);
-        mRoomDelayL[mRoomDelayIdx] = rFeedL;
-        mRoomDelayR[mRoomDelayIdx] = rFeedR;
+    // Stage 3: Block-processed Room Acoustics Engine (6-wall IS + 16-line Hadamard FDN, cache-friendly)
+    float effRoomWet = 0.0f;
+    if (mRoomEngine) {
+        mRoomEngine->processRoomBlockAudioThread(spatialBufL, spatialBufR, roomWetBufL, roomWetBufR, numFrames);
+        effRoomWet = mRoomEngine->getActiveState().effectiveWet;
+    } else {
+        std::memset(roomWetBufL, 0, static_cast<size_t>(numFrames) * sizeof(float));
+        std::memset(roomWetBufR, 0, static_cast<size_t>(numFrames) * sizeof(float));
+    }
+    const float roomHeadroom = 1.0f / (1.0f + 0.28f * effRoomWet);
 
-        float reflL = 0.34f * readDelayFrac(mRoomDelayR, mRoomDelayIdx, sr * 0.0074f * timeScale)
-                    - 0.26f * readDelayFrac(mRoomDelayL, mRoomDelayIdx, sr * 0.0138f * timeScale)
-                    + 0.22f * readDelayFrac(mRoomDelayR, mRoomDelayIdx, sr * 0.0196f * timeScale)
-                    - 0.18f * readDelayFrac(mRoomDelayL, mRoomDelayIdx, sr * 0.0263f * timeScale);
-        float reflR = 0.34f * readDelayFrac(mRoomDelayL, mRoomDelayIdx, sr * 0.0091f * timeScale)
-                    - 0.26f * readDelayFrac(mRoomDelayR, mRoomDelayIdx, sr * 0.0159f * timeScale)
-                    + 0.22f * readDelayFrac(mRoomDelayL, mRoomDelayIdx, sr * 0.0224f * timeScale)
-                    - 0.18f * readDelayFrac(mRoomDelayR, mRoomDelayIdx, sr * 0.0298f * timeScale);
-        mRoomDelayIdx = (mRoomDelayIdx + 1) & (kRoomDelaySize - 1);
-
-        const float dampAlpha = mSmoothedRoomDamp;
-        mRoomLpL = dampAlpha * reflL + (1.0f - dampAlpha) * mRoomLpL;
-        mRoomLpR = dampAlpha * reflR + (1.0f - dampAlpha) * mRoomLpR;
-        if (!std::isfinite(mRoomLpL)) mRoomLpL = 0.0f;
-        if (!std::isfinite(mRoomLpR)) mRoomLpR = 0.0f;
-
-        const float datasetRoomFactor = 1.04f - 0.18f * mSmoothedKemarChar;
-        const float roomMix = mSmoothedRoomWet * distRoomScale * datasetRoomFactor;
-        const float roomHeadroom = 1.0f / (1.0f + 0.22f * roomMix);
-
-        // Recombine anchored stereo sub-bass (< 100 Hz) with matched headroom so extreme Bass Anchor + 60 deg spread + Hall never pumps the limiter
+    // Stage 4: Final recombine (direct + side + room + Bass Anchor) & bypass crossfade
+    const float targetBypassMix = active ? 1.0f : 0.0f;
+    const float bypassStep = 1.0f / static_cast<float>(std::max(1, mBypassCrossfadeFramesTotal));
+    for (int32_t i = 0; i < numFrames; ++i) {
+        const float anchor = anchorBuf[i];
         const float anchorHeadroom = 1.0f / (1.0f + 0.08f * anchor);
-        const float subRecombineL = subL * anchor * mSmoothedDistGain * roomHeadroom * anchorHeadroom;
-        const float subRecombineR = subR * anchor * mSmoothedDistGain * roomHeadroom * anchorHeadroom;
-        float wetL = (spatialL + (side * mSmoothedSideMix) + (mRoomLpL * roomMix)) * roomHeadroom * anchorHeadroom + subRecombineL;
-        float wetR = (spatialR - (side * mSmoothedSideMix) + (mRoomLpR * roomMix)) * roomHeadroom * anchorHeadroom + subRecombineR;
+        const float subRecombineL = subBufL[i] * anchor * distGainBuf[i] * roomHeadroom * anchorHeadroom;
+        const float subRecombineR = subBufR[i] * anchor * distGainBuf[i] * roomHeadroom * anchorHeadroom;
+        const float sideTerm = sideBuf[i] * sideMixBuf[i];
+        const float wetL = (spatialBufL[i] + sideTerm + roomWetBufL[i]) * roomHeadroom * anchorHeadroom + subRecombineL;
+        const float wetR = (spatialBufR[i] - sideTerm + roomWetBufR[i]) * roomHeadroom * anchorHeadroom + subRecombineR;
 
-        const float targetBypassMix = active ? 1.0f : 0.0f;
-        const float bypassStep = 1.0f / static_cast<float>(std::max(1, mBypassCrossfadeFramesTotal));
         if (mBypassMix != targetBypassMix) {
             if (mBypassMix < targetBypassMix) {
                 mBypassMix = std::min(1.0f, mBypassMix + bypassStep);
@@ -1141,8 +1344,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
             );
             const float wetMix = mBypassSinLut[lutIdx];
             const float dryMix = mBypassCosLut[lutIdx];
-            buffer[i * 2]     = wetL * wetMix + dryL * dryMix;
-            buffer[i * 2 + 1] = wetR * wetMix + dryR * dryMix;
+            buffer[i * 2]     = wetL * wetMix + dryBufL[i] * dryMix;
+            buffer[i * 2 + 1] = wetR * wetMix + dryBufR[i] * dryMix;
         } else if (active) {
             buffer[i * 2]     = wetL;
             buffer[i * 2 + 1] = wetR;

@@ -386,7 +386,20 @@ fun SpatialScreen(
                         elevationDeg = displayElevationDeg,
                         stereoSpreadDeg = stereoSpreadDeg,
                         roomSize = roomSize,
-                        roomDamping = roomDamping
+                        roomDamping = roomDamping,
+                        roomPreset = appSettings.roomPreset,
+                        roomRt60Sec = appSettings.roomRt60Sec,
+                        roomSizeMeters = appSettings.roomSizeMeters,
+                        roomMixTimeMs = appSettings.roomMixTimeMs,
+                        wallMaterial = appSettings.wallMaterial,
+                        wallDampingLow = appSettings.wallDampingLow,
+                        wallDampingMid = appSettings.wallDampingMid,
+                        wallDampingHigh = appSettings.wallDampingHigh,
+                        roomDryWetRatio = appSettings.roomDryWetRatio,
+                        roomAirAbsorption = appSettings.roomAirAbsorption,
+                        roomListenerOffsetX = appSettings.roomListenerOffsetX,
+                        earlyReflectionHrtf = appSettings.earlyReflectionHrtf,
+                        dopplerEnabled = appSettings.dopplerEnabled
                     ),
                     accent = accent,
                     onToggleExpanded = { acousticTunerExpanded = !acousticTunerExpanded },
@@ -400,7 +413,18 @@ fun SpatialScreen(
                     },
                     onSetStereoSpreadDeg = { playbackViewModel.setStereoSpreadDeg(it) },
                     onSetRoomSize = { playbackViewModel.setRoomSize(it) },
-                    onSetRoomDamping = { playbackViewModel.setRoomDamping(it) }
+                    onSetRoomDamping = { playbackViewModel.setRoomDamping(it) },
+                    onSelectRoomPreset = { playbackViewModel.setRoomPreset(it) },
+                    onSelectWallMaterial = { playbackViewModel.setWallMaterial(it) },
+                    onSetRoomRt60 = { playbackViewModel.setRoomRt60Sec(it) },
+                    onSetRoomSizeMeters = { playbackViewModel.setRoomSizeMeters(it) },
+                    onSetRoomMixTimeMs = { playbackViewModel.setRoomMixTimeMs(it) },
+                    onSetWallDamping3Band = { l, m, h -> playbackViewModel.setWallDamping3Band(l, m, h) },
+                    onSetRoomDryWet = { playbackViewModel.setRoomDryWetRatio(it) },
+                    onSetRoomAirAbsorption = { playbackViewModel.setRoomAirAbsorption(it) },
+                    onSetRoomListenerOffsetX = { playbackViewModel.setRoomListenerOffsetX(it) },
+                    onSetEarlyReflectionHrtf = { playbackViewModel.setEarlyReflectionHrtf(it) },
+                    onSetDopplerEnabled = { playbackViewModel.setDopplerEnabled(it) }
                 )
 
                 SpatialSnapPresetsCard(

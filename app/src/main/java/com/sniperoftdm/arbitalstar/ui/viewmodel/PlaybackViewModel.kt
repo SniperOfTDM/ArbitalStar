@@ -17,7 +17,9 @@ import com.sniperoftdm.arbitalstar.app.DemoTrackGenerator
 import com.sniperoftdm.arbitalstar.app.HrtfDataset
 import com.sniperoftdm.arbitalstar.app.HrtfEarProfile
 import com.sniperoftdm.arbitalstar.app.ProgressBarStyle
+import com.sniperoftdm.arbitalstar.app.RoomEnginePreset
 import com.sniperoftdm.arbitalstar.app.SpatialRoomMode
+import com.sniperoftdm.arbitalstar.app.WallMaterialPreset
 import com.sniperoftdm.arbitalstar.app.TrackOverridesStore
 import com.sniperoftdm.arbitalstar.app.TrackTagOverride
 import com.sniperoftdm.arbitalstar.engine.OutputDeviceType
@@ -529,6 +531,17 @@ class PlaybackViewModel(
     fun setSpatialRoomMode(mode: SpatialRoomMode) = spatialDsp.setSpatialRoomMode(mode)
     fun setRoomSize(size: Float) = spatialDsp.setRoomSize(size)
     fun setRoomDamping(damping: Float) = spatialDsp.setRoomDamping(damping)
+    fun setRoomPreset(preset: RoomEnginePreset) = spatialDsp.setRoomPreset(preset)
+    fun setWallMaterial(material: WallMaterialPreset) = spatialDsp.setWallMaterial(material)
+    fun setRoomRt60Sec(rt60: Float) = spatialDsp.setRoomRt60Sec(rt60)
+    fun setRoomSizeMeters(meters: Float) = spatialDsp.setRoomSizeMeters(meters)
+    fun setRoomMixTimeMs(mixMs: Float) = spatialDsp.setRoomMixTimeMs(mixMs)
+    fun setWallDamping3Band(low: Float, mid: Float, high: Float) = spatialDsp.setWallDamping3Band(low, mid, high)
+    fun setRoomDryWetRatio(ratio: Float) = spatialDsp.setRoomDryWetRatio(ratio)
+    fun setRoomAirAbsorption(airAbs: Float) = spatialDsp.setRoomAirAbsorption(airAbs)
+    fun setRoomListenerOffsetX(offsetX: Float) = spatialDsp.setRoomListenerOffsetX(offsetX)
+    fun setEarlyReflectionHrtf(enabled: Boolean) = spatialDsp.setEarlyReflectionHrtf(enabled)
+    fun setDopplerEnabled(enabled: Boolean) = spatialDsp.setDopplerEnabled(enabled)
     fun setBassAnchorEnabled(enabled: Boolean) = spatialDsp.setBassAnchorEnabled(enabled)
     fun activateExternalHrtf(path: String, displayName: String): Boolean = spatialDsp.activateExternalHrtf(path, displayName)
     fun useBuiltInKemarHrtf() = spatialDsp.useBuiltInKemarHrtf()

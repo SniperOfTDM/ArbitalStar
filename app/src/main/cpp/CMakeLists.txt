@@ -16,6 +16,7 @@ add_library(
         dsp/spatial/HrtfDatabase.cpp
         dsp/spatial/HrirInterpolator.cpp
         dsp/spatial/HrirRenderWorker.cpp
+        dsp/spatial/RoomEngine.cpp
         dsp/spatial/SpatializerNode.cpp
 )
 

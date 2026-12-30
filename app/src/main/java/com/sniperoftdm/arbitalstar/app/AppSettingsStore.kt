@@ -101,10 +101,47 @@ enum class SpatialRoomMode(
     val subtitle: String
 ) {
     DRY(0, "Dry", "Anechoic near-head reference"),
-    STUDIO(1, "Studio", "4-tap damped room · steps outside headphones"),
-    HALL(2, "Hall", "Spacious diffused concert-hall externalizer");
+    STUDIO(1, "Studio", "6-wall IS + 16-line FDN damped room"),
+    HALL(2, "Hall", "Spacious diffused concert-hall acoustics");
 
     fun next(): SpatialRoomMode = entries[(ordinal + 1) % entries.size]
+}
+
+@Immutable
+enum class RoomEnginePreset(
+    val nativeIndex: Int,
+    val label: String,
+    val rt60Sec: Float,
+    val sizeMeters: Float,
+    val mixTimeMs: Float,
+    val dampLow: Float,
+    val dampMid: Float,
+    val dampHigh: Float,
+    val dryWet: Float,
+    val airAbs: Float
+) {
+    DRY_STUDIO(0, "Dry Studio", 0.4f, 3.0f, 18f, 0.15f, 0.25f, 0.35f, 0.15f, 0.15f),
+    SMALL_ROOM(1, "Small Room", 0.8f, 5.0f, 28f, 0.10f, 0.15f, 0.20f, 0.24f, 0.25f),
+    STUDIO(2, "Studio", 1.0f, 6.0f, 35f, 0.05f, 0.10f, 0.15f, 0.28f, 0.30f),
+    CONCERT_HALL(3, "Concert Hall", 2.2f, 20.0f, 65f, 0.10f, 0.15f, 0.20f, 0.45f, 0.50f),
+    CATHEDRAL(4, "Cathedral", 4.5f, 35.0f, 100f, 0.03f, 0.05f, 0.08f, 0.62f, 0.70f),
+    CUSTOM(5, "Custom", 0.8f, 5.5f, 30f, 0.10f, 0.15f, 0.20f, 0.24f, 0.0f)
+}
+
+@Immutable
+enum class WallMaterialPreset(
+    val nativeIndex: Int,
+    val label: String,
+    val dampLow: Float,
+    val dampMid: Float,
+    val dampHigh: Float
+) {
+    PLASTER(0, "Plaster", 0.05f, 0.10f, 0.15f),
+    WOOD(1, "Wood", 0.10f, 0.15f, 0.20f),
+    GLASS(2, "Glass", 0.02f, 0.05f, 0.10f),
+    CONCRETE(3, "Concrete", 0.03f, 0.05f, 0.08f),
+    CARPET(4, "Carpet", 0.40f, 0.60f, 0.75f),
+    CUSTOM(5, "Custom", 0.10f, 0.15f, 0.20f)
 }
 
 @Immutable
@@ -128,6 +165,19 @@ data class AppSettings(
     val spatialRoomMode: SpatialRoomMode = SpatialRoomMode.STUDIO,
     val roomSize: Float = 1.0f,
     val roomDamping: Float = 0.34f,
+    val roomPreset: RoomEnginePreset = RoomEnginePreset.SMALL_ROOM,
+    val roomRt60Sec: Float = 0.8f,
+    val roomSizeMeters: Float = 5.5f,
+    val roomMixTimeMs: Float = 30f,
+    val wallMaterial: WallMaterialPreset = WallMaterialPreset.WOOD,
+    val wallDampingLow: Float = 0.10f,
+    val wallDampingMid: Float = 0.15f,
+    val wallDampingHigh: Float = 0.20f,
+    val roomDryWetRatio: Float = 0.24f,
+    val roomAirAbsorption: Float = 0.0f,
+    val roomListenerOffsetX: Float = 0.0f,
+    val earlyReflectionHrtf: Boolean = false,
+    val dopplerEnabled: Boolean = false,
     val bassAnchorEnabled: Boolean = false,
     val eqEnabled: Boolean = false,
     val eqBandGainsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
@@ -355,6 +405,138 @@ class AppSettingsStore(context: Context) {
         scheduleDebouncedCommit()
     }
 
+    fun setRoomPreset(preset: RoomEnginePreset) {
+        if (preset == RoomEnginePreset.CUSTOM) {
+            prefs.edit().putString(KEY_ROOM_PRESET, preset.name).commitAtomic()
+            _settings.value = _settings.value.copy(roomPreset = preset)
+            return
+        }
+        prefs.edit()
+            .putString(KEY_ROOM_PRESET, preset.name)
+            .putFloat(KEY_ROOM_RT60, preset.rt60Sec)
+            .putFloat(KEY_ROOM_SIZE_METERS, preset.sizeMeters)
+            .putFloat(KEY_ROOM_MIX_TIME_MS, preset.mixTimeMs)
+            .putFloat(KEY_WALL_DAMP_LOW, preset.dampLow)
+            .putFloat(KEY_WALL_DAMP_MID, preset.dampMid)
+            .putFloat(KEY_WALL_DAMP_HIGH, preset.dampHigh)
+            .putFloat(KEY_ROOM_DRY_WET, preset.dryWet)
+            .putFloat(KEY_ROOM_AIR_ABS, preset.airAbs)
+            .commitAtomic()
+        _settings.value = _settings.value.copy(
+            roomPreset = preset,
+            roomRt60Sec = preset.rt60Sec,
+            roomSizeMeters = preset.sizeMeters,
+            roomMixTimeMs = preset.mixTimeMs,
+            wallDampingLow = preset.dampLow,
+            wallDampingMid = preset.dampMid,
+            wallDampingHigh = preset.dampHigh,
+            roomDryWetRatio = preset.dryWet,
+            roomAirAbsorption = preset.airAbs
+        )
+    }
+
+    fun setWallMaterial(material: WallMaterialPreset) {
+        if (material == WallMaterialPreset.CUSTOM) {
+            prefs.edit().putString(KEY_WALL_MATERIAL, material.name).commitAtomic()
+            _settings.value = _settings.value.copy(wallMaterial = material, roomPreset = RoomEnginePreset.CUSTOM)
+            return
+        }
+        prefs.edit()
+            .putString(KEY_WALL_MATERIAL, material.name)
+            .putString(KEY_ROOM_PRESET, RoomEnginePreset.CUSTOM.name)
+            .putFloat(KEY_WALL_DAMP_LOW, material.dampLow)
+            .putFloat(KEY_WALL_DAMP_MID, material.dampMid)
+            .putFloat(KEY_WALL_DAMP_HIGH, material.dampHigh)
+            .commitAtomic()
+        _settings.value = _settings.value.copy(
+            wallMaterial = material,
+            roomPreset = RoomEnginePreset.CUSTOM,
+            wallDampingLow = material.dampLow,
+            wallDampingMid = material.dampMid,
+            wallDampingHigh = material.dampHigh
+        )
+    }
+
+    fun setRoomRt60Sec(rt60: Float) {
+        if (!rt60.isFinite()) return
+        val clamped = rt60.coerceIn(0.2f, 8.0f)
+        prefs.edit().putFloat(KEY_ROOM_RT60, clamped).putString(KEY_ROOM_PRESET, RoomEnginePreset.CUSTOM.name).apply()
+        _settings.value = _settings.value.copy(roomRt60Sec = clamped, roomPreset = RoomEnginePreset.CUSTOM)
+        scheduleDebouncedCommit()
+    }
+
+    fun setRoomSizeMeters(meters: Float) {
+        if (!meters.isFinite()) return
+        val clamped = meters.coerceIn(2.0f, 40.0f)
+        prefs.edit().putFloat(KEY_ROOM_SIZE_METERS, clamped).putString(KEY_ROOM_PRESET, RoomEnginePreset.CUSTOM.name).apply()
+        _settings.value = _settings.value.copy(roomSizeMeters = clamped, roomPreset = RoomEnginePreset.CUSTOM)
+        scheduleDebouncedCommit()
+    }
+
+    fun setRoomMixTimeMs(mixMs: Float) {
+        if (!mixMs.isFinite()) return
+        val clamped = mixMs.coerceIn(10f, 120f)
+        prefs.edit().putFloat(KEY_ROOM_MIX_TIME_MS, clamped).putString(KEY_ROOM_PRESET, RoomEnginePreset.CUSTOM.name).apply()
+        _settings.value = _settings.value.copy(roomMixTimeMs = clamped, roomPreset = RoomEnginePreset.CUSTOM)
+        scheduleDebouncedCommit()
+    }
+
+    fun setWallDamping3Band(low: Float, mid: Float, high: Float) {
+        if (!low.isFinite() || !mid.isFinite() || !high.isFinite()) return
+        val l = low.coerceIn(0f, 1f)
+        val m = mid.coerceIn(0f, 1f)
+        val h = high.coerceIn(0f, 1f)
+        prefs.edit()
+            .putFloat(KEY_WALL_DAMP_LOW, l)
+            .putFloat(KEY_WALL_DAMP_MID, m)
+            .putFloat(KEY_WALL_DAMP_HIGH, h)
+            .putString(KEY_WALL_MATERIAL, WallMaterialPreset.CUSTOM.name)
+            .putString(KEY_ROOM_PRESET, RoomEnginePreset.CUSTOM.name)
+            .apply()
+        _settings.value = _settings.value.copy(
+            wallDampingLow = l,
+            wallDampingMid = m,
+            wallDampingHigh = h,
+            wallMaterial = WallMaterialPreset.CUSTOM,
+            roomPreset = RoomEnginePreset.CUSTOM
+        )
+        scheduleDebouncedCommit()
+    }
+
+    fun setRoomDryWetRatio(ratio: Float) {
+        if (!ratio.isFinite()) return
+        val clamped = ratio.coerceIn(0f, 1f)
+        prefs.edit().putFloat(KEY_ROOM_DRY_WET, clamped).putString(KEY_ROOM_PRESET, RoomEnginePreset.CUSTOM.name).apply()
+        _settings.value = _settings.value.copy(roomDryWetRatio = clamped, roomPreset = RoomEnginePreset.CUSTOM)
+        scheduleDebouncedCommit()
+    }
+
+    fun setRoomAirAbsorption(airAbs: Float) {
+        if (!airAbs.isFinite()) return
+        val clamped = airAbs.coerceIn(0f, 1f)
+        prefs.edit().putFloat(KEY_ROOM_AIR_ABS, clamped).putString(KEY_ROOM_PRESET, RoomEnginePreset.CUSTOM.name).apply()
+        _settings.value = _settings.value.copy(roomAirAbsorption = clamped, roomPreset = RoomEnginePreset.CUSTOM)
+        scheduleDebouncedCommit()
+    }
+
+    fun setRoomListenerOffsetX(offsetX: Float) {
+        if (!offsetX.isFinite()) return
+        val clamped = offsetX.coerceIn(-0.4f, 0.4f)
+        prefs.edit().putFloat(KEY_ROOM_LISTENER_OFF_X, clamped).apply()
+        _settings.value = _settings.value.copy(roomListenerOffsetX = clamped)
+        scheduleDebouncedCommit()
+    }
+
+    fun setEarlyReflectionHrtf(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_EARLY_REFL_HRTF, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(earlyReflectionHrtf = enabled)
+    }
+
+    fun setDopplerEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DOPPLER_ENABLED, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(dopplerEnabled = enabled)
+    }
+
     fun setBassAnchorEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BASS_ANCHOR, enabled).commitAtomic()
         _settings.value = _settings.value.copy(bassAnchorEnabled = enabled)
@@ -565,6 +747,23 @@ class AppSettingsStore(context: Context) {
             .getOrDefault(SpatialRoomMode.STUDIO)
         val roomSize = safeFloat(KEY_ROOM_SIZE, 1.0f).coerceIn(0.50f, 2.20f)
         val roomDamping = safeFloat(KEY_ROOM_DAMPING, 0.34f).coerceIn(0.15f, 0.60f)
+        val roomPreset = runCatching {
+            RoomEnginePreset.valueOf(safeString(KEY_ROOM_PRESET, RoomEnginePreset.SMALL_ROOM.name) ?: "")
+        }.getOrDefault(RoomEnginePreset.SMALL_ROOM)
+        val roomRt60Sec = safeFloat(KEY_ROOM_RT60, 0.8f).coerceIn(0.2f, 8.0f)
+        val roomSizeMeters = safeFloat(KEY_ROOM_SIZE_METERS, 5.5f).coerceIn(2.0f, 40.0f)
+        val roomMixTimeMs = safeFloat(KEY_ROOM_MIX_TIME_MS, 30f).coerceIn(10f, 120f)
+        val wallMaterial = runCatching {
+            WallMaterialPreset.valueOf(safeString(KEY_WALL_MATERIAL, WallMaterialPreset.WOOD.name) ?: "")
+        }.getOrDefault(WallMaterialPreset.WOOD)
+        val wallDampLow = safeFloat(KEY_WALL_DAMP_LOW, 0.10f).coerceIn(0f, 1f)
+        val wallDampMid = safeFloat(KEY_WALL_DAMP_MID, 0.15f).coerceIn(0f, 1f)
+        val wallDampHigh = safeFloat(KEY_WALL_DAMP_HIGH, 0.20f).coerceIn(0f, 1f)
+        val roomDryWetRatio = safeFloat(KEY_ROOM_DRY_WET, 0.24f).coerceIn(0f, 1f)
+        val roomAirAbsorption = safeFloat(KEY_ROOM_AIR_ABS, 0.0f).coerceIn(0f, 1f)
+        val roomListenerOffsetX = safeFloat(KEY_ROOM_LISTENER_OFF_X, 0.0f).coerceIn(-0.4f, 0.4f)
+        val earlyReflectionHrtf = safeBoolean(KEY_EARLY_REFL_HRTF, false)
+        val dopplerEnabled = safeBoolean(KEY_DOPPLER_ENABLED, false)
         val bassAnchorEnabled = safeBoolean(KEY_BASS_ANCHOR, false)
         val eqEnabled = safeBoolean(KEY_EQ_ENABLED, false)
         val eqBandGainsDb = run {
@@ -624,6 +823,19 @@ class AppSettingsStore(context: Context) {
             spatialRoomMode = spatialRoomMode,
             roomSize = roomSize,
             roomDamping = roomDamping,
+            roomPreset = roomPreset,
+            roomRt60Sec = roomRt60Sec,
+            roomSizeMeters = roomSizeMeters,
+            roomMixTimeMs = roomMixTimeMs,
+            wallMaterial = wallMaterial,
+            wallDampingLow = wallDampLow,
+            wallDampingMid = wallDampMid,
+            wallDampingHigh = wallDampHigh,
+            roomDryWetRatio = roomDryWetRatio,
+            roomAirAbsorption = roomAirAbsorption,
+            roomListenerOffsetX = roomListenerOffsetX,
+            earlyReflectionHrtf = earlyReflectionHrtf,
+            dopplerEnabled = dopplerEnabled,
             bassAnchorEnabled = bassAnchorEnabled,
             eqEnabled = eqEnabled,
             eqBandGainsDb = eqBandGainsDb,
@@ -667,6 +879,19 @@ class AppSettingsStore(context: Context) {
         private const val KEY_SPATIAL_ROOM_MODE = "spatial_room_mode"
         private const val KEY_ROOM_SIZE = "spatial_room_size"
         private const val KEY_ROOM_DAMPING = "spatial_room_damping"
+        private const val KEY_ROOM_PRESET = "spatial_room_preset_q7"
+        private const val KEY_ROOM_RT60 = "spatial_room_rt60_q7"
+        private const val KEY_ROOM_SIZE_METERS = "spatial_room_size_m_q7"
+        private const val KEY_ROOM_MIX_TIME_MS = "spatial_room_mix_ms_q7"
+        private const val KEY_WALL_MATERIAL = "spatial_wall_material_q7"
+        private const val KEY_WALL_DAMP_LOW = "spatial_wall_damp_low_q7"
+        private const val KEY_WALL_DAMP_MID = "spatial_wall_damp_mid_q7"
+        private const val KEY_WALL_DAMP_HIGH = "spatial_wall_damp_high_q7"
+        private const val KEY_ROOM_DRY_WET = "spatial_room_dry_wet_q7"
+        private const val KEY_ROOM_AIR_ABS = "spatial_room_air_abs_q7"
+        private const val KEY_ROOM_LISTENER_OFF_X = "spatial_room_listener_off_x_q7"
+        private const val KEY_EARLY_REFL_HRTF = "spatial_early_refl_hrtf_q7"
+        private const val KEY_DOPPLER_ENABLED = "spatial_doppler_enabled_q7"
         private const val KEY_BASS_ANCHOR = "spatial_bass_anchor"
         private const val KEY_EQ_ENABLED = "eq_enabled"
         private const val KEY_EQ_BAND_GAINS = "eq_band_gains_db"

@@ -4,9 +4,11 @@
 #include "HeadTracker.h"
 #include "HrirRenderWorker.h"
 #include "HrtfDatabase.h"
+#include "RoomEngine.h"
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <memory>
 #include <mutex>
 #ifdef __ANDROID__
 #include <android/asset_manager.h>
@@ -170,9 +172,24 @@ public:
     void setStereoSpreadDeg(float spreadDeg);
     // 0 = Dry (anechoic), 1 = Studio (4-tap externalizer, default), 2 = Hall (spacious diffused room)
     void setRoomMode(int mode);
-    // Fine-tune 4-tap Room Externalizer delay scale (0.5x .. 2.2x) and wall brightness/damping (0.15 .. 0.60)
+    // Fine-tune legacy Room Externalizer delay scale (0.5x .. 2.2x) and wall brightness/damping (0.15 .. 0.60)
     void setRoomSize(float sizeScale);
     void setRoomDamping(float dampingAlpha);
+
+    // Q7 Stage 0: Full acoustic Room Engine API (6-wall IS + 16-line Hadamard FDN + ISO 9613-1 air absorption)
+    void setRoomParams(const RoomParams& params);
+    void setRoomPreset(RoomPreset preset);
+    void setWallMaterial(WallMaterial material);
+    void setRoomRt60(float rt60Seconds);
+    void setRoomSizeMeters(float sizeMeters);
+    void setRoomMixTimeMs(float mixTimeMs);
+    void setRoomWallDamping3Band(float low, float mid, float high);
+    void setRoomDryWet(float dryWetRatio);
+    void setRoomAirAbsorption(float hfAirAbsorption);
+    void setRoomListenerOffset(float offsetXNorm, float offsetZNorm);
+    void setEarlyReflectionHrtfEnabled(bool enabled);
+    RoomParams getRoomParams() const;
+    const RoomEngine* getRoomEngine() const { return mRoomEngine.get(); }
     // Sub-bass (< 100 Hz) stereo anchor (OFF by default) so deep bass stays centered while >100 Hz orbits in 3D
     void setBassAnchorEnabled(bool enabled);
     void notifyOutputDeviceType(int type);
@@ -232,6 +249,7 @@ private:
     void prepareBuffers(int maxBlockSize, int sampleRate);
     void initFadeRamps();
     void renderInitialSlotOffAudioThread(bool isDatasetSwap);
+    void notifyRoomParamsChanged();
     void configureElevationFilters(int sampleRate);
     void resetFilterStates();
 
@@ -248,6 +266,7 @@ private:
     // Off-thread HRIR synthesis worker + 3-slot atomic triple buffer (Q1)
     HrirRenderWorker mHrirWorker;
     HeadTracker mHeadTracker;
+    std::unique_ptr<RoomEngine> mRoomEngine;
     int mAudioWorkerSlotIdx = 2;
     const HrirRenderWorker::HrirRenderSlot* mActiveSlotPtr = nullptr;
 
@@ -324,6 +343,24 @@ private:
     std::atomic<int> mRoomMode{1};
     std::atomic<float> mRoomSizeScale{1.0f};
     std::atomic<float> mRoomDampingAlpha{0.34f};
+    std::atomic<float> mRoomRt60{0.8f};
+    std::atomic<float> mRoomSizeMeters{5.5f};
+    std::atomic<float> mRoomMixTimeMs{30.0f};
+    std::atomic<float> mRoomDampLow{0.10f};
+    std::atomic<float> mRoomDampMid{0.15f};
+    std::atomic<float> mRoomDampHigh{0.20f};
+    std::atomic<float> mRoomDryWet{0.24f};
+    std::atomic<float> mRoomHfAir{0.0f};
+    std::atomic<float> mRoomListenerOffX{0.0f};
+    std::atomic<float> mRoomListenerOffZ{0.0f};
+    std::atomic<bool> mRoomEarlyHrtf{false};
+    std::atomic<bool> mRoomDistCoupled{true};
+    std::atomic<uint32_t> mRoomParamGen{1};
+    uint32_t mLastRoomParamGen = 0;
+    float mLastRoomSrcX = 0.0f;
+    float mLastRoomSrcY = 0.0f;
+    float mLastRoomSrcZ = -1.5f;
+    float mLastRoomDist = 1.5f;
     std::atomic<bool> mBassAnchor{false};
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
@@ -351,14 +388,10 @@ private:
     float mShoulderLpL = 0.0f;
     float mShoulderLpR = 0.0f;
 
-    // Smooth per-sample state for click-free elevation, room externalizer, Bass Anchor & mode transitions
+    // Smooth per-sample state for click-free elevation, Bass Anchor & mode transitions
     float mElevSmoothCoeff = 0.0007f;
     float mSmoothedElevNorm = 0.0f;
     float mSmoothedEnhMix = 0.0f;
-    float mSmoothedRoomWet = 0.24f;
-    float mSmoothedRoomFb = 0.10f;
-    float mSmoothedRoomScale = 1.0f;
-    float mSmoothedRoomDamp = 0.34f;
     float mSmoothedSideMix = 0.0f;
     float mSmoothedKemarChar = 1.0f;
     float mSmoothedPinnaEnhance = 0.25f;

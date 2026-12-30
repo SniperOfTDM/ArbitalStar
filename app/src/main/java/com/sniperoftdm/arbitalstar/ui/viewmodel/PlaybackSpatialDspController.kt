@@ -7,7 +7,9 @@ import com.sniperoftdm.arbitalstar.app.CommunitySoundstagePreset
 import com.sniperoftdm.arbitalstar.app.DemoTrackGenerator
 import com.sniperoftdm.arbitalstar.app.HrtfDataset
 import com.sniperoftdm.arbitalstar.app.HrtfEarProfile
+import com.sniperoftdm.arbitalstar.app.RoomEnginePreset
 import com.sniperoftdm.arbitalstar.app.SpatialRoomMode
+import com.sniperoftdm.arbitalstar.app.WallMaterialPreset
 import com.sniperoftdm.arbitalstar.engine.GeneratorConfig
 import com.sniperoftdm.arbitalstar.engine.LoopBehavior
 import com.sniperoftdm.arbitalstar.engine.PositionMode
@@ -63,6 +65,18 @@ internal class PlaybackSpatialDspController(
         spatialEngine.setRoomMode(initialSettings.spatialRoomMode.nativeIndex)
         spatialEngine.setRoomSize(initialSettings.roomSize)
         spatialEngine.setRoomDamping(initialSettings.roomDamping)
+        spatialEngine.setRoomRt60(initialSettings.roomRt60Sec)
+        spatialEngine.setRoomSizeMeters(initialSettings.roomSizeMeters)
+        spatialEngine.setRoomMixTimeMs(initialSettings.roomMixTimeMs)
+        spatialEngine.setRoomWallDamping3Band(
+            initialSettings.wallDampingLow,
+            initialSettings.wallDampingMid,
+            initialSettings.wallDampingHigh
+        )
+        spatialEngine.setRoomDryWet(initialSettings.roomDryWetRatio)
+        spatialEngine.setRoomAirAbsorption(initialSettings.roomAirAbsorption)
+        spatialEngine.setRoomListenerOffset(initialSettings.roomListenerOffsetX, 0f)
+        spatialEngine.setEarlyReflectionHrtfEnabled(initialSettings.earlyReflectionHrtf)
         spatialEngine.setBassAnchorEnabled(initialSettings.bassAnchorEnabled)
         spatialEngine.setEqEnabled(initialSettings.eqEnabled)
         initialSettings.eqBandGainsDb.forEachIndexed { idx, gain ->
@@ -140,6 +154,64 @@ internal class PlaybackSpatialDspController(
     fun setRoomDamping(damping: Float) {
         settingsStore.setRoomDamping(damping)
         spatialEngine.setRoomDamping(damping)
+    }
+
+    fun setRoomPreset(preset: RoomEnginePreset) {
+        settingsStore.setRoomPreset(preset)
+        if (preset != RoomEnginePreset.CUSTOM) {
+            spatialEngine.setRoomPreset(preset.nativeIndex)
+        }
+    }
+
+    fun setWallMaterial(material: WallMaterialPreset) {
+        settingsStore.setWallMaterial(material)
+        if (material != WallMaterialPreset.CUSTOM) {
+            spatialEngine.setWallMaterial(material.nativeIndex)
+        }
+    }
+
+    fun setRoomRt60Sec(rt60: Float) {
+        settingsStore.setRoomRt60Sec(rt60)
+        spatialEngine.setRoomRt60(rt60)
+    }
+
+    fun setRoomSizeMeters(meters: Float) {
+        settingsStore.setRoomSizeMeters(meters)
+        spatialEngine.setRoomSizeMeters(meters)
+    }
+
+    fun setRoomMixTimeMs(mixMs: Float) {
+        settingsStore.setRoomMixTimeMs(mixMs)
+        spatialEngine.setRoomMixTimeMs(mixMs)
+    }
+
+    fun setWallDamping3Band(low: Float, mid: Float, high: Float) {
+        settingsStore.setWallDamping3Band(low, mid, high)
+        spatialEngine.setRoomWallDamping3Band(low, mid, high)
+    }
+
+    fun setRoomDryWetRatio(ratio: Float) {
+        settingsStore.setRoomDryWetRatio(ratio)
+        spatialEngine.setRoomDryWet(ratio)
+    }
+
+    fun setRoomAirAbsorption(airAbs: Float) {
+        settingsStore.setRoomAirAbsorption(airAbs)
+        spatialEngine.setRoomAirAbsorption(airAbs)
+    }
+
+    fun setRoomListenerOffsetX(offsetX: Float) {
+        settingsStore.setRoomListenerOffsetX(offsetX)
+        spatialEngine.setRoomListenerOffset(offsetX, 0f)
+    }
+
+    fun setEarlyReflectionHrtf(enabled: Boolean) {
+        settingsStore.setEarlyReflectionHrtf(enabled)
+        spatialEngine.setEarlyReflectionHrtfEnabled(enabled)
+    }
+
+    fun setDopplerEnabled(enabled: Boolean) {
+        settingsStore.setDopplerEnabled(enabled)
     }
 
     fun setBassAnchorEnabled(enabled: Boolean) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,10 +29,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sniperoftdm.arbitalstar.app.RoomEnginePreset
+import com.sniperoftdm.arbitalstar.app.WallMaterialPreset
+import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClaySlider
+import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
+import com.sniperoftdm.arbitalstar.ui.common.edgeFadedHorizontalScroll
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 @Immutable
@@ -40,7 +49,20 @@ internal data class ProAcousticTunerValues(
     val elevationDeg: Float,
     val stereoSpreadDeg: Float,
     val roomSize: Float,
-    val roomDamping: Float
+    val roomDamping: Float,
+    val roomPreset: RoomEnginePreset = RoomEnginePreset.SMALL_ROOM,
+    val roomRt60Sec: Float = 0.8f,
+    val roomSizeMeters: Float = 5.5f,
+    val roomMixTimeMs: Float = 30f,
+    val wallMaterial: WallMaterialPreset = WallMaterialPreset.WOOD,
+    val wallDampingLow: Float = 0.10f,
+    val wallDampingMid: Float = 0.15f,
+    val wallDampingHigh: Float = 0.20f,
+    val roomDryWetRatio: Float = 0.24f,
+    val roomAirAbsorption: Float = 0.0f,
+    val roomListenerOffsetX: Float = 0.0f,
+    val earlyReflectionHrtf: Boolean = false,
+    val dopplerEnabled: Boolean = false
 )
 
 @Composable
@@ -55,7 +77,18 @@ internal fun ProAcousticTunerCard(
     onSetElevation: (Float) -> Unit,
     onSetStereoSpreadDeg: (Float) -> Unit,
     onSetRoomSize: (Float) -> Unit,
-    onSetRoomDamping: (Float) -> Unit
+    onSetRoomDamping: (Float) -> Unit,
+    onSelectRoomPreset: (RoomEnginePreset) -> Unit = {},
+    onSelectWallMaterial: (WallMaterialPreset) -> Unit = {},
+    onSetRoomRt60: (Float) -> Unit = {},
+    onSetRoomSizeMeters: (Float) -> Unit = {},
+    onSetRoomMixTimeMs: (Float) -> Unit = {},
+    onSetWallDamping3Band: (Float, Float, Float) -> Unit = { _, _, _ -> },
+    onSetRoomDryWet: (Float) -> Unit = {},
+    onSetRoomAirAbsorption: (Float) -> Unit = {},
+    onSetRoomListenerOffsetX: (Float) -> Unit = {},
+    onSetEarlyReflectionHrtf: (Boolean) -> Unit = {},
+    onSetDopplerEnabled: (Boolean) -> Unit = {}
 ) {
     GlassCard(
         modifier = Modifier
@@ -65,7 +98,6 @@ internal fun ProAcousticTunerCard(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 13.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Collapsible Pro Acoustic Tuner: Virtual Speaker Width, Room Size, Wall Damping & Bass Anchor
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -76,7 +108,7 @@ internal fun ProAcousticTunerCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "PRO ACOUSTIC TUNER · WIDTH, ROOM, BASS & FINE COORDS",
+                    text = "PRO ACOUSTIC TUNER · ROOM ENGINE, WIDTH & COORDS",
                     color = GlassClayTokens.TextMuted,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -95,156 +127,308 @@ internal fun ProAcousticTunerCard(
                 enter = fadeIn(tween(180)) + expandVertically(),
                 exit = fadeOut(tween(140)) + shrinkVertically()
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Distance",
-                                color = GlassClayTokens.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "%.1f m".format(values.distanceM),
-                                color = GlassClayTokens.TextSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // --- Position & Speaker Width ---
+                    TunerSliderRow(
+                        label = "Distance",
+                        valueLabel = "%.1f m".format(values.distanceM),
+                        value = values.distanceM,
+                        valueRange = SpatialViewModel.MIN_DISTANCE_M..SpatialViewModel.MAX_DISTANCE_M,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        onValueChange = onSetDistance
+                    )
+
+                    val elInt = values.elevationDeg.roundToInt()
+                    TunerSliderRow(
+                        label = "Elevation",
+                        valueLabel = "${if (elInt > 0) "+" else ""}$elInt°",
+                        value = values.elevationDeg,
+                        valueRange = SpatialViewModel.MIN_ELEVATION..SpatialViewModel.MAX_ELEVATION,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        snapZeroThreshold = 2.5f,
+                        onValueChange = onSetElevation
+                    )
+
+                    TunerSliderRow(
+                        label = "Virtual Speaker Width",
+                        valueLabel = if (values.stereoSpreadDeg < 1f) "Point 8D (0°)" else "±${values.stereoSpreadDeg.roundToInt()}°",
+                        value = values.stereoSpreadDeg,
+                        valueRange = 0f..60f,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        onValueChange = onSetStereoSpreadDeg
+                    )
+
+                    // --- Room Engine Presets (6 presets) ---
+                    Text(
+                        text = "ROOM ACOUSTICS ENGINE (6-WALL IS + 16-LINE FDN)",
+                        color = GlassClayTokens.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .edgeFadedHorizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        RoomEnginePreset.entries.forEach { preset ->
+                            val selected = values.roomPreset == preset
+                            ClayButton(
+                                onClick = { if (isHrtfEnabled) onSelectRoomPreset(preset) },
+                                isAccent = selected,
+                                cornerRadius = if (selected) 12.dp else 999.dp,
+                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = preset.label,
+                                    color = if (selected) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
-                        ClaySlider(
-                            value = values.distanceM,
-                            onValueChange = onSetDistance,
-                            valueRange = SpatialViewModel.MIN_DISTANCE_M..SpatialViewModel.MAX_DISTANCE_M,
+                    }
+
+                    // --- RT60 (log scale 0.2 .. 8.0 s) ---
+                    val rt60LogPos = (ln((values.roomRt60Sec.coerceIn(0.2f, 8.0f) / 0.2f).toDouble()) / ln(40.0)).toFloat().coerceIn(0f, 1f)
+                    TunerSliderRow(
+                        label = "RT60 Decay",
+                        valueLabel = "%.2f s".format(values.roomRt60Sec),
+                        value = rt60LogPos,
+                        valueRange = 0f..1f,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        onValueChange = { t ->
+                            val sec = (0.2 * 40.0.pow(t.toDouble())).toFloat().coerceIn(0.2f, 8.0f)
+                            onSetRoomRt60(sec)
+                        }
+                    )
+
+                    // --- Room Size (2 .. 40 m) ---
+                    TunerSliderRow(
+                        label = "Room Size",
+                        valueLabel = "%.1f m".format(values.roomSizeMeters),
+                        value = values.roomSizeMeters,
+                        valueRange = 2.0f..40.0f,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        onValueChange = { m ->
+                            onSetRoomSizeMeters(m)
+                            onSetRoomSize((m / 5.5f).coerceIn(0.50f, 2.20f))
+                        }
+                    )
+
+                    // --- Mix Time (10 .. 120 ms) ---
+                    TunerSliderRow(
+                        label = "Early / Late Mix Time",
+                        valueLabel = "${values.roomMixTimeMs.roundToInt()} ms",
+                        value = values.roomMixTimeMs,
+                        valueRange = 10f..120f,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        onValueChange = onSetRoomMixTimeMs
+                    )
+
+                    // --- Dry / Wet (0 .. 100%, distance-coupled) ---
+                    TunerSliderRow(
+                        label = "Room Dry / Wet",
+                        valueLabel = "${(values.roomDryWetRatio * 100f).roundToInt()}%",
+                        value = values.roomDryWetRatio,
+                        valueRange = 0f..1f,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        onValueChange = onSetRoomDryWet
+                    )
+
+                    // --- Air Absorption (0 .. 100%) ---
+                    TunerSliderRow(
+                        label = "HF Air Absorption",
+                        valueLabel = "${(values.roomAirAbsorption * 100f).roundToInt()}%",
+                        value = values.roomAirAbsorption,
+                        valueRange = 0f..1f,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        onValueChange = onSetRoomAirAbsorption
+                    )
+
+                    // --- Wall Material Selector + 3-Band Damping ---
+                    Text(
+                        text = "WALL MATERIAL",
+                        color = GlassClayTokens.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .edgeFadedHorizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        WallMaterialPreset.entries.forEach { mat ->
+                            val selected = values.wallMaterial == mat
+                            ClayButton(
+                                onClick = { if (isHrtfEnabled) onSelectWallMaterial(mat) },
+                                isAccent = selected,
+                                cornerRadius = if (selected) 12.dp else 999.dp,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = mat.label,
+                                    color = if (selected) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    if (values.wallMaterial == WallMaterialPreset.CUSTOM) {
+                        TunerSliderRow(
+                            label = "Wall Damping Low (<250 Hz)",
+                            valueLabel = "${(values.wallDampingLow * 100f).roundToInt()}%",
+                            value = values.wallDampingLow,
+                            valueRange = 0f..1f,
                             enabled = isHrtfEnabled,
-                            accentColor = accent
+                            accent = accent,
+                            onValueChange = { onSetWallDamping3Band(it, values.wallDampingMid, values.wallDampingHigh) }
+                        )
+                        TunerSliderRow(
+                            label = "Wall Damping Mid (250 Hz–2 kHz)",
+                            valueLabel = "${(values.wallDampingMid * 100f).roundToInt()}%",
+                            value = values.wallDampingMid,
+                            valueRange = 0f..1f,
+                            enabled = isHrtfEnabled,
+                            accent = accent,
+                            onValueChange = { onSetWallDamping3Band(values.wallDampingLow, it, values.wallDampingHigh) }
+                        )
+                        TunerSliderRow(
+                            label = "Wall Damping High (>2 kHz)",
+                            valueLabel = "${(values.wallDampingHigh * 100f).roundToInt()}%",
+                            value = values.wallDampingHigh,
+                            valueRange = 0f..1f,
+                            enabled = isHrtfEnabled,
+                            accent = accent,
+                            onValueChange = {
+                                onSetWallDamping3Band(values.wallDampingLow, values.wallDampingMid, it)
+                                onSetRoomDamping((0.60f - it * 0.45f).coerceIn(0.15f, 0.60f))
+                            }
                         )
                     }
 
-                    Column {
-                        val elInt = values.elevationDeg.roundToInt()
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Elevation",
-                                color = GlassClayTokens.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "${if (elInt > 0) "+" else ""}$elInt°",
-                                color = GlassClayTokens.TextSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        ClaySlider(
-                            value = values.elevationDeg,
-                            onValueChange = onSetElevation,
-                            valueRange = SpatialViewModel.MIN_ELEVATION..SpatialViewModel.MAX_ELEVATION,
-                            enabled = isHrtfEnabled,
-                            accentColor = accent,
-                            snapZeroThreshold = 2.5f
-                        )
+                    // --- Listener Offset (-40% .. +40% asymmetric room position) ---
+                    val offPct = (values.roomListenerOffsetX * 100f).roundToInt()
+                    val offLabel = when {
+                        abs(offPct) <= 2 -> "Center"
+                        offPct < 0 -> "${-offPct}% Left Wall"
+                        else -> "${offPct}% Right Wall"
                     }
+                    TunerSliderRow(
+                        label = "Listener Room Offset",
+                        valueLabel = offLabel,
+                        value = values.roomListenerOffsetX,
+                        valueRange = -0.40f..0.40f,
+                        enabled = isHrtfEnabled,
+                        accent = accent,
+                        snapZeroThreshold = 0.03f,
+                        onValueChange = onSetRoomListenerOffsetX
+                    )
 
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Virtual Speaker Width",
-                                color = GlassClayTokens.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (values.stereoSpreadDeg < 1f) "Point 8D (0°)" else "±${values.stereoSpreadDeg.roundToInt()}°",
-                                color = GlassClayTokens.TextSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        ClaySlider(
-                            value = values.stereoSpreadDeg,
-                            onValueChange = onSetStereoSpreadDeg,
-                            valueRange = 0f..60f,
-                            enabled = isHrtfEnabled,
-                            accentColor = accent
-                        )
-                    }
-
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Room Size",
-                                color = GlassClayTokens.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "%.2fx".format(values.roomSize),
-                                color = GlassClayTokens.TextSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        ClaySlider(
-                            value = values.roomSize,
-                            onValueChange = onSetRoomSize,
-                            valueRange = 0.50f..2.20f,
-                            enabled = isHrtfEnabled,
-                            accentColor = accent
-                        )
-                    }
-
-                    Column {
-                        val wallLabel = when {
-                            values.roomDamping < 0.25f -> "Dark Velvet"
-                            values.roomDamping < 0.42f -> "Warm Wood"
-                            else -> "Bright Glass"
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Wall Brightness",
-                                color = GlassClayTokens.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = wallLabel,
-                                color = GlassClayTokens.TextSecondary,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        ClaySlider(
-                            value = values.roomDamping,
-                            onValueChange = onSetRoomDamping,
-                            valueRange = 0.15f..0.60f,
-                            enabled = isHrtfEnabled,
-                            accentColor = accent
-                        )
-                    }
+                    // --- Toggles: Early Reflection HRTF & Doppler ---
+                    TunerToggleRow(
+                        label = "Early Reflection HRTF",
+                        subtitle = "Spatialize each of the 6 walls via worker HRIR",
+                        checked = values.earlyReflectionHrtf,
+                        onCheckedChange = onSetEarlyReflectionHrtf
+                    )
+                    TunerToggleRow(
+                        label = "Doppler Shift (Flight Paths)",
+                        subtitle = "Velocity-coupled pitch shift on moving 3D paths",
+                        checked = values.dopplerEnabled,
+                        onCheckedChange = onSetDopplerEnabled
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TunerSliderRow(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    accent: Color,
+    snapZeroThreshold: Float = 0f,
+    onValueChange: (Float) -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = label,
+                color = GlassClayTokens.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = valueLabel,
+                color = GlassClayTokens.TextSecondary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        ClaySlider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            enabled = enabled,
+            accentColor = accent,
+            snapZeroThreshold = snapZeroThreshold
+        )
+    }
+}
+
+@Composable
+private fun TunerToggleRow(
+    label: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(
+                text = label,
+                color = GlassClayTokens.TextSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = subtitle,
+                color = GlassClayTokens.TextMuted,
+                fontSize = 10.5.sp
+            )
+        }
+        ClayToggleSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            contentDescription = label
+        )
     }
 }
 

@@ -409,6 +409,110 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomDamping(JNIEn
 }
 
 JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomPreset(JNIEnv*, jobject, jint presetIndex) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        int clamped = std::clamp(static_cast<int>(presetIndex), 0, 5);
+        player->getSpatializerNode()->setRoomPreset(static_cast<arbiter::RoomPreset>(clamped));
+    }
+    JNI_CATCH_VOID("setRoomPreset")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setWallMaterial(JNIEnv*, jobject, jint materialIndex) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        int clamped = std::clamp(static_cast<int>(materialIndex), 0, 5);
+        player->getSpatializerNode()->setWallMaterial(static_cast<arbiter::WallMaterial>(clamped));
+    }
+    JNI_CATCH_VOID("setWallMaterial")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomRt60(JNIEnv*, jobject, jfloat rt60Seconds) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setRoomRt60(rt60Seconds);
+    }
+    JNI_CATCH_VOID("setRoomRt60")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomSizeMeters(JNIEnv*, jobject, jfloat sizeMeters) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setRoomSizeMeters(sizeMeters);
+    }
+    JNI_CATCH_VOID("setRoomSizeMeters")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomMixTimeMs(JNIEnv*, jobject, jfloat mixTimeMs) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setRoomMixTimeMs(mixTimeMs);
+    }
+    JNI_CATCH_VOID("setRoomMixTimeMs")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomWallDamping3Band(
+        JNIEnv*, jobject, jfloat low, jfloat mid, jfloat high) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setRoomWallDamping3Band(low, mid, high);
+    }
+    JNI_CATCH_VOID("setRoomWallDamping3Band")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomDryWet(JNIEnv*, jobject, jfloat dryWetRatio) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setRoomDryWet(dryWetRatio);
+    }
+    JNI_CATCH_VOID("setRoomDryWet")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomAirAbsorption(JNIEnv*, jobject, jfloat hfAirAbsorption) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setRoomAirAbsorption(hfAirAbsorption);
+    }
+    JNI_CATCH_VOID("setRoomAirAbsorption")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setRoomListenerOffset(
+        JNIEnv*, jobject, jfloat offsetXNorm, jfloat offsetZNorm) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setRoomListenerOffset(offsetXNorm, offsetZNorm);
+    }
+    JNI_CATCH_VOID("setRoomListenerOffset")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setEarlyReflectionHrtfEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setEarlyReflectionHrtfEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setEarlyReflectionHrtfEnabled")
+}
+
+JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setBassAnchorEnabled(JNIEnv*, jobject, jboolean enabled) {
     JNI_TRY
     auto player = acquirePlayer();

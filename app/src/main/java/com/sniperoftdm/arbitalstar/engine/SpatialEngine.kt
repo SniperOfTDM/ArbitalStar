@@ -73,6 +73,16 @@ interface SpatialEngine {
     fun setRoomMode(roomMode: Int)
     fun setRoomSize(sizeScale: Float)
     fun setRoomDamping(dampingAlpha: Float)
+    fun setRoomPreset(presetIndex: Int) = Unit
+    fun setWallMaterial(materialIndex: Int) = Unit
+    fun setRoomRt60(rt60Seconds: Float) = Unit
+    fun setRoomSizeMeters(sizeMeters: Float) = Unit
+    fun setRoomMixTimeMs(mixTimeMs: Float) = Unit
+    fun setRoomWallDamping3Band(low: Float, mid: Float, high: Float) = Unit
+    fun setRoomDryWet(dryWetRatio: Float) = Unit
+    fun setRoomAirAbsorption(hfAirAbsorption: Float) = Unit
+    fun setRoomListenerOffset(offsetXNorm: Float, offsetZNorm: Float) = Unit
+    fun setEarlyReflectionHrtfEnabled(enabled: Boolean) = Unit
     fun setBassAnchorEnabled(enabled: Boolean)
     fun loadExternalHrtfFile(path: String): Boolean
     fun useBuiltInHrtf()

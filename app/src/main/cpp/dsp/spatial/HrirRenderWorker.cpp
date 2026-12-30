@@ -43,14 +43,17 @@ HrirRenderWorker::~HrirRenderWorker() {
 void HrirRenderWorker::start(const HrtfDatabase* dbs,
                              const std::atomic<bool>* slotLoaded,
                              int numDbSlots,
-                             std::mutex* dbMutex) {
+                             std::mutex* dbMutex,
+                             RoomEngine* roomEngine) {
     if (mRunning.load(std::memory_order_acquire)) {
+        mRoomEngine = roomEngine;
         return;
     }
     mDbs = dbs;
     mSlotLoaded = slotLoaded;
     mNumDbSlots = numDbSlots;
     mDbMutex = dbMutex;
+    mRoomEngine = roomEngine;
     mStopRequested.store(false, std::memory_order_release);
     mThreadStarted.store(false, std::memory_order_release);
     mRunning.store(true, std::memory_order_release);
@@ -127,9 +130,11 @@ bool HrirRenderWorker::readLatestTarget(TargetParams& outParams, uint64_t& outGe
 void HrirRenderWorker::renderImmediateOffAudioThread(const TargetParams& params) {
     std::lock_guard<std::mutex> serLock(mRenderSerializeMutex);
     renderIntoSlot(params, mSlots[mWorkerSlot], false);
-    mSlots[mWorkerSlot].gen = mLastRenderedGen.load(std::memory_order_acquire);
-    mWorkerSlot = mMailboxSlot.exchange(mWorkerSlot, std::memory_order_acq_rel);
-    mMailboxFresh.store(true, std::memory_order_release);
+    if (params.updateHrir) {
+        mSlots[mWorkerSlot].gen = mLastRenderedGen.load(std::memory_order_acquire);
+        mWorkerSlot = mMailboxSlot.exchange(mWorkerSlot, std::memory_order_acq_rel);
+        mMailboxFresh.store(true, std::memory_order_release);
+    }
 }
 
 void HrirRenderWorker::waitUntilIdleForBench() {
@@ -184,6 +189,18 @@ void HrirRenderWorker::renderIntoSlot(const TargetParams& params, HrirRenderSlot
 
         const HrtfDatabase& db = mDbs[useSlot];
         const int sr = std::max(8000, params.sampleRate);
+
+        // Q7 Stage 0: Off-thread RoomEngine state precompute (6-wall IS + 16-line FDN + ISO 9613-1 air abs)
+        if (params.updateRoom && mRoomEngine) {
+            const HrtfDatabase* wallDb = params.roomParams.earlyReflectionHrtf ? &db : nullptr;
+            mRoomEngine->recomputeAndPublishOffAudioThread(
+                params.roomParams, params.srcX, params.srcY, params.srcZ, sr, wallDb);
+        }
+
+        if (!params.updateHrir) {
+            return;
+        }
+
         const float pinnaScale = std::clamp(params.pinnaScale, 0.80f, 1.25f);
         const int dbIrLen = std::clamp(static_cast<int>(db.getIrLength()), 32, kMaxIrLength);
         const double dbSr = static_cast<double>(std::max<uint32_t>(8000, db.getSampleRate()));
@@ -301,9 +318,11 @@ void HrirRenderWorker::workerLoop() {
             if (readLatestTarget(params, readGen)) {
                 std::lock_guard<std::mutex> serLock(mRenderSerializeMutex);
                 renderIntoSlot(params, mSlots[mWorkerSlot], true);
-                mSlots[mWorkerSlot].gen = readGen;
-                mWorkerSlot = mMailboxSlot.exchange(mWorkerSlot, std::memory_order_acq_rel);
-                mMailboxFresh.store(true, std::memory_order_release);
+                if (params.updateHrir) {
+                    mSlots[mWorkerSlot].gen = readGen;
+                    mWorkerSlot = mMailboxSlot.exchange(mWorkerSlot, std::memory_order_acq_rel);
+                    mMailboxFresh.store(true, std::memory_order_release);
+                }
                 lastGen = readGen;
                 mLastRenderedGen.store(lastGen, std::memory_order_release);
                 if (mIdleWaiters.load(std::memory_order_acquire) > 0) {
