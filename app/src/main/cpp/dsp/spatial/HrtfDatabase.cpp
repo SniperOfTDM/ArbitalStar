@@ -360,11 +360,14 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
         return;
     }
 
-    // Linearly resample HRIR taps when track plays at 44.1/96 kHz or pinna-scaled (0.80..1.25).
-    // Preserve broadband energy across pinna scales using sqrt(pinna) * (srcSr/dstSr) so 0.80x and 1.25x stay balanced.
+    // Q3.3: Compute exact resampled output tap count without truncating upsampled tails or over-zero-padding.
+    const int validOutTaps = std::min(
+        irLength,
+        std::max(1, static_cast<int>(std::ceil(static_cast<double>(srcLen) * (static_cast<double>(dstSr) / static_cast<double>(srcSr)) / static_cast<double>(clampedPinna))))
+    );
     const float srScale = srcSr / dstSr;
     const float gainNorm = srScale * std::sqrt(clampedPinna);
-    for (int i = 0; i < irLength; ++i) {
+    for (int i = 0; i < validOutTaps; ++i) {
         float srcPos = static_cast<float>(i) * rateRatio;
         int idx0 = static_cast<int>(srcPos);
         if (idx0 < 0 || idx0 >= srcMaxIdx) {
@@ -387,6 +390,10 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
         }
         outLeftIr[i] = (l0 + (l1 - l0) * frac) * gainNorm;
         outRightIr[i] = (r0 + (r1 - r0) * frac) * gainNorm;
+    }
+    if (validOutTaps < irLength) {
+        std::memset(outLeftIr + validOutTaps, 0, static_cast<size_t>(irLength - validOutTaps) * sizeof(float));
+        std::memset(outRightIr + validOutTaps, 0, static_cast<size_t>(irLength - validOutTaps) * sizeof(float));
     }
 }
 

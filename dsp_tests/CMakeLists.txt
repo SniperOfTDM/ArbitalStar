@@ -99,3 +99,15 @@ add_executable(test_src_aliasing
 )
 target_include_directories(test_src_aliasing PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/player")
 add_test(NAME test_src_aliasing COMMAND test_src_aliasing)
+
+add_executable(test_hrir_tap_lengths
+    test_hrir_tap_lengths.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_hrir_tap_lengths PRIVATE Threads::Threads)
+target_include_directories(test_hrir_tap_lengths PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_hrir_tap_lengths PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_hrir_tap_lengths COMMAND test_hrir_tap_lengths)

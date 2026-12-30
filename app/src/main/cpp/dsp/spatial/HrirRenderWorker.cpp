@@ -188,16 +188,10 @@ void HrirRenderWorker::renderIntoSlot(const TargetParams& params, HrirRenderSlot
         const int dbIrLen = std::clamp(static_cast<int>(db.getIrLength()), 32, kMaxIrLength);
         const double dbSr = static_cast<double>(std::max<uint32_t>(8000, db.getSampleRate()));
 
-        // Q3-ready tap length calculation: never truncate 96 kHz upsampled tails, never zero-pad 44.1 kHz
+        // Q3.3: Exact output tap count (no zero-padding beyond outTaps at 44.1 kHz, full 512 taps at 96 kHz)
         int outTaps = static_cast<int>(std::ceil(static_cast<double>(dbIrLen) * (static_cast<double>(sr) / dbSr) / static_cast<double>(pinnaScale)));
-        outTaps = std::clamp(outTaps, 64, kMaxIrLength);
-        if (outTaps <= 128) {
-            effTaps = 128;
-        } else if (outTaps <= 256) {
-            effTaps = 256;
-        } else {
-            effTaps = static_cast<uint16_t>(outTaps);
-        }
+        outTaps = std::clamp(outTaps, 32, kMaxIrLength);
+        effTaps = static_cast<uint16_t>(outTaps);
 
         const float spreadDeg = std::clamp(params.spreadDeg, 0.0f, 60.0f);
         const float wideFrac = std::clamp(spreadDeg / 12.0f, 0.0f, 1.0f);

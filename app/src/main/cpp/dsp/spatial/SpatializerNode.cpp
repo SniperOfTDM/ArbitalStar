@@ -205,9 +205,8 @@ void SpatializerNode::renderInitialSlotOffAudioThread(bool isDatasetSwap) {
         const int dbIrLen = std::clamp(static_cast<int>(mHrtfDbs[p.datasetSlot].getIrLength()), 32, kMaxIrLength);
         const double dbSr = static_cast<double>(std::max<uint32_t>(8000, mHrtfDbs[p.datasetSlot].getSampleRate()));
         int outTaps = static_cast<int>(std::ceil(static_cast<double>(dbIrLen) * (static_cast<double>(std::max(8000, p.sampleRate)) / dbSr) / static_cast<double>(std::clamp(p.pinnaScale, 0.80f, 1.25f))));
-        outTaps = std::clamp(outTaps, 64, kMaxIrLength);
-        int effTaps = (outTaps <= 128) ? 128 : ((outTaps <= 256) ? 256 : outTaps);
-        mActiveIrLength.store(effTaps, std::memory_order_relaxed);
+        outTaps = std::clamp(outTaps, 32, kMaxIrLength);
+        mActiveIrLength.store(outTaps, std::memory_order_relaxed);
     }
 }
 
