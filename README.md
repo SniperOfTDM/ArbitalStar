@@ -224,11 +224,12 @@ Everything from file decode to final limiting runs in C++20 (`arbiter` namespace
 
 ### Implementation notes
 
-- **Double-buffered HRTF loading**: [`HrtfDatabase.h`](app/src/main/cpp/dsp/spatial/HrtfDatabase.h) keeps built-in KEMAR and external 128/256-tap `.bin` packs in a double-buffered atomic slot and blends the 4 nearest HRIRs using inverse-distance weighting. No heap allocations happen on the audio thread.
-- **Linear FIR convolution**: `SpatializerNode` mirrors up to 256 history samples into a contiguous 512-float buffer so time-reversed HRIR dot products run without modulo branching, and crossfades smoothly when moving the source or hot-swapping between 128-tap and 256-tap heads.
-- **Bluetooth burst smoothing**: 3D Cartesian coordinates are slewed per sub-block to avoid audible stepping when A2DP sends large callback bursts.
-- **Elevation cues**: Enhanced Elevation adds fixed-pole bandpass cues (`8 kHz` overhead presence and `260 Hz` chest body), an `~0.85 ms` shoulder bounce delay, and early room taps.
-- **Lock-free JNI**: All UI controls write to `std::atomic` fields over JNI. Nothing takes a mutex or allocates inside `onAudioReady`.
+- **Double-buffered HRTF loading & off-thread worker**: [`HrtfDatabase.h`](app/src/main/cpp/dsp/spatial/HrtfDatabase.h) and [`HrirRenderWorker.h`](app/src/main/cpp/dsp/spatial/HrirRenderWorker.h) synthesize time-aligned spherical Delaunay barycentric HRIRs off the audio callback via a wait-free 3-slot triple buffer and O(1) `2°×2°` lookup grid, eliminating comb filtering and audio-thread HRIR work.
+- **Native-rate Oboe & producer SRC**: [`MediaCodecDecoder.cpp`](app/src/main/cpp/player/MediaCodecDecoder.cpp) converts 44.1/96 kHz sources to 48 kHz via a 64-tap Kaiser-windowed polyphase sinc resampler (`AudioResampler.h`, THD+N `< -100 dB`) on the decode thread, allowing Oboe to open at native device rate with `SampleRateConversionQuality::None`.
+- **Linear NEON FIR & micro-fades**: `SpatializerNode` mirrors up to 512 history samples into a contiguous 1024-float buffer for branchless ARM NEON 4-wide FMA dot products, applying precomputed 5.33 ms Hann micro-fades for direction changes and 24 ms raised-cosine crossfades for dataset hot-swaps.
+- **200 Hz quaternion head tracking**: [`HeadTracker.h`](app/src/main/cpp/dsp/spatial/HeadTracker.h) fuses 200 Hz `TYPE_GAME_ROTATION_VECTOR` quaternions with an α-β filter and Oboe output-latency SLERP prediction (disabled automatically on Bluetooth A2DP).
+- **Elevation cues & LR4 Bass Anchor**: Dataset-aware elevation shelving avoids double-counting pinna cues on measured 256-tap HRIR packs, paired with a phase-coherent 4th-order Linkwitz-Riley (LR4) sub-bass crossover and 4-tap early room reflections.
+- **Lock-free JNI & DSP telemetry**: All UI controls write to `std::atomic` fields over JNI. `NativeSpatialEngine.getDspTelemetry()` exposes a 20-float snapshot of callback jitter percentiles (`p50/p95/p99/p99.9/max` µs, overruns), HRIR worker counters, Oboe stream latency/XRuns/rate/buffer metrics, and head-tracking sensor age/prediction offset; `SpatialSensorTracker.getSensorTelemetry()` reports sensor age, rolling update rate, and deadband hits.
 
 ### Measurements and CI checks
 
