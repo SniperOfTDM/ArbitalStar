@@ -9,6 +9,8 @@
 <p>
   <a href="https://github.com/SniperOfTDM/ArbitalStar/releases/latest"><strong>Download APK</strong></a>
   &nbsp;|&nbsp;
+  <a href="#whats-new-in-v156-qp-near-zero-jitter"><strong>What's New</strong></a>
+  &nbsp;|&nbsp;
   <a href="#demo-video"><strong>Watch Demo</strong></a>
   &nbsp;|&nbsp;
   <a href="#interface">Themes</a>
@@ -39,6 +41,16 @@
 ArbitalStar decodes local audio with Android's NDK `AMediaCodec`, runs its own 32-bit float DSP graph at 48 kHz in C++20, and outputs straight through Google Oboe. Headphones are recommended for the 3D binaural stage, though there is a speaker preview toggle if you just want to test the controls.
 
 Download the latest signed APK from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest), or check [`app/src/main/cpp/`](app/src/main/cpp/) if you are mainly here for the native audio code.
+
+## What's New in v1.5.6-qp (Near-Zero Jitter)
+
+The latest [**v1.5.6-qp Quality Pass**](https://github.com/SniperOfTDM/ArbitalStar/releases/tag/v1.5.6-qp) re-engineers the real-time 3D spatial pipeline for **near-zero callback jitter**, comb-free motion, and zero audio-thread HRIR stalls — with zero new bloat or dependencies:
+
+- **Near-zero callback jitter (21.9× lower tail latency)**: Offloaded all HRIR interpolation off Oboe's audio thread to a dedicated `HrirRenderWorker` with a wait-free 3-slot atomic triple buffer, O(1) `2°×2°` lookup grid, ARM NEON 4-wide FMA dot products, and precomputed 5.33 ms Hann micro-fades. Under a continuous 360°/s 3D orbit (256 frames @ 48 kHz), callback **p99.9 dropped from `4,898.8 µs` (91.9% budget, 2 overruns) to `223.2 µs` (4.19% budget, 0 overruns)** with **`0` audio-thread HRIR calls** and **`0` heap allocations**.
+- **Comb-free spherical barycentric HRTF**: Replaced raw `1/d²` kNN blending with minimum-phase onset-aligned Spherical Delaunay barycentric interpolation and 8-tap Kaiser-windowed sinc fractional delay — cutting off-grid comb ripple from **`2.94 dB` to `0.49 dB`**, ITD step p99 from **`96.9 µs` to `8.9 µs`**, and ILD step p99 from **`1.21 dB` to `0.24 dB`**.
+- **Native-rate Oboe (`SRC = None`) + alias-free producer SRC**: Opens Oboe directly at the device's native sample rate with `SampleRateConversionQuality::None`, moving 44.1 / 96 kHz → 48 kHz conversion to a 64-tap Kaiser polyphase sinc resampler on the decode thread (`-111.9 dB` / `-113.6 dB` THD+N, `-137.7 dB` 30 kHz alias rejection) while preserving full resampled HRIR tails up to 512 taps (`236 / 256 / 512`).
+- **200 Hz quaternion head tracking & latency compensation**: Upgraded Gyro Lock from 50 Hz (`0.15°` deadband) to 200 Hz raw unit quaternions (`0.02°` micro-deadband) with native SO(3) α-β smoothing (`0.029°` RMS rest jitter) and Oboe output-latency SLERP prediction (automatically disabled on Bluetooth A2DP).
+- **Acoustic polish & live telemetry**: Added dataset-aware elevation/pinna scaling for measured 256-tap HRIR packs, a phase-coherent 4th-order Linkwitz-Riley (`LR4`) Bass Anchor crossover, optional API 31+ ADPF hint reporting, and lock-free JNI callback jitter telemetry (`p50/p95/p99/p99.9/max`). See [`docs/QUALITY_AUDIT.md`](docs/QUALITY_AUDIT.md) for the complete audit and verification numbers.
 
 ## Demo Video
 
@@ -213,14 +225,14 @@ Everything from file decode to final limiting runs in C++20 (`arbiter` namespace
 
 | Stage | Source | What it does |
 | :--- | :--- | :--- |
-| Decode | [`MediaCodecDecoder.cpp`](app/src/main/cpp/player/MediaCodecDecoder.cpp) | Decodes local tracks via NDK `AMediaCodec` straight to PCM |
+| Decode | [`MediaCodecDecoder.cpp`](app/src/main/cpp/player/MediaCodecDecoder.cpp) | Decodes local tracks via NDK `AMediaCodec` and resamples 44.1 / 96 kHz sources to 48 kHz on the producer thread via 64-tap Kaiser polyphase sinc SRC |
 | Buffer & Speed | [`RingAudioBuffer.cpp`](app/src/main/cpp/player/RingAudioBuffer.cpp) | Wait-free monotonic SPSC ring buffer with an 8,192-frame varispeed resampler cache and dual-slot gapless handoff |
 | Gain | [`GainNode.h`](app/src/main/cpp/dsp/dynamics/GainNode.h) | 15 ms exponentially smoothed master gain and L/R balance |
 | Equalizer | [`EqualizerNode.cpp`](app/src/main/cpp/dsp/eq/EqualizerNode.cpp) | 5-band stereo RBJ peaking biquads (`60`, `230`, `910`, `3600`, `14000 Hz`) updated via an atomic dirty mask |
-| Spatializer | [`SpatializerNode.cpp`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | Dual-source stereo binaural (`0°` to `60°`), 128/256-tap DF-EQ HRTF FIR convolution, optional `<100 Hz` bass anchor, 4-tap early room reflections, pinna scaling, and elevation filters |
+| Spatializer | [`SpatializerNode.cpp`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | Dual-source stereo binaural (`0°` to `60°`), off-thread time-aligned barycentric HRIR worker (up to 512 taps), ARM NEON FMA FIR, 5.33 ms Hann micro-fades, LR4 bass anchor, 4-tap room reflections, and dataset-aware elevation/pinna cues |
 | Normalizer | [`NormalizerNode.h`](app/src/main/cpp/dsp/dynamics/NormalizerNode.h) | Real-time RMS envelope tracker targeting `-13.5 dBFS` with a noise gate and `-7` to `+6.6 dB` bounds |
 | Limiter | [`Limiter.h`](app/src/main/cpp/dsp/dynamics/Limiter.h) | `0.18 ms` attack limiter plus optional Audio Glaze (`18 Hz` HPF, `175 ms` release, `tanh` soft knee) |
-| Output | [`OboeAudioPlayer.cpp`](app/src/main/cpp/player/OboeAudioPlayer.cpp) | Google Oboe `Float32` stream (`Exclusive LowLatency` -> `Shared LowLatency` -> `Shared`) with automatic stream reopen |
+| Output | [`OboeAudioPlayer.cpp`](app/src/main/cpp/player/OboeAudioPlayer.cpp) | Native-rate Google Oboe `Float32` stream (`SRC = None`, `Exclusive LowLatency` -> `Shared LowLatency` -> `Shared`), lock-free callback jitter histogram probe, ADPF hints (API 31+), and automatic stream reopen |
 
 ### Implementation notes
 
@@ -239,9 +251,9 @@ Everything from file decode to final limiting runs in C++20 (`arbiter` namespace
 
 Minimum-phase diffuse-field equalization removes the `+16 dB` ear-canal resonance from raw dummy-head recordings while keeping interaural time and level cues intact. At `+90°` right (48 kHz), built-in MIT KEMAR measures `+729.2 µs` ITD and `+12.1 dB` ILD (`-0.7 dB` at `3 kHz`). The external 256-tap packs in `arbital-extensions` measure `729.2 µs / +17.17 dB` (FABIAN Torso), `791.7 µs / +14.78 dB` (B&K HATS), and `770.8 µs / +13.43 dB` (KU100 Full).
 
-Every commit runs 14 host-side C++20 tests in `dsp_tests/` across three builds:
+Every commit runs 8 host-side C++20 CTest suites in `dsp_tests/` (22 core/hardening unit tests plus 7 quality-gate suites covering HRTF continuity, onset time-alignment, SRC aliasing, HRIR tap lengths, 200 Hz head tracking, zero-alloc worker publish paths, and acoustic polish) across three builds:
 
-1. **Release**: traps global `operator new` on the audio path to verify `0` heap allocations across the 5-node graph, plus `dsp_bench` over 10,000 audio blocks (`0` overruns).
+1. **Release**: traps global `operator new` on the audio path to verify `0` heap allocations across the 5-node graph and off-thread worker publish path, plus bit-deterministic `dsp_bench` over 10,000 audio blocks (`130.9 µs` mean / `2.45%` of budget, `0` overruns) and Scenario A 360°/s orbit (`223.2 µs` p99.9 / `4.19%` of budget, `0` overruns). See [`docs/QUALITY_AUDIT.md`](docs/QUALITY_AUDIT.md) for full benchmark tables.
 2. **ASan + UBSan**: checks memory bounds and undefined behavior.
 3. **TSan**: stresses concurrent UI parameter writes, seek clears, and audio reads.
 
@@ -256,7 +268,8 @@ Most listening checks were done on Apple AirPods Pro 2 over Bluetooth AAC. Becau
 - [x] 5-band RBJ peaking EQ, 36 AutoEQ profiles, 6 soundstage presets, varispeed, RMS normalizer, and Audio Glaze
 - [x] Dual UI modes (Glass-Clay and OLED Liquid Glass), rotary wheel, floating nav bar, Settings Hub, synced lyrics, and persistent waveform bars
 - [x] Split `github` (with in-app GitHub Releases updater) and `fdroid` build flavors
-- [x] 14 host-side C++20 DSP tests with allocation trap, ASan/UBSan/TSan, and callback benchmark in CI
+- [x] Near-zero-jitter 3D audio quality pass (`v1.5.6-qp`): off-thread HRIR worker + atomic triple buffer, time-aligned Spherical Delaunay barycentric HRTF, native-rate Oboe + 64-tap Kaiser producer SRC, 200 Hz quaternion latency-compensated head tracking, ARM NEON FMA, and LR4 Bass Anchor
+- [x] 8 host-side C++20 DSP test suites (22 core/hardening + 7 quality-gate suites) with allocation trap, ASan/UBSan/TSan, and bit-deterministic callback benchmark in CI
 - [ ] AirPods head gestures and dynamic head-tracking spatial audio
 - [ ] Direct on-device `.sofa` loader (no `.bin` pre-conversion)
 - [ ] Parametric EQ with custom bands
@@ -310,9 +323,9 @@ app/src/main/
 │   │   ├── DspChain.h               # Real-time audio node graph
 │   │   ├── dynamics/                # GainNode, NormalizerNode, Limiter + Audio Glaze
 │   │   ├── eq/                      # BiquadFilter and 5-band EqualizerNode
-│   │   └── spatial/                 # HrtfDatabase and SpatializerNode (128/256-tap FIR)
-│   ├── jni/SpatialEngineBridge.cpp  # Lock-free Kotlin <-> C++20 JNI bridge
-│   └── player/                      # MediaCodecDecoder, RingAudioBuffer, OboeAudioPlayer
+│   │   └── spatial/                 # HrtfDatabase, HrirInterpolator, HrirRenderWorker, HeadTracker, SpatializerNode
+│   ├── jni/SpatialEngineBridge.cpp  # Lock-free Kotlin <-> C++20 JNI bridge & DSP telemetry
+│   └── player/                      # MediaCodecDecoder, AudioResampler, RingAudioBuffer, OboeAudioPlayer
 └── java/com/sniperoftdm/arbitalstar/
     ├── app/                         # Settings store, extensions manager, artwork loader, updater
     ├── engine/                      # Spatial engine, flight paths, gyro sensor tracker
