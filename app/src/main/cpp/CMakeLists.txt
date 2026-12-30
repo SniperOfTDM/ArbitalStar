@@ -19,6 +19,7 @@ add_library(
         dsp/spatial/HrirRenderWorker.cpp
         dsp/spatial/RoomEngine.cpp
         dsp/spatial/SpatializerNode.cpp
+        export/OfflineExportEngine.cpp
 )
 
 find_library(mediandk-lib mediandk)
@@ -55,4 +56,5 @@ target_include_directories(
         ${CMAKE_CURRENT_SOURCE_DIR}/player
         ${CMAKE_CURRENT_SOURCE_DIR}/dsp
         ${CMAKE_CURRENT_SOURCE_DIR}/dsp/spatial
+        ${CMAKE_CURRENT_SOURCE_DIR}/export
 )

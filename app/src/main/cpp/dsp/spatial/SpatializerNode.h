@@ -21,6 +21,8 @@
 
 namespace arbiter {
 
+class PartitionedFftConvolver;
+
 struct SphericalCoord {
     float azimuthDeg;
     float elevationDeg;
@@ -275,6 +277,10 @@ public:
     // Non-audio-thread helper for deterministic host benchmarking (waits for worker to publish latest target)
     void waitForWorkerIdleForBench();
 
+    // Q8 Stage 1: Opt-in offline export accelerators (default OFF; live playback path untouched)
+    void setOfflineFftConvolutionEnabled(bool enabled);
+    void setOfflineSyncMode(bool enabled);
+
     float getDistanceGain(float distance) const;
     float getDistanceLowpassAlpha(float distance) const;
 
@@ -471,6 +477,12 @@ private:
 
     float mBypassMix = 0.0f;
     int mBypassCrossfadeFramesTotal = 0;
+
+    // Q8 Stage 1: Opt-in offline export state (never allocated or touched on live playback)
+    struct OfflineFftState;
+    std::unique_ptr<OfflineFftState> mOfflineFft;
+    bool mOfflineFftEnabled = false;
+    bool mOfflineSyncMode = false;
 
     int mSampleRate = 48000;
 };

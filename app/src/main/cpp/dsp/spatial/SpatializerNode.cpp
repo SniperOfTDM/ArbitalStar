@@ -2,6 +2,7 @@
 // See LICENSE at the repository root.
 
 #include "SpatializerNode.h"
+#include "../../export/PartitionedFftConvolver.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -252,6 +253,22 @@ SphericalCoord cartesianToSpherical(float x, float y, float z) {
     return {azimuth, elevation, distance};
 }
 
+struct SpatializerNode::OfflineFftState {
+    PartitionedFftConvolver convolver;
+    PartitionedFftConvolver::KernelSpectra currSpec;
+    PartitionedFftConvolver::KernelSpectra prevSpec;
+    bool currSpecDirty = true;
+    bool prevSpecDirty = true;
+
+    void reset() {
+        convolver.reset();
+        currSpec.valid = false;
+        prevSpec.valid = false;
+        currSpecDirty = true;
+        prevSpecDirty = true;
+    }
+};
+
 SpatializerNode::SpatializerNode() {
     mRoomEngine = std::make_unique<RoomEngine>();
     mPrevRevLL[kMaxIrLength - 1] = 1.0f;
@@ -402,6 +419,9 @@ void SpatializerNode::resetFilterStates() {
     mShoulderLpR = 0.0f;
     if (mRoomEngine) {
         mRoomEngine->reset();
+    }
+    if (mOfflineFft) {
+        mOfflineFft->reset();
     }
     mFadeActive = false;
     mFadePos = 0;
@@ -987,6 +1007,19 @@ void SpatializerNode::waitForWorkerIdleForBench() {
     mHrirWorker.waitUntilIdleForBench();
 }
 
+void SpatializerNode::setOfflineFftConvolutionEnabled(bool enabled) {
+    mOfflineFftEnabled = enabled;
+    if (enabled && !mOfflineFft) {
+        mOfflineFft = std::make_unique<OfflineFftState>();
+    } else if (mOfflineFft) {
+        mOfflineFft->reset();
+    }
+}
+
+void SpatializerNode::setOfflineSyncMode(bool enabled) {
+    mOfflineSyncMode = enabled;
+}
+
 void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
     (void)channels;
     int validSr = (sampleRate > 0) ? sampleRate : 48000;
@@ -1220,9 +1253,15 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
                 std::memcpy(mPrevRevRR.data() + off, prevCurr->revRR.data() + off, static_cast<size_t>(clampedTaps) * sizeof(float));
                 mPrevIrLength = clampedTaps;
             }
+            if (mOfflineFft) {
+                mOfflineFft->prevSpecDirty = true;
+            }
         }
 
         if (const auto* nextSlot = mHrirWorker.tryAcquireLatestAudioThread(mAudioWorkerSlotIdx)) {
+            if (mOfflineFft) {
+                mOfflineFft->currSpecDirty = true;
+            }
             if (!mHrirsInitialized) {
                 mActiveSlotPtr = nextSlot;
                 mPrevIrLength = static_cast<int>(nextSlot->taps);
@@ -1334,7 +1373,11 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         tp.srcY = mSmoothPosY;
         tp.srcZ = mSmoothPosZ;
         tp.roomParams = getRoomParams();
-        mHrirWorker.submitTargetAudioThread(tp);
+        if (mOfflineSyncMode) {
+            mHrirWorker.renderImmediateOffAudioThread(tp);
+        } else {
+            mHrirWorker.submitTargetAudioThread(tp);
+        }
     }
 
     const float distGain = getDistanceGain(target.distance);
@@ -1401,6 +1444,7 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     float roomWetBufR[kMaxSubFrames];
 
     // Stage 1: Dry input sanitization, LR4 Bass Anchor split & pre-HRTF ISO 9613-1 air absorption
+    const bool skipBassXoOffline = mOfflineFftEnabled && (targetBassAnchor == 0.0f) && (mSmoothedBassAnchor < 1e-6f);
     for (int32_t i = 0; i < numFrames; ++i) {
         mSmoothedBassAnchor += smoothCoeff * (targetBassAnchor - mSmoothedBassAnchor);
         mSmoothedSideMix += smoothCoeff * (targetSideMix - mSmoothedSideMix);
@@ -1411,20 +1455,29 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         dryBufL[i] = dryL;
         dryBufR[i] = dryR;
 
-        float subL = 0.0f, hiFeedL = dryL;
-        float subR = 0.0f, hiFeedR = dryR;
-        mSubXoL.process(dryL, subL, hiFeedL);
-        mSubXoR.process(dryR, subR, hiFeedR);
-        const float anchor = mSmoothedBassAnchor;
-        const float feedL = dryL + anchor * (hiFeedL - dryL);
-        const float feedR = dryR + anchor * (hiFeedR - dryR);
+        if (skipBassXoOffline) {
+            subBufL[i] = 0.0f;
+            subBufR[i] = 0.0f;
+            feedBufL[i] = dryL;
+            feedBufR[i] = dryR;
+            sideBuf[i] = (dryL - dryR) * 0.5f;
+            anchorBuf[i] = 0.0f;
+        } else {
+            float subL = 0.0f, hiFeedL = dryL;
+            float subR = 0.0f, hiFeedR = dryR;
+            mSubXoL.process(dryL, subL, hiFeedL);
+            mSubXoR.process(dryR, subR, hiFeedR);
+            const float anchor = mSmoothedBassAnchor;
+            const float feedL = dryL + anchor * (hiFeedL - dryL);
+            const float feedR = dryR + anchor * (hiFeedR - dryR);
 
-        subBufL[i] = subL;
-        subBufR[i] = subR;
-        feedBufL[i] = feedL;
-        feedBufR[i] = feedR;
-        sideBuf[i] = (feedL - feedR) * 0.5f;
-        anchorBuf[i] = anchor;
+            subBufL[i] = subL;
+            subBufR[i] = subR;
+            feedBufL[i] = feedL;
+            feedBufR[i] = feedR;
+            sideBuf[i] = (feedL - feedR) * 0.5f;
+            anchorBuf[i] = anchor;
+        }
         distGainBuf[i] = mSmoothedDistGain;
         sideMixBuf[i] = mSmoothedSideMix;
     }
@@ -1433,7 +1486,40 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         mRoomEngine->processAirAbsorptionBlockAudioThread(feedBufL, feedBufR, numFrames);
     }
 
+    // Q8 Stage 1.2: Optional uniformly-partitioned overlap-save FFT convolution for offline export
+    // (mOfflineFftEnabled is strictly false on live playback; zero impact on live audio callback!)
+    const bool useOfflineFft = mOfflineFftEnabled && mOfflineFft && currSlot && (numFrames == PartitionedFftConvolver::kBlockSize);
+    float fftCurrL[kMaxSubFrames];
+    float fftCurrR[kMaxSubFrames];
+    float fftPrevL[kMaxSubFrames];
+    float fftPrevR[kMaxSubFrames];
+    if (useOfflineFft) {
+        auto& st = *mOfflineFft;
+        if (st.currSpecDirty || !st.currSpec.valid) {
+            st.convolver.prepareReversedKernels(
+                currSlot->revLL.data(), currSlot->revRL.data(),
+                currSlot->revLR.data(), currSlot->revRR.data(),
+                kMaxIrLength, currTaps, st.currSpec
+            );
+            st.currSpecDirty = false;
+        }
+        st.convolver.pushInputBlock(feedBufL, feedBufR);
+        st.convolver.convolveWithSpectra(st.currSpec, fftCurrL, fftCurrR);
+        if (mFadeActive && mActiveFadeRamp) {
+            if (st.prevSpecDirty || !st.prevSpec.valid) {
+                st.convolver.prepareReversedKernels(
+                    mPrevRevLL.data(), mPrevRevRL.data(),
+                    mPrevRevLR.data(), mPrevRevRR.data(),
+                    kMaxIrLength, prevTaps, st.prevSpec
+                );
+                st.prevSpecDirty = false;
+            }
+            st.convolver.convolveWithSpectra(st.prevSpec, fftPrevL, fftPrevR);
+        }
+    }
+
     // Stage 2: Direct-path HRIR FIR convolution, elevation shelving & shoulder bounce
+    const bool skipElevZeroOffline = useOfflineFft && (std::fabs(targetElevNorm) < 1e-6f) && (std::fabs(mSmoothedElevNorm) < 1e-6f);
     for (int32_t i = 0; i < numFrames; ++i) {
         mSmoothedElevNorm += smoothCoeff * (targetElevNorm - mSmoothedElevNorm);
         mSmoothedEnhMix += smoothCoeff * (targetEnhMix - mSmoothedEnhMix);
@@ -1441,50 +1527,34 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         mSmoothedPinnaEnhance += smoothCoeff * (targetPinnaEnhance - mSmoothedPinnaEnhance);
         mSmoothedElevEnhance += smoothCoeff * (targetElevEnhance - mSmoothedElevEnhance);
 
-        const float upFactor = std::max(0.0f, mSmoothedElevNorm);
-        const float downFactor = std::max(0.0f, -mSmoothedElevNorm);
+        const float upFactor = skipElevZeroOffline ? 0.0f : std::max(0.0f, mSmoothedElevNorm);
+        const float downFactor = skipElevZeroOffline ? 0.0f : std::max(0.0f, -mSmoothedElevNorm);
 
         const float maxOverheadAdd = (0.190f + mSmoothedEnhMix * (0.380f - 0.190f)) * mSmoothedElevEnhance;
         const float maxChestAdd = (0.188f + mSmoothedEnhMix * (0.333f - 0.188f)) * mSmoothedElevEnhance;
         const float maxShoulderWet = (0.100f + mSmoothedEnhMix * (0.140f - 0.100f)) * mSmoothedElevEnhance;
         const float maxTorsoShadow = (0.26f + mSmoothedEnhMix * (0.40f - 0.26f)) * mSmoothedElevEnhance;
 
-        const float overheadAdd = maxOverheadAdd * upFactor * std::sqrt(std::max(upFactor, 1e-6f));
+        const float overheadAdd = (upFactor > 0.0f) ? (maxOverheadAdd * upFactor * std::sqrt(std::max(upFactor, 1e-6f))) : 0.0f;
         const float chestAdd = maxChestAdd * downFactor;
         const float shoulderWet = maxShoulderWet * upFactor;
 
-        const float targetShoulderTap = std::clamp(sr * (0.00072f + 0.00023f * upFactor), 8.0f, static_cast<float>(kShoulderDelaySize - 4));
-        mSmoothedShoulderTap += smoothCoeff * (targetShoulderTap - mSmoothedShoulderTap);
-
-        const float feedL = feedBufL[i];
-        const float feedR = feedBufR[i];
-
-        mHistIdx = (mHistIdx + 1) & (kMaxIrLength - 1);
-        mHistL[mHistIdx] = feedL;
-        mHistL[mHistIdx + kMaxIrLength] = feedL;
-        mHistR[mHistIdx] = feedR;
-        mHistR[mHistIdx + kMaxIrLength] = feedR;
-        const float* __restrict histPtrL = &mHistL[mHistIdx + 1];
-        const float* __restrict histPtrR = &mHistR[mHistIdx + 1];
+        if (!skipElevZeroOffline) {
+            const float targetShoulderTap = std::clamp(sr * (0.00072f + 0.00023f * upFactor), 8.0f, static_cast<float>(kShoulderDelaySize - 4));
+            mSmoothedShoulderTap += smoothCoeff * (targetShoulderTap - mSmoothedShoulderTap);
+        }
 
         float outL = 0.0f;
         float outR = 0.0f;
 
-        if (currSlot) {
-            const float currL = convolveIr(histPtrL, currSlot->revLL.data(), kMaxIrLength, currTaps)
-                              + convolveIr(histPtrR, currSlot->revRL.data(), kMaxIrLength, currTaps);
-            const float currR = convolveIr(histPtrL, currSlot->revLR.data(), kMaxIrLength, currTaps)
-                              + convolveIr(histPtrR, currSlot->revRR.data(), kMaxIrLength, currTaps);
-
+        if (useOfflineFft) {
+            const float currL = fftCurrL[i];
+            const float currR = fftCurrR[i];
             if (mFadeActive && mActiveFadeRamp) {
-                const float prevL = convolveIr(histPtrL, mPrevRevLL.data(), kMaxIrLength, prevTaps)
-                                  + convolveIr(histPtrR, mPrevRevRL.data(), kMaxIrLength, prevTaps);
-                const float prevR = convolveIr(histPtrL, mPrevRevLR.data(), kMaxIrLength, prevTaps)
-                                  + convolveIr(histPtrR, mPrevRevRR.data(), kMaxIrLength, prevTaps);
                 const float w = mActiveFadeRamp[mFadePos];
                 const float invW = 1.0f - w;
-                outL = prevL * invW + currL * w;
-                outR = prevR * invW + currR * w;
+                outL = fftPrevL[i] * invW + currL * w;
+                outR = fftPrevR[i] * invW + currR * w;
                 if (++mFadePos >= mFadeLen) {
                     mFadeActive = false;
                     mFadePos = 0;
@@ -1492,6 +1562,42 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
             } else {
                 outL = currL;
                 outR = currR;
+            }
+        } else {
+            const float feedL = feedBufL[i];
+            const float feedR = feedBufR[i];
+
+            mHistIdx = (mHistIdx + 1) & (kMaxIrLength - 1);
+            mHistL[mHistIdx] = feedL;
+            mHistL[mHistIdx + kMaxIrLength] = feedL;
+            mHistR[mHistIdx] = feedR;
+            mHistR[mHistIdx + kMaxIrLength] = feedR;
+            const float* __restrict histPtrL = &mHistL[mHistIdx + 1];
+            const float* __restrict histPtrR = &mHistR[mHistIdx + 1];
+
+            if (currSlot) {
+                const float currL = convolveIr(histPtrL, currSlot->revLL.data(), kMaxIrLength, currTaps)
+                                  + convolveIr(histPtrR, currSlot->revRL.data(), kMaxIrLength, currTaps);
+                const float currR = convolveIr(histPtrL, currSlot->revLR.data(), kMaxIrLength, currTaps)
+                                  + convolveIr(histPtrR, currSlot->revRR.data(), kMaxIrLength, currTaps);
+
+                if (mFadeActive && mActiveFadeRamp) {
+                    const float prevL = convolveIr(histPtrL, mPrevRevLL.data(), kMaxIrLength, prevTaps)
+                                      + convolveIr(histPtrR, mPrevRevRL.data(), kMaxIrLength, prevTaps);
+                    const float prevR = convolveIr(histPtrL, mPrevRevLR.data(), kMaxIrLength, prevTaps)
+                                      + convolveIr(histPtrR, mPrevRevRR.data(), kMaxIrLength, prevTaps);
+                    const float w = mActiveFadeRamp[mFadePos];
+                    const float invW = 1.0f - w;
+                    outL = prevL * invW + currL * w;
+                    outR = prevR * invW + currR * w;
+                    if (++mFadePos >= mFadeLen) {
+                        mFadeActive = false;
+                        mFadePos = 0;
+                    }
+                } else {
+                    outL = currL;
+                    outR = currR;
+                }
             }
         }
 
@@ -1505,29 +1611,34 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         outR = mLowpassStateR;
 
         // Click-free parallel fixed-pole elevation shelving + crisp MIT KEMAR pinna voicing
-        float hiL = mOverheadBandL.process(outL);
-        float hiR = mOverheadBandR.process(outR);
-        float loL = mChestBandL.process(outL);
-        float loR = mChestBandR.process(outR);
         float pinL = mPinnaBandL.process(outL);
         float pinR = mPinnaBandR.process(outR);
         float pinnaAdd = 0.18f * mSmoothedPinnaEnhance;
-        outL += hiL * overheadAdd + loL * chestAdd + pinL * pinnaAdd;
-        outR += hiR * overheadAdd + loR * chestAdd + pinR * pinnaAdd;
+        if (skipElevZeroOffline) {
+            outL += pinL * pinnaAdd;
+            outR += pinR * pinnaAdd;
+        } else {
+            float hiL = mOverheadBandL.process(outL);
+            float hiR = mOverheadBandR.process(outR);
+            float loL = mChestBandL.process(outL);
+            float loR = mChestBandR.process(outR);
+            outL += hiL * overheadAdd + loL * chestAdd + pinL * pinnaAdd;
+            outR += hiR * overheadAdd + loR * chestAdd + pinR * pinnaAdd;
 
-        // Soft low-pass-damped shoulder bounce (~0.85 ms, <15% wet) for overhead height cue
-        mShoulderDelayL[mShoulderDelayIdx] = outL;
-        mShoulderDelayR[mShoulderDelayIdx] = outR;
-        float shRawL = readDelayFrac(mShoulderDelayL, mShoulderDelayIdx, mSmoothedShoulderTap);
-        float shRawR = readDelayFrac(mShoulderDelayR, mShoulderDelayIdx, mSmoothedShoulderTap);
-        mShoulderDelayIdx = (mShoulderDelayIdx + 1) & (kShoulderDelaySize - 1);
+            // Soft low-pass-damped shoulder bounce (~0.85 ms, <15% wet) for overhead height cue
+            mShoulderDelayL[mShoulderDelayIdx] = outL;
+            mShoulderDelayR[mShoulderDelayIdx] = outR;
+            float shRawL = readDelayFrac(mShoulderDelayL, mShoulderDelayIdx, mSmoothedShoulderTap);
+            float shRawR = readDelayFrac(mShoulderDelayR, mShoulderDelayIdx, mSmoothedShoulderTap);
+            mShoulderDelayIdx = (mShoulderDelayIdx + 1) & (kShoulderDelaySize - 1);
 
-        mShoulderLpL = 0.36f * shRawL + 0.64f * mShoulderLpL;
-        mShoulderLpR = 0.36f * shRawR + 0.64f * mShoulderLpR;
-        if (!std::isfinite(mShoulderLpL)) mShoulderLpL = 0.0f;
-        if (!std::isfinite(mShoulderLpR)) mShoulderLpR = 0.0f;
-        outL += mShoulderLpL * shoulderWet;
-        outR += mShoulderLpR * shoulderWet;
+            mShoulderLpL = 0.36f * shRawL + 0.64f * mShoulderLpL;
+            mShoulderLpR = 0.36f * shRawR + 0.64f * mShoulderLpR;
+            if (!std::isfinite(mShoulderLpL)) mShoulderLpL = 0.0f;
+            if (!std::isfinite(mShoulderLpR)) mShoulderLpR = 0.0f;
+            outL += mShoulderLpL * shoulderWet;
+            outR += mShoulderLpR * shoulderWet;
+        }
 
         // Protect output headroom so elevation & pinna boosts never clip loud mastered tracks
         float elevHeadroom = 1.0f / (1.0f + 0.28f * overheadAdd + 0.22f * chestAdd + 0.35f * shoulderWet + 0.20f * pinnaAdd);

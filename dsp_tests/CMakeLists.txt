@@ -353,3 +353,66 @@ target_link_libraries(test_hrtf_crossfade_alignment PRIVATE Threads::Threads)
 target_include_directories(test_hrtf_crossfade_alignment PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
 target_compile_definitions(test_hrtf_crossfade_alignment PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
 add_test(NAME test_hrtf_crossfade_alignment COMMAND test_hrtf_crossfade_alignment)
+
+# Q8 Stage 1: Offline export driver CLI + parity & driver CTest suites
+add_executable(spatial_export_cli
+    "${CMAKE_CURRENT_SOURCE_DIR}/../host/export/spatial_export_cli.cpp"
+    "${CPP_ROOT}/export/OfflineExportEngine.cpp"
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(spatial_export_cli PRIVATE Threads::Threads)
+target_include_directories(spatial_export_cli PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial" "${CPP_ROOT}/player" "${CPP_ROOT}/export")
+target_compile_definitions(spatial_export_cli PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+if (NOT MSVC)
+    target_compile_options(spatial_export_cli PRIVATE -O3 -fno-math-errno -fno-trapping-math -fno-signed-zeros)
+endif()
+
+add_executable(test_export_parity
+    test_export_parity.cpp
+    "${CPP_ROOT}/export/OfflineExportEngine.cpp"
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_export_parity PRIVATE Threads::Threads)
+target_include_directories(test_export_parity PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial" "${CPP_ROOT}/player" "${CPP_ROOT}/export")
+target_compile_definitions(test_export_parity PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+if (NOT MSVC)
+    target_compile_options(test_export_parity PRIVATE -O3 -fno-math-errno -fno-trapping-math -fno-signed-zeros)
+endif()
+add_test(NAME test_export_parity COMMAND test_export_parity)
+
+add_executable(test_export_driver
+    test_export_driver.cpp
+    "${CPP_ROOT}/export/OfflineExportEngine.cpp"
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_export_driver PRIVATE Threads::Threads)
+target_include_directories(test_export_driver PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial" "${CPP_ROOT}/player" "${CPP_ROOT}/export")
+target_compile_definitions(test_export_driver PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+if (NOT MSVC)
+    target_compile_options(test_export_driver PRIVATE -O3 -fno-math-errno -fno-trapping-math -fno-signed-zeros)
+endif()
+add_test(NAME test_export_driver COMMAND test_export_driver)

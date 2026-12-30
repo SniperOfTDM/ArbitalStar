@@ -2,8 +2,10 @@
 // See LICENSE at the repository root.
 
 #include "OboeAudioPlayer.h"
+#include "export/OfflineExportEngine.h"
 #include <android/asset_manager_jni.h>
 #include <android/log.h>
+#include <atomic>
 #include <exception>
 #include <jni.h>
 #include <memory>
@@ -14,6 +16,8 @@
 namespace {
 std::mutex gPlayerMutex;
 std::shared_ptr<arbiter::OboeAudioPlayer> gAudioPlayer;
+std::atomic<float> gExportProgress{0.0f};
+std::atomic<bool> gExportCancel{false};
 
 std::shared_ptr<arbiter::OboeAudioPlayer> acquirePlayer() {
     std::lock_guard<std::mutex> lock(gPlayerMutex);
@@ -883,6 +887,177 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setDatasetCrossfadeL
         player->getSpatializerNode()->setDatasetCrossfadeLongEnabled(enabled == JNI_TRUE);
     }
     JNI_CATCH_VOID("setDatasetCrossfadeLongEnabled")
+}
+
+// --- Q8 Stage 1: Offline 8D Spatial Export JNI Bridge (same C++20 DSP library as live) ---
+
+JNIEXPORT jfloat JNICALL
+Java_com_sniperoftdm_arbitalstar_export_NativeOfflineExporter_nativeGetProgress(JNIEnv*, jobject) {
+    return gExportProgress.load(std::memory_order_relaxed);
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_export_NativeOfflineExporter_nativeCancel(JNIEnv*, jobject) {
+    gExportCancel.store(true, std::memory_order_release);
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_sniperoftdm_arbitalstar_export_NativeOfflineExporter_nativeRenderToFile(
+        JNIEnv* env, jobject,
+        jfloatArray pcmInput, jint srcSampleRate, jint srcChannels,
+        jstring kemarPathJ, jstring hrtfPackPathJ, jstring outputPathJ,
+        jstring presetIdJ, jstring presetNameJ, jstring hrtfPackNameJ,
+        jstring appVersionJ, jstring authorJ,
+        jfloatArray floatParamsJ, jintArray intParamsJ, jfloatArray manualPathFlatJ) {
+    JNI_TRY
+    gExportProgress.store(0.0f, std::memory_order_relaxed);
+    gExportCancel.store(false, std::memory_order_release);
+
+    jfloatArray outArr = env->NewFloatArray(6);
+    float resultVec[6] = {0.0f, 0.0f, 48000.0f, -70.0f, -120.0f, 0.0f};
+    if (!outArr || !pcmInput || !kemarPathJ || !outputPathJ || !floatParamsJ || !intParamsJ) {
+        if (outArr) env->SetFloatArrayRegion(outArr, 0, 6, resultVec);
+        return outArr;
+    }
+
+    ScopedUtfChars kemarStr(env, kemarPathJ);
+    ScopedUtfChars hrtfPathStr(env, hrtfPackPathJ);
+    ScopedUtfChars outPathStr(env, outputPathJ);
+    ScopedUtfChars presetIdStr(env, presetIdJ);
+    ScopedUtfChars presetNameStr(env, presetNameJ);
+    ScopedUtfChars hrtfNameStr(env, hrtfPackNameJ);
+    ScopedUtfChars versionStr(env, appVersionJ);
+    ScopedUtfChars authorStr(env, authorJ);
+
+    const jsize pcmLen = env->GetArrayLength(pcmInput);
+    arbiter::DecodedAudioBuffer decoded;
+    decoded.sampleRate = static_cast<int>(srcSampleRate);
+    decoded.channels = static_cast<int>(srcChannels);
+    decoded.samples.resize(static_cast<size_t>(std::max<jsize>(0, pcmLen)));
+    if (pcmLen > 0) {
+        env->GetFloatArrayRegion(pcmInput, 0, pcmLen, decoded.samples.data());
+        if (clearPendingJniException(env)) {
+            env->SetFloatArrayRegion(outArr, 0, 6, resultVec);
+            return outArr;
+        }
+    }
+
+    const jsize fLen = env->GetArrayLength(floatParamsJ);
+    std::vector<float> fp(static_cast<size_t>(std::max<jsize>(32, fLen)), 0.0f);
+    if (fLen > 0) env->GetFloatArrayRegion(floatParamsJ, 0, fLen, fp.data());
+
+    const jsize iLen = env->GetArrayLength(intParamsJ);
+    std::vector<int32_t> ip(static_cast<size_t>(std::max<jsize>(32, iLen)), 0);
+    if (iLen > 0) env->GetIntArrayRegion(intParamsJ, 0, iLen, ip.data());
+
+    arbiter::OfflineExportConfig cfg;
+    cfg.presetId = presetIdStr.chars ? presetIdStr.chars : "studio";
+    cfg.presetName = presetNameStr.chars ? presetNameStr.chars : "Studio";
+    cfg.hrtfPackName = hrtfNameStr.chars ? hrtfNameStr.chars : "MIT KEMAR (DF-EQ)";
+    if (hrtfPathStr.chars && hrtfPathStr.chars[0] != '\0') {
+        cfg.hrtfPackPath = hrtfPathStr.chars;
+        cfg.hrtfPackCrc = arbiter::OfflineExportEngine::computeFileCrc32(cfg.hrtfPackPath);
+    } else if (kemarStr.chars) {
+        cfg.hrtfPackCrc = arbiter::OfflineExportEngine::computeFileCrc32(kemarStr.chars);
+    }
+    cfg.metadata = arbiter::ExportAttributionMetadata::makeDefault(
+        versionStr.chars ? versionStr.chars : "1.7.0-export",
+        authorStr.chars ? authorStr.chars : "SniperOfTDM"
+    );
+
+    // Unpack float parameters
+    cfg.initialAzimuthDeg = fp[0];
+    cfg.initialElevationDeg = fp[1];
+    cfg.initialDistanceM = fp[2] > 0.05f ? fp[2] : 1.5f;
+    cfg.stereoSpreadDeg = fp[3];
+    cfg.pinnaScale = fp[4] > 0.5f ? fp[4] : 1.0f;
+    cfg.roomParams.rt60Seconds = fp[5];
+    cfg.roomParams.roomSizeMeters = fp[6];
+    cfg.roomParams.mixTimeMs = fp[7];
+    cfg.roomParams.wallDampingLow = fp[8];
+    cfg.roomParams.wallDampingMid = fp[9];
+    cfg.roomParams.wallDampingHigh = fp[10];
+    cfg.roomParams.dryWetRatio = fp[11];
+    cfg.roomParams.hfAirAbsorption = fp[12];
+    cfg.roomParams.listenerOffsetX = fp[13];
+    cfg.distanceRolloffExp = fp[14] > 0.1f ? fp[14] : 1.0f;
+    cfg.audioBalance = fp[15];
+    cfg.targetLufs = fp[16];
+    cfg.motionSpeedDegPerSec = fp[17];
+    cfg.elevationBobAmpDeg = fp[18];
+    cfg.manualPathDurationSec = fp[19] > 0.1f ? fp[19] : 10.0f;
+    cfg.playbackSpeed = fp[20] > 0.1f ? fp[20] : 1.0f;
+    cfg.pitchSemitones = fp[21];
+    cfg.roomTailSeconds = fp[22];
+    for (int b = 0; b < 5; ++b) {
+        cfg.eqBandGainsDb[b] = fp[23 + b];
+    }
+
+    // Unpack int/bool parameters
+    cfg.spatializerEnabled = ip[0] != 0;
+    cfg.enhancedElevation = ip[1] != 0;
+    cfg.bassAnchor = ip[2] != 0;
+    cfg.audioGlaze = ip[3] != 0;
+    cfg.roomEnabled = ip[4] != 0;
+    cfg.roomMode = ip[5];
+    cfg.roomParams.earlyReflectionHrtf = ip[6] != 0;
+    cfg.hrirRepMode = ip[7];
+    cfg.hrtfInterpMode = ip[8];
+    cfg.nearFieldEnabled = ip[9] != 0;
+    cfg.pinnaNotchEnabled = ip[10] != 0;
+    cfg.elevationEqEnabled = ip[11] != 0;
+    cfg.frontBackEqEnabled = ip[12] != 0;
+    cfg.physicalDistanceRolloff = ip[13] != 0;
+    cfg.dopplerEnabled = ip[14] != 0;
+    cfg.normalizeDiffuseFieldEq = ip[15] != 0;
+    cfg.eqEnabled = ip[16] != 0;
+    cfg.dynamicLoudnessEnabled = ip[17] != 0;
+    cfg.dynamicEqEnabled = ip[18] != 0;
+    cfg.lufsNormalizationEnabled = ip[19] != 0;
+    cfg.limiterEnabled = ip[20] != 0;
+    cfg.motionPath = static_cast<arbiter::ExportMotionPath>(ip[21]);
+    cfg.motionCounterClockwise = ip[22] != 0;
+    cfg.manualPathLoop = ip[23] != 0;
+    cfg.pitchLockedWsola = ip[24] != 0;
+    cfg.formantPreserve = ip[25] != 0;
+    cfg.monoTo3dEnabled = ip[26] != 0;
+    cfg.outputSampleRate = ip[27] > 0 ? ip[27] : 48000;
+    cfg.outputFormat = static_cast<arbiter::ExportAudioFormat>(ip[28]);
+    cfg.bitrateKbps = ip[29] > 0 ? ip[29] : 256;
+    cfg.trimStartMs = ip[30];
+    cfg.trimEndMs = ip[31];
+    cfg.fadeInMs = (iLen > 32) ? ip[32] : 0;
+    cfg.fadeOutMs = (iLen > 33) ? ip[33] : 0;
+
+    if (manualPathFlatJ) {
+        const jsize mLen = env->GetArrayLength(manualPathFlatJ);
+        if (mLen >= 3) {
+            std::vector<float> mp(static_cast<size_t>(mLen));
+            env->GetFloatArrayRegion(manualPathFlatJ, 0, mLen, mp.data());
+            for (jsize idx = 0; idx + 2 < mLen; idx += 3) {
+                cfg.manualPathPoints.push_back({mp[idx], mp[idx + 1], mp[idx + 2]});
+            }
+        }
+    }
+
+    auto res = arbiter::OfflineExportEngine::renderToFile(
+        decoded,
+        cfg,
+        kemarStr.chars ? kemarStr.chars : "",
+        outPathStr.chars ? outPathStr.chars : "",
+        [](float p) { gExportProgress.store(p, std::memory_order_relaxed); },
+        &gExportCancel
+    );
+
+    resultVec[0] = res.success ? 1.0f : (res.cancelled ? -1.0f : 0.0f);
+    resultVec[1] = static_cast<float>(res.outputFrames);
+    resultVec[2] = static_cast<float>(res.outputSampleRate);
+    resultVec[3] = res.measuredIntegratedLufs;
+    resultVec[4] = res.measuredTruePeakDbtp;
+    resultVec[5] = static_cast<float>(res.renderElapsedMs);
+    env->SetFloatArrayRegion(outArr, 0, 6, resultVec);
+    return outArr;
+    JNI_CATCH_RET("nativeRenderToFile", nullptr)
 }
 
 } // extern "C"
