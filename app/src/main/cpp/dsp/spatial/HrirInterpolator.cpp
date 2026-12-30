@@ -125,9 +125,8 @@ double crossCorrLagWindowed(const float* a, const float* b, int n, int centerLag
     return fracLag;
 }
 
-// Radix-2 complex FFT (in-place) used strictly off-thread at dataset load for minimum-phase cepstrum
-void radix2Fft(std::vector<double>& re, std::vector<double>& im, bool inverse) {
-    const size_t n = re.size();
+// Radix-2 complex FFT (in-place, zero heap allocation on raw arrays)
+void radix2FftRaw(double* re, double* im, size_t n, bool inverse) {
     for (size_t i = 1, j = 0; i < n; ++i) {
         size_t bit = n >> 1;
         for (; j & bit; bit >>= 1) j ^= bit;
@@ -165,6 +164,57 @@ void radix2Fft(std::vector<double>& re, std::vector<double>& im, bool inverse) {
             re[i] *= invN;
             im[i] *= invN;
         }
+    }
+}
+
+void radix2Fft(std::vector<double>& re, std::vector<double>& im, bool inverse) {
+    radix2FftRaw(re.data(), im.data(), re.size(), inverse);
+}
+
+// Reconstructs causal minimum-phase impulse response from half-spectrum log-magnitude (0..fftLen/2)
+// using zero heap allocations (stack arrays, max fftLen = 512).
+void reconstructMinPhaseFromLogMagStack(const float* logMagHalf, size_t fftLen, float* outIr, int outLen) {
+    constexpr size_t kMaxFft = 512;
+    const size_t n = std::min(fftLen, kMaxFft);
+    const size_t half = n / 2;
+    double re[kMaxFft];
+    double im[kMaxFft];
+    for (size_t k = 0; k <= half; ++k) {
+        re[k] = static_cast<double>(logMagHalf[k]);
+        im[k] = 0.0;
+    }
+    for (size_t k = half + 1; k < n; ++k) {
+        re[k] = re[n - k];
+        im[k] = 0.0;
+    }
+    // Real cepstrum via IFFT
+    radix2FftRaw(re, im, n, true);
+    // Causal minimum-phase folding
+    for (size_t k = 1; k < half; ++k) {
+        re[k] *= 2.0;
+        im[k] = 0.0;
+    }
+    im[0] = 0.0;
+    im[half] = 0.0;
+    for (size_t k = half + 1; k < n; ++k) {
+        re[k] = 0.0;
+        im[k] = 0.0;
+    }
+    // Back to complex log spectrum -> exp -> IFFT
+    radix2FftRaw(re, im, n, false);
+    for (size_t k = 0; k < n; ++k) {
+        const double mag = std::exp(std::clamp(re[k], -20.0, 20.0));
+        const double ph = im[k];
+        re[k] = mag * std::cos(ph);
+        im[k] = mag * std::sin(ph);
+    }
+    radix2FftRaw(re, im, n, true);
+    const int copyLen = std::min(outLen, static_cast<int>(n));
+    for (int i = 0; i < copyLen; ++i) {
+        outIr[i] = static_cast<float>(re[i]);
+    }
+    for (int i = copyLen; i < outLen; ++i) {
+        outIr[i] = 0.0f;
     }
 }
 
@@ -381,6 +431,12 @@ bool HrirInterpolator::build(const std::vector<RawEntryView>& entries, uint32_t 
 
     std::vector<float> minL(static_cast<size_t>(n));
     std::vector<float> minR(static_cast<size_t>(n));
+    size_t magFft = 512;
+    while (magFft < static_cast<size_t>(n) * 4 && magFft < 512) magFft <<= 1;
+    mMagFftLen = static_cast<uint32_t>(magFft);
+    const size_t magBins = magFft / 2 + 1;
+    std::vector<double> fftRe(magFft, 0.0), fftIm(magFft, 0.0);
+
     mAligned.resize(nEntries);
     for (size_t i = 0; i < nEntries; ++i) {
         for (int k = 0; k < n; ++k) {
@@ -397,12 +453,40 @@ bool HrirInterpolator::build(const std::vector<RawEntryView>& entries, uint32_t 
         ae.uz = entries[i].uz;
         ae.delayL = delL;
         ae.delayR = delR;
+        ae.itdSamples = delR - delL;
         ae.alignedL.resize(static_cast<size_t>(n));
         ae.alignedR.resize(static_cast<size_t>(n));
+        ae.minPhaseL.resize(static_cast<size_t>(n));
+        ae.minPhaseR.resize(static_cast<size_t>(n));
+        ae.logMagL.resize(magBins);
+        ae.logMagR.resize(magBins);
+
+        // Stage 1.1: Always precompute minimum-phase HRIR for every entry
+        computeMinimumPhase(tmpL.data(), minL.data(), n);
+        computeMinimumPhase(tmpR.data(), minR.data(), n);
+        ae.minPhaseL = minL;
+        ae.minPhaseR = minR;
+
+        // Stage 1.2: Precompute half-spectrum log-magnitude for magnitude+ITD interpolation
+        std::fill(fftRe.begin(), fftRe.end(), 0.0);
+        std::fill(fftIm.begin(), fftIm.end(), 0.0);
+        for (int k = 0; k < n; ++k) fftRe[static_cast<size_t>(k)] = static_cast<double>(tmpL[static_cast<size_t>(k)]);
+        radix2Fft(fftRe, fftIm, false);
+        for (size_t k = 0; k < magBins; ++k) {
+            const double mag = std::sqrt(fftRe[k] * fftRe[k] + fftIm[k] * fftIm[k]);
+            ae.logMagL[k] = static_cast<float>(std::log(std::max(mag, 1e-6)));
+        }
+
+        std::fill(fftRe.begin(), fftRe.end(), 0.0);
+        std::fill(fftIm.begin(), fftIm.end(), 0.0);
+        for (int k = 0; k < n; ++k) fftRe[static_cast<size_t>(k)] = static_cast<double>(tmpR[static_cast<size_t>(k)]);
+        radix2Fft(fftRe, fftIm, false);
+        for (size_t k = 0; k < magBins; ++k) {
+            const double mag = std::sqrt(fftRe[k] * fftRe[k] + fftIm[k] * fftIm[k]);
+            ae.logMagR[k] = static_cast<float>(std::log(std::max(mag, 1e-6)));
+        }
 
         if (useMinPhase) {
-            computeMinimumPhase(tmpL.data(), minL.data(), n);
-            computeMinimumPhase(tmpR.data(), minR.data(), n);
             // Sub-sample align minR's onset peak to minL (removes ~1-2 sample contralateral group-delay offset)
             const float resLag = static_cast<float>(crossCorrLagWindowed(minL.data(), minR.data(), n, 0, 6, 8));
             const float padF = static_cast<float>(anchor);
@@ -833,10 +917,26 @@ int HrirInterpolator::queryWeights(float azimuthDeg, float elevationDeg,
     return found;
 }
 
+bool HrirInterpolator::getMinPhaseEntry(size_t index, const float*& outMinL, const float*& outMinR,
+                                        float& outItdSamples) const {
+    if (!mReady || index >= mAligned.size()) {
+        outMinL = nullptr;
+        outMinR = nullptr;
+        outItdSamples = 0.0f;
+        return false;
+    }
+    outMinL = mAligned[index].minPhaseL.data();
+    outMinR = mAligned[index].minPhaseR.data();
+    outItdSamples = mAligned[index].itdSamples;
+    return true;
+}
+
 void HrirInterpolator::synthesize(float azimuthDeg, float elevationDeg,
                                   const std::vector<RawEntryView>& rawEntries,
                                   float* outLeftIr, float* outRightIr, int outIrLength,
-                                  int targetSampleRate, float pinnaScale) const {
+                                  int targetSampleRate, float pinnaScale,
+                                  HrirRepresentationMode repMode,
+                                  HrtfInterpolationMode interpMode) const {
     if (!outLeftIr || !outRightIr || outIrLength <= 0 || !mReady || mAligned.empty()) {
         if (outLeftIr && outIrLength > 0) std::memset(outLeftIr, 0, static_cast<size_t>(outIrLength) * sizeof(float));
         if (outRightIr && outIrLength > 0) std::memset(outRightIr, 0, static_cast<size_t>(outIrLength) * sizeof(float));
@@ -859,7 +959,7 @@ void HrirInterpolator::synthesize(float azimuthDeg, float elevationDeg,
     const float rateRatio = srRatio * clampedPinna;
     const int srcLen = static_cast<int>(mIrLength);
 
-    // Exact measured vertex fast-path (preserves 0.0 error at measured points when rates match)
+    // Exact measured vertex fast-path in default Raw + ComplexBarycentric mode (preserves 0.0 error at measured points)
     int exactSlot = -1;
     for (int j = 0; j < count; ++j) {
         if (weights[j] > 0.99999f) {
@@ -867,7 +967,9 @@ void HrirInterpolator::synthesize(float azimuthDeg, float elevationDeg,
             break;
         }
     }
-    if (exactSlot >= 0 && std::abs(rateRatio - 1.0f) < 0.005f &&
+    if (repMode == HrirRepresentationMode::Raw &&
+        interpMode == HrtfInterpolationMode::ComplexBarycentric &&
+        exactSlot >= 0 && std::abs(rateRatio - 1.0f) < 0.005f &&
         static_cast<size_t>(exactSlot) < rawEntries.size()) {
         const int copyLen = std::min(outIrLength, srcLen);
         const int16_t* rl = rawEntries[static_cast<size_t>(exactSlot)].leftIr;
@@ -891,39 +993,104 @@ void HrirInterpolator::synthesize(float azimuthDeg, float elevationDeg,
 
     float interpDelayL = 0.0f;
     float interpDelayR = 0.0f;
+    float interpItd = 0.0f;
     float targetEnergyL = 0.0f;
     float targetEnergyR = 0.0f;
     for (int j = 0; j < count; ++j) {
         interpDelayL += mAligned[indices[j]].delayL * weights[j];
         interpDelayR += mAligned[indices[j]].delayR * weights[j];
+        interpItd += mAligned[indices[j]].itdSamples * weights[j];
         targetEnergyL += mAligned[indices[j]].energyL * weights[j];
         targetEnergyR += mAligned[indices[j]].energyR * weights[j];
     }
 
-    // 1. Blend time-aligned HRIRs (all vertices arrive in phase at mAnchorSample -> zero comb filtering!)
-    float blendedEnergyL = 0.0f;
-    float blendedEnergyR = 0.0f;
-    for (int k = 0; k < safeSrcLen; ++k) {
-        float lSum = 0.0f;
-        float rSum = 0.0f;
-        for (int j = 0; j < count; ++j) {
-            const float w = weights[j];
-            lSum += mAligned[indices[j]].alignedL[static_cast<size_t>(k)] * w;
-            rSum += mAligned[indices[j]].alignedR[static_cast<size_t>(k)] * w;
-        }
-        blendedL[k] = lSum;
-        blendedR[k] = rSum;
-        blendedEnergyL += lSum * lSum;
-        blendedEnergyR += rSum * rSum;
-    }
+    float eqGainL = 1.0f;
+    float eqGainR = 1.0f;
+    float delayApplyL = interpDelayL;
+    float delayApplyR = interpDelayR;
 
-    // Energy-preserving broadband normalization eliminates residual phase-difference ILD sag inside triangles
-    const float eqGainL = (blendedEnergyL > 1e-10f && targetEnergyL > 1e-10f)
-        ? std::clamp(std::sqrt(targetEnergyL / blendedEnergyL), 0.75f, 1.35f)
-        : 1.0f;
-    const float eqGainR = (blendedEnergyR > 1e-10f && targetEnergyR > 1e-10f)
-        ? std::clamp(std::sqrt(targetEnergyR / blendedEnergyR), 0.75f, 1.35f)
-        : 1.0f;
+    if (interpMode == HrtfInterpolationMode::MagnitudeItdBarycentric) {
+        // Stage 1.2: Interpolate magnitude per ear barycentrically (energy-preserving log-domain
+        // minimum-phase cepstral reconstruction) + separate broadband fractional ITD -> zero comb cancellation
+        const size_t magBins = static_cast<size_t>(mMagFftLen / 2 + 1);
+        float interpLogMagL[257]{};
+        float interpLogMagR[257]{};
+        const size_t safeBins = std::min<size_t>(magBins, 257);
+        for (size_t b = 0; b < safeBins; ++b) {
+            float magL = 0.0f;
+            float magR = 0.0f;
+            for (int j = 0; j < count; ++j) {
+                const float w = weights[j];
+                magL += std::exp(mAligned[indices[j]].logMagL[b]) * w;
+                magR += std::exp(mAligned[indices[j]].logMagR[b]) * w;
+            }
+            interpLogMagL[b] = std::log(std::max(magL, 1e-6f));
+            interpLogMagR[b] = std::log(std::max(magR, 1e-6f));
+        }
+        reconstructMinPhaseFromLogMagStack(interpLogMagL, mMagFftLen, blendedL, safeSrcLen);
+        reconstructMinPhaseFromLogMagStack(interpLogMagR, mMagFftLen, blendedR, safeSrcLen);
+        float blendedEnergyL = 0.0f;
+        float blendedEnergyR = 0.0f;
+        for (int k = 0; k < safeSrcLen; ++k) {
+            blendedEnergyL += blendedL[k] * blendedL[k];
+            blendedEnergyR += blendedR[k] * blendedR[k];
+        }
+        eqGainL = (blendedEnergyL > 1e-10f && targetEnergyL > 1e-10f)
+            ? std::clamp(std::sqrt(targetEnergyL / blendedEnergyL), 0.85f, 1.25f) : 1.0f;
+        eqGainR = (blendedEnergyR > 1e-10f && targetEnergyR > 1e-10f)
+            ? std::clamp(std::sqrt(targetEnergyR / blendedEnergyR), 0.85f, 1.25f) : 1.0f;
+        // Causal pad + separate broadband ITD (minimum-phase starts at sample 0 -> pad by 4 samples so sinc never clips)
+        constexpr float kCausalPad = 4.0f;
+        delayApplyL = kCausalPad + std::max(0.0f, -interpItd);
+        delayApplyR = kCausalPad + std::max(0.0f, interpItd);
+    } else if (repMode == HrirRepresentationMode::MinimumPhase) {
+        // Stage 1.1: Minimum-phase HRIR + separate broadband fractional ITD
+        float blendedEnergyL = 0.0f;
+        float blendedEnergyR = 0.0f;
+        for (int k = 0; k < safeSrcLen; ++k) {
+            float lSum = 0.0f;
+            float rSum = 0.0f;
+            for (int j = 0; j < count; ++j) {
+                const float w = weights[j];
+                lSum += mAligned[indices[j]].minPhaseL[static_cast<size_t>(k)] * w;
+                rSum += mAligned[indices[j]].minPhaseR[static_cast<size_t>(k)] * w;
+            }
+            blendedL[k] = lSum;
+            blendedR[k] = rSum;
+            blendedEnergyL += lSum * lSum;
+            blendedEnergyR += rSum * rSum;
+        }
+        eqGainL = (blendedEnergyL > 1e-10f && targetEnergyL > 1e-10f)
+            ? std::clamp(std::sqrt(targetEnergyL / blendedEnergyL), 0.75f, 1.35f) : 1.0f;
+        eqGainR = (blendedEnergyR > 1e-10f && targetEnergyR > 1e-10f)
+            ? std::clamp(std::sqrt(targetEnergyR / blendedEnergyR), 0.75f, 1.35f) : 1.0f;
+        constexpr float kCausalPad = 4.0f;
+        delayApplyL = kCausalPad + std::max(0.0f, -interpItd);
+        delayApplyR = kCausalPad + std::max(0.0f, interpItd);
+    } else {
+        // Default Q2 ComplexBarycentric path (unchanged behavior for 100% Q0-Q6 preservation)
+        float blendedEnergyL = 0.0f;
+        float blendedEnergyR = 0.0f;
+        for (int k = 0; k < safeSrcLen; ++k) {
+            float lSum = 0.0f;
+            float rSum = 0.0f;
+            for (int j = 0; j < count; ++j) {
+                const float w = weights[j];
+                lSum += mAligned[indices[j]].alignedL[static_cast<size_t>(k)] * w;
+                rSum += mAligned[indices[j]].alignedR[static_cast<size_t>(k)] * w;
+            }
+            blendedL[k] = lSum;
+            blendedR[k] = rSum;
+            blendedEnergyL += lSum * lSum;
+            blendedEnergyR += rSum * rSum;
+        }
+        eqGainL = (blendedEnergyL > 1e-10f && targetEnergyL > 1e-10f)
+            ? std::clamp(std::sqrt(targetEnergyL / blendedEnergyL), 0.75f, 1.35f)
+            : 1.0f;
+        eqGainR = (blendedEnergyR > 1e-10f && targetEnergyR > 1e-10f)
+            ? std::clamp(std::sqrt(targetEnergyR / blendedEnergyR), 0.75f, 1.35f)
+            : 1.0f;
+    }
 
     // 2. Re-apply fractional ear delays + sample-rate / pinna-scale resampling via 8-tap Kaiser sinc.
     // Exact valid tap count: ceil(srcLen / rateRatio), never truncating upsampled tails or zero-padding prematurely.
@@ -939,8 +1106,8 @@ void HrirInterpolator::synthesize(float azimuthDeg, float elevationDeg,
     const float scaleR = gainNorm * eqGainR;
     for (int i = 0; i < validOutTaps; ++i) {
         const float srcT = static_cast<float>(i) * rateRatio;
-        outLeftIr[i] = sampleSinc8(blendedL, safeSrcLen, srcT - interpDelayL) * scaleL;
-        outRightIr[i] = sampleSinc8(blendedR, safeSrcLen, srcT - interpDelayR) * scaleR;
+        outLeftIr[i] = sampleSinc8(blendedL, safeSrcLen, srcT - delayApplyL) * scaleL;
+        outRightIr[i] = sampleSinc8(blendedR, safeSrcLen, srcT - delayApplyR) * scaleR;
     }
     if (validOutTaps < outIrLength) {
         std::memset(outLeftIr + validOutTaps, 0, static_cast<size_t>(outIrLength - validOutTaps) * sizeof(float));

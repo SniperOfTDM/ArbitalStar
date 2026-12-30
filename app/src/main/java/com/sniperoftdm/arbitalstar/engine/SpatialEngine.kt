@@ -83,6 +83,14 @@ interface SpatialEngine {
     fun setRoomAirAbsorption(hfAirAbsorption: Float) = Unit
     fun setRoomListenerOffset(offsetXNorm: Float, offsetZNorm: Float) = Unit
     fun setEarlyReflectionHrtfEnabled(enabled: Boolean) = Unit
+    fun setHrirRepresentationMode(mode: Int) = Unit
+    fun setHrtfInterpolationMode(mode: Int) = Unit
+    fun setNearFieldEnabled(enabled: Boolean) = Unit
+    fun setPinnaNotchEnabled(enabled: Boolean) = Unit
+    fun setElevationEqEnabled(enabled: Boolean) = Unit
+    fun setFrontBackEqEnabled(enabled: Boolean) = Unit
+    fun auditExternalHrtfPack(path: String): FloatArray = FloatArray(14)
+    fun normalizeActiveHrtfDiffuseFieldEq(): Boolean = false
     fun setBassAnchorEnabled(enabled: Boolean)
     fun loadExternalHrtfFile(path: String): Boolean
     fun useBuiltInHrtf()

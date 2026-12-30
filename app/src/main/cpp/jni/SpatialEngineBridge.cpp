@@ -513,6 +513,113 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setEarlyReflectionHr
 }
 
 JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setHrirRepresentationMode(JNIEnv*, jobject, jint mode) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setHrirRepresentationMode(
+            mode == 1 ? arbiter::HrirRepresentationMode::MinimumPhase : arbiter::HrirRepresentationMode::Raw);
+    }
+    JNI_CATCH_VOID("setHrirRepresentationMode")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setHrtfInterpolationMode(JNIEnv*, jobject, jint mode) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setHrtfInterpolationMode(
+            mode == 1 ? arbiter::HrtfInterpolationMode::MagnitudeItdBarycentric : arbiter::HrtfInterpolationMode::ComplexBarycentric);
+    }
+    JNI_CATCH_VOID("setHrtfInterpolationMode")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setNearFieldEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setNearFieldEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setNearFieldEnabled")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setPinnaNotchEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setPinnaNotchEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setPinnaNotchEnabled")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setElevationEqEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setElevationEqEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setElevationEqEnabled")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setFrontBackEqEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setFrontBackEqEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setFrontBackEqEnabled")
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_auditExternalHrtfPack(JNIEnv* env, jobject, jstring path) {
+    JNI_TRY
+    constexpr jsize kLen = 14;
+    jfloatArray result = env->NewFloatArray(kLen);
+    if (clearPendingJniException(env) || !result) return nullptr;
+    float out[kLen] = {0.0f};
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode() && path) {
+        ScopedUtfChars utf(env, path);
+        arbiter::HrtfPackAuditReport rep;
+        if (utf.chars && player->getSpatializerNode()->auditExternalHrtfPack(utf.chars, rep)) {
+            out[0] = rep.valid ? 1.0f : 0.0f;
+            out[1] = rep.dfEqMaxDevDb;
+            out[2] = rep.dfEqMeanDevDb;
+            out[3] = rep.dfEqPass ? 1.0f : 0.0f;
+            out[4] = rep.meanItdUs;
+            out[5] = rep.maxItdUs;
+            out[6] = rep.refMaxItdUs;
+            out[7] = rep.itdPass ? 1.0f : 0.0f;
+            out[8] = rep.meanIldDb;
+            out[9] = rep.maxIldDb;
+            out[10] = rep.refMaxIldDb;
+            out[11] = rep.ildPass ? 1.0f : 0.0f;
+            out[12] = rep.centroidHighElHz - rep.centroidLowElHz;
+            out[13] = rep.elevationPass ? 1.0f : 0.0f;
+        }
+    }
+    env->SetFloatArrayRegion(result, 0, kLen, out);
+    if (clearPendingJniException(env)) return nullptr;
+    return result;
+    JNI_CATCH_RET("auditExternalHrtfPack", nullptr)
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_normalizeActiveHrtfDiffuseFieldEq(JNIEnv*, jobject) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        return player->getSpatializerNode()->normalizeActiveHrtfDiffuseFieldEq() ? JNI_TRUE : JNI_FALSE;
+    }
+    return JNI_FALSE;
+    JNI_CATCH_RET("normalizeActiveHrtfDiffuseFieldEq", JNI_FALSE)
+}
+
+JNIEXPORT void JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setBassAnchorEnabled(JNIEnv*, jobject, jboolean enabled) {
     JNI_TRY
     auto player = acquirePlayer();

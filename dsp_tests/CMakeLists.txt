@@ -15,6 +15,7 @@ add_executable(dsp_unit_tests
     "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
     "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
@@ -51,6 +52,7 @@ add_executable(dsp_bench
     "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
     "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
@@ -81,6 +83,7 @@ endif()
 add_executable(test_hrtf_continuity
     test_hrtf_continuity.cpp
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
 )
 target_include_directories(test_hrtf_continuity PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
@@ -90,6 +93,7 @@ add_test(NAME test_hrtf_continuity COMMAND test_hrtf_continuity)
 add_executable(test_hrir_time_alignment
     test_hrir_time_alignment.cpp
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
 )
 target_include_directories(test_hrir_time_alignment PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
@@ -105,6 +109,7 @@ add_test(NAME test_src_aliasing COMMAND test_src_aliasing)
 add_executable(test_hrir_tap_lengths
     test_hrir_tap_lengths.cpp
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
@@ -126,6 +131,7 @@ add_executable(test_zero_alloc_worker_path
     "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
     "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
@@ -140,6 +146,7 @@ add_test(NAME test_zero_alloc_worker_path COMMAND test_zero_alloc_worker_path)
 add_executable(test_acoustic_polish
     test_acoustic_polish.cpp
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
@@ -155,6 +162,7 @@ add_test(NAME test_acoustic_polish COMMAND test_acoustic_polish)
 add_executable(test_room_engine
     test_room_engine.cpp
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
@@ -165,3 +173,76 @@ target_include_directories(test_room_engine PRIVATE
     "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial")
 target_compile_definitions(test_room_engine PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
 add_test(NAME test_room_engine COMMAND test_room_engine)
+
+# Q7 Stage 1: 6 HRTF Quality Improvement test suites
+add_executable(test_min_phase_hrir
+    test_min_phase_hrir.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+)
+target_include_directories(test_min_phase_hrir PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_min_phase_hrir PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_min_phase_hrir COMMAND test_min_phase_hrir)
+
+add_executable(test_magnitude_interpolation
+    test_magnitude_interpolation.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+)
+target_include_directories(test_magnitude_interpolation PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_magnitude_interpolation PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_magnitude_interpolation COMMAND test_magnitude_interpolation)
+
+add_executable(test_near_field_blend
+    test_near_field_blend.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_near_field_blend PRIVATE Threads::Threads)
+target_include_directories(test_near_field_blend PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_near_field_blend PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_near_field_blend COMMAND test_near_field_blend)
+
+add_executable(test_pack_validation
+    test_pack_validation.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+)
+target_include_directories(test_pack_validation PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_pack_validation PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_pack_validation COMMAND test_pack_validation)
+
+add_executable(test_pinna_notch
+    test_pinna_notch.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_pinna_notch PRIVATE Threads::Threads)
+target_include_directories(test_pinna_notch PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_pinna_notch PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_pinna_notch COMMAND test_pinna_notch)
+
+add_executable(test_elevation_eq
+    test_elevation_eq.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_elevation_eq PRIVATE Threads::Threads)
+target_include_directories(test_elevation_eq PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_elevation_eq PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_elevation_eq COMMAND test_elevation_eq)

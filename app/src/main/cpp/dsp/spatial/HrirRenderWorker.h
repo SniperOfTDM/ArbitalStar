@@ -38,6 +38,13 @@ public:
         uint8_t isDatasetSwap = 0;
         uint8_t updateHrir = 1;
         uint8_t updateRoom = 0;
+        uint8_t hrirRepMode = 0;     // HrirRepresentationMode (0=Raw, 1=MinimumPhase)
+        uint8_t hrtfInterpMode = 0;  // HrtfInterpolationMode (0=ComplexBarycentric, 1=MagnitudeItdBarycentric)
+        uint8_t nearFieldEnabled = 0;
+        uint8_t pinnaNotchEnabled = 0;
+        uint8_t elevationEqEnabled = 0;
+        uint8_t frontBackEqEnabled = 0;
+        float sourceDistanceM = 1.5f;
         float srcX = 0.0f;
         float srcY = 0.0f;
         float srcZ = -1.5f;
@@ -52,6 +59,15 @@ public:
         uint16_t taps = 128;
         uint8_t isDatasetSwap = 0;
         uint8_t isLargeJump = 0;
+        // Stage 1.3, 1.5, 1.6 worker-precomputed biquads (zero audio-thread trig!)
+        uint8_t nearFieldShelfActive = 0;
+        uint8_t pinnaNotchActive = 0;
+        uint8_t elevationEqActive = 0;
+        uint8_t frontBackEqActive = 0;
+        RoomEngine::BiquadCoeffs nearFieldShelf{};
+        RoomEngine::BiquadCoeffs pinnaNotch{};
+        RoomEngine::BiquadCoeffs elevationEq{};
+        RoomEngine::BiquadCoeffs frontBackEq{};
         int32_t sampleRate = 48000;
         int32_t datasetSlot = 0;
         uint32_t datasetGen = 0;

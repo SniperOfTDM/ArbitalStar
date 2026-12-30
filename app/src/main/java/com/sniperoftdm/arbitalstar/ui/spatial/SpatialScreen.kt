@@ -399,7 +399,13 @@ fun SpatialScreen(
                         roomAirAbsorption = appSettings.roomAirAbsorption,
                         roomListenerOffsetX = appSettings.roomListenerOffsetX,
                         earlyReflectionHrtf = appSettings.earlyReflectionHrtf,
-                        dopplerEnabled = appSettings.dopplerEnabled
+                        dopplerEnabled = appSettings.dopplerEnabled,
+                        minPhaseHrirEnabled = appSettings.minPhaseHrirEnabled,
+                        magnitudeItdInterpEnabled = appSettings.magnitudeItdInterpEnabled,
+                        nearFieldHrtfEnabled = appSettings.nearFieldHrtfEnabled,
+                        pinnaNotchEnabled = appSettings.pinnaNotchEnabled,
+                        elevationEqEnabled = appSettings.elevationEqEnabled,
+                        frontBackEqEnabled = appSettings.frontBackEqEnabled
                     ),
                     accent = accent,
                     onToggleExpanded = { acousticTunerExpanded = !acousticTunerExpanded },
@@ -424,7 +430,14 @@ fun SpatialScreen(
                     onSetRoomAirAbsorption = { playbackViewModel.setRoomAirAbsorption(it) },
                     onSetRoomListenerOffsetX = { playbackViewModel.setRoomListenerOffsetX(it) },
                     onSetEarlyReflectionHrtf = { playbackViewModel.setEarlyReflectionHrtf(it) },
-                    onSetDopplerEnabled = { playbackViewModel.setDopplerEnabled(it) }
+                    onSetDopplerEnabled = { playbackViewModel.setDopplerEnabled(it) },
+                    onSetMinPhaseHrir = { playbackViewModel.setMinPhaseHrirEnabled(it) },
+                    onSetMagnitudeItdInterp = { playbackViewModel.setMagnitudeItdInterpEnabled(it) },
+                    onSetNearFieldHrtf = { playbackViewModel.setNearFieldHrtfEnabled(it) },
+                    onSetPinnaNotch = { playbackViewModel.setPinnaNotchEnabled(it) },
+                    onSetElevationEq = { playbackViewModel.setElevationEqEnabled(it) },
+                    onSetFrontBackEq = { playbackViewModel.setFrontBackEqEnabled(it) },
+                    onNormalizeDfEq = { playbackViewModel.normalizeActiveHrtfDiffuseFieldEq() }
                 )
 
                 SpatialSnapPresetsCard(

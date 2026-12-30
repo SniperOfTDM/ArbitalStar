@@ -35,18 +35,24 @@ public:
     void getInterpolatedHrir(float azimuthDeg, float elevationDeg,
                              float* outLeftIr, float* outRightIr, int irLength,
                              int targetSampleRate = 48000,
-                             float pinnaScale = 1.0f) const;
+                             float pinnaScale = 1.0f,
+                             HrirRepresentationMode repMode = HrirRepresentationMode::Raw,
+                             HrtfInterpolationMode interpMode = HrtfInterpolationMode::ComplexBarycentric) const;
 
     uint32_t getSampleRate() const { return mSampleRate; }
     uint32_t getIrLength() const { return mIrLength; }
     size_t getDirectionCount() const { return mEntries.size(); }
 
-    // Q0/Q2 inspection hooks for host verification (read-only, off-audio-thread)
+    // Q0/Q2/Q7 inspection & worker-thread DF-EQ normalization hooks (off-audio-thread)
     bool hasTimeAlignment() const { return mTimeAligned; }
     bool getEntryAligned(size_t index, const float*& outAlignedL, const float*& outAlignedR,
                          float& outDelayL, float& outDelayR) const;
+    bool getEntryMinPhase(size_t index, const float*& outMinL, const float*& outMinR,
+                          float& outItdSamples) const;
     bool getRawEntry(size_t index, float& outAzDeg, float& outElDeg,
                      const int16_t*& outRawL, const int16_t*& outRawR) const;
+    // Stage 1.4: Worker-thread diffuse-field EQ normalization (opt-in; brings DF-EQ diff < 1 dB)
+    bool normalizeDiffuseFieldEq(const HrtfDatabase* referenceDb = nullptr);
 
     static constexpr uint32_t kMinEntryCount = 1;
     static constexpr uint32_t kMaxEntryCount = 20000;

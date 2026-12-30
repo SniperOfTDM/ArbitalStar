@@ -77,6 +77,12 @@ internal class PlaybackSpatialDspController(
         spatialEngine.setRoomAirAbsorption(initialSettings.roomAirAbsorption)
         spatialEngine.setRoomListenerOffset(initialSettings.roomListenerOffsetX, 0f)
         spatialEngine.setEarlyReflectionHrtfEnabled(initialSettings.earlyReflectionHrtf)
+        spatialEngine.setHrirRepresentationMode(if (initialSettings.minPhaseHrirEnabled) 1 else 0)
+        spatialEngine.setHrtfInterpolationMode(if (initialSettings.magnitudeItdInterpEnabled) 1 else 0)
+        spatialEngine.setNearFieldEnabled(initialSettings.nearFieldHrtfEnabled)
+        spatialEngine.setPinnaNotchEnabled(initialSettings.pinnaNotchEnabled)
+        spatialEngine.setElevationEqEnabled(initialSettings.elevationEqEnabled)
+        spatialEngine.setFrontBackEqEnabled(initialSettings.frontBackEqEnabled)
         spatialEngine.setBassAnchorEnabled(initialSettings.bassAnchorEnabled)
         spatialEngine.setEqEnabled(initialSettings.eqEnabled)
         initialSettings.eqBandGainsDb.forEachIndexed { idx, gain ->
@@ -213,6 +219,39 @@ internal class PlaybackSpatialDspController(
     fun setDopplerEnabled(enabled: Boolean) {
         settingsStore.setDopplerEnabled(enabled)
     }
+
+    fun setMinPhaseHrirEnabled(enabled: Boolean) {
+        settingsStore.setMinPhaseHrirEnabled(enabled)
+        spatialEngine.setHrirRepresentationMode(if (enabled) 1 else 0)
+    }
+
+    fun setMagnitudeItdInterpEnabled(enabled: Boolean) {
+        settingsStore.setMagnitudeItdInterpEnabled(enabled)
+        spatialEngine.setHrtfInterpolationMode(if (enabled) 1 else 0)
+    }
+
+    fun setNearFieldHrtfEnabled(enabled: Boolean) {
+        settingsStore.setNearFieldHrtfEnabled(enabled)
+        spatialEngine.setNearFieldEnabled(enabled)
+    }
+
+    fun setPinnaNotchEnabled(enabled: Boolean) {
+        settingsStore.setPinnaNotchEnabled(enabled)
+        spatialEngine.setPinnaNotchEnabled(enabled)
+    }
+
+    fun setElevationEqEnabled(enabled: Boolean) {
+        settingsStore.setElevationEqEnabled(enabled)
+        spatialEngine.setElevationEqEnabled(enabled)
+    }
+
+    fun setFrontBackEqEnabled(enabled: Boolean) {
+        settingsStore.setFrontBackEqEnabled(enabled)
+        spatialEngine.setFrontBackEqEnabled(enabled)
+    }
+
+    fun auditExternalHrtfPack(path: String): FloatArray = spatialEngine.auditExternalHrtfPack(path)
+    fun normalizeActiveHrtfDiffuseFieldEq(): Boolean = spatialEngine.normalizeActiveHrtfDiffuseFieldEq()
 
     fun setBassAnchorEnabled(enabled: Boolean) {
         settingsStore.setBassAnchorEnabled(enabled)

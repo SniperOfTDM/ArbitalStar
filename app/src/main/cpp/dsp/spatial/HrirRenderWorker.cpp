@@ -20,6 +20,117 @@ inline float wrap360(float deg) {
     float r = std::fmod(deg, 360.0f);
     return (r < 0.0f) ? (r + 360.0f) : r;
 }
+
+// Worker-only biquad coefficient helpers (Stage 1.3, 1.5, 1.6 — zero audio-thread trig!)
+RoomEngine::BiquadCoeffs makePeakingBiquad(float sr, float fc, float gainDb, float q) {
+    RoomEngine::BiquadCoeffs c;
+    if (std::fabs(gainDb) < 0.01f || fc <= 20.0f || fc >= sr * 0.45f) return c;
+    const float A = std::pow(10.0f, gainDb / 40.0f);
+    const float w0 = 2.0f * static_cast<float>(M_PI) * fc / sr;
+    const float alpha = std::sin(w0) / (2.0f * std::max(0.2f, q));
+    const float cosW = std::cos(w0);
+    const float a0 = 1.0f + alpha / A;
+    if (std::fabs(a0) < 1e-6f) return c;
+    const float invA0 = 1.0f / a0;
+    c.b0 = (1.0f + alpha * A) * invA0;
+    c.b1 = (-2.0f * cosW) * invA0;
+    c.b2 = (1.0f - alpha * A) * invA0;
+    c.a1 = (-2.0f * cosW) * invA0;
+    c.a2 = (1.0f - alpha / A) * invA0;
+    return c;
+}
+
+RoomEngine::BiquadCoeffs makeLowShelfDb(float sr, float fc, float gainDb) {
+    RoomEngine::BiquadCoeffs c;
+    if (std::fabs(gainDb) < 0.01f || fc <= 20.0f || fc >= sr * 0.42f) return c;
+    const float A = std::pow(10.0f, gainDb / 40.0f);
+    const float w0 = 2.0f * static_cast<float>(M_PI) * fc / sr;
+    const float cosW = std::cos(w0);
+    const float sinW = std::sin(w0);
+    const float alpha = sinW * 0.70710678f;
+    const float twoSqrtAAlpha = 2.0f * std::sqrt(A) * alpha;
+    const float a0 = (A + 1.0f) + (A - 1.0f) * cosW + twoSqrtAAlpha;
+    if (std::fabs(a0) < 1e-6f) return c;
+    const float invA0 = 1.0f / a0;
+    c.b0 = (A * ((A + 1.0f) - (A - 1.0f) * cosW + twoSqrtAAlpha)) * invA0;
+    c.b1 = (2.0f * A * ((A - 1.0f) - (A + 1.0f) * cosW)) * invA0;
+    c.b2 = (A * ((A + 1.0f) - (A - 1.0f) * cosW - twoSqrtAAlpha)) * invA0;
+    c.a1 = (-2.0f * ((A - 1.0f) + (A + 1.0f) * cosW)) * invA0;
+    c.a2 = ((A + 1.0f) + (A - 1.0f) * cosW - twoSqrtAAlpha) * invA0;
+    return c;
+}
+
+RoomEngine::BiquadCoeffs makeHighShelfDb(float sr, float fc, float gainDb) {
+    RoomEngine::BiquadCoeffs c;
+    if (std::fabs(gainDb) < 0.01f || fc <= 40.0f || fc >= sr * 0.44f) return c;
+    const float A = std::pow(10.0f, gainDb / 40.0f);
+    const float w0 = 2.0f * static_cast<float>(M_PI) * fc / sr;
+    const float cosW = std::cos(w0);
+    const float sinW = std::sin(w0);
+    const float alpha = sinW * 0.70710678f;
+    const float twoSqrtAAlpha = 2.0f * std::sqrt(A) * alpha;
+    const float a0 = (A + 1.0f) - (A - 1.0f) * cosW + twoSqrtAAlpha;
+    if (std::fabs(a0) < 1e-6f) return c;
+    const float invA0 = 1.0f / a0;
+    c.b0 = (A * ((A + 1.0f) + (A - 1.0f) * cosW + twoSqrtAAlpha)) * invA0;
+    c.b1 = (-2.0f * A * ((A - 1.0f) + (A + 1.0f) * cosW)) * invA0;
+    c.b2 = (A * ((A + 1.0f) + (A - 1.0f) * cosW - twoSqrtAAlpha)) * invA0;
+    c.a1 = (2.0f * ((A - 1.0f) - (A + 1.0f) * cosW)) * invA0;
+    c.a2 = ((A + 1.0f) - (A - 1.0f) * cosW - twoSqrtAAlpha) * invA0;
+    return c;
+}
+
+// Stage 1.3: Parametric spherical-head near-field table at {0.10, 0.25, 0.50, 0.75, 1.00} m
+// (documented approximation for sources < 1 m: parallax ITD growth, head-shadow ILD growth, proximity bass)
+void sampleNearFieldTable(float distanceM, float& outExtraItdUs, float& outExtraIldDb, float& outBassBoostDb) {
+    static constexpr float kDists[5] = {0.10f, 0.25f, 0.50f, 0.75f, 1.00f};
+    static constexpr float kItdUs[5] = {260.0f, 180.0f, 95.0f, 40.0f, 0.0f};
+    static constexpr float kIldDb[5] = {9.5f, 6.0f, 3.0f, 1.2f, 0.0f};
+    static constexpr float kBassDb[5] = {6.5f, 4.5f, 2.5f, 1.0f, 0.0f};
+
+    if (distanceM >= 1.00f) {
+        outExtraItdUs = 0.0f;
+        outExtraIldDb = 0.0f;
+        outBassBoostDb = 0.0f;
+        return;
+    }
+    const float d = std::clamp(distanceM, kDists[0], kDists[4]);
+    int seg = 0;
+    while (seg < 3 && d > kDists[seg + 1]) ++seg;
+    const float t = (d - kDists[seg]) / std::max(1e-5f, kDists[seg + 1] - kDists[seg]);
+    outExtraItdUs = kItdUs[seg] + t * (kItdUs[seg + 1] - kItdUs[seg]);
+    outExtraIldDb = kIldDb[seg] + t * (kIldDb[seg + 1] - kIldDb[seg]);
+    outBassBoostDb = kBassDb[seg] + t * (kBassDb[seg + 1] - kBassDb[seg]);
+}
+
+void applyNearFieldToHrir(float* irL, float* irR, int len,
+                          float azDeg, float elDeg, float distanceM, int sampleRate) {
+    float extraItdUs = 0.0f, extraIldDb = 0.0f, bassDb = 0.0f;
+    sampleNearFieldTable(distanceM, extraItdUs, extraIldDb, bassDb);
+    if (extraItdUs < 0.5f && extraIldDb < 0.02f) return;
+
+    const float azRad = azDeg * (static_cast<float>(M_PI) / 180.0f);
+    const float elRad = elDeg * (static_cast<float>(M_PI) / 180.0f);
+    const float lateral = std::clamp(std::cos(elRad) * std::sin(azRad), -1.0f, 1.0f); // +1 right, -1 left
+
+    const float extraItdSamples = (extraItdUs * 1e-6f) * static_cast<float>(sampleRate) * lateral;
+    // Delay contralateral ear only (always causal >= 0 shift)
+    const float shiftL = std::max(0.0f, extraItdSamples);
+    const float shiftR = std::max(0.0f, -extraItdSamples);
+    const float gainR = std::pow(10.0f, (0.5f * extraIldDb * lateral) / 20.0f);
+    const float gainL = std::pow(10.0f, (-0.5f * extraIldDb * lateral) / 20.0f);
+
+    float tmpL[HrirRenderWorker::kMaxIrLength];
+    float tmpR[HrirRenderWorker::kMaxIrLength];
+    const int n = std::min(len, HrirRenderWorker::kMaxIrLength);
+    std::memcpy(tmpL, irL, static_cast<size_t>(n) * sizeof(float));
+    std::memcpy(tmpR, irR, static_cast<size_t>(n) * sizeof(float));
+
+    for (int i = 0; i < n; ++i) {
+        irL[i] = HrirInterpolator::sampleSinc8(tmpL, n, static_cast<float>(i) - shiftL) * gainL;
+        irR[i] = HrirInterpolator::sampleSinc8(tmpR, n, static_cast<float>(i) - shiftR) * gainR;
+    }
+}
 } // namespace
 
 HrirRenderWorker::HrirRenderWorker() {
@@ -223,6 +334,10 @@ void HrirRenderWorker::renderIntoSlot(const TargetParams& params, HrirRenderSlot
             std::memset(slot.revRR.data(), 0, static_cast<size_t>(startIdx) * sizeof(float));
         }
 
+        const auto repMode = static_cast<HrirRepresentationMode>(params.hrirRepMode);
+        const auto interpMode = static_cast<HrtfInterpolationMode>(params.hrtfInterpMode);
+        const bool useNearField = (params.nearFieldEnabled != 0) && (params.sourceDistanceM < 0.995f);
+
         if (wideStereo) {
             const float dualGain = 0.50f + (kWideStereoGain - 0.50f) * wideFrac;
             const float elRad = params.elevationDeg * (static_cast<float>(M_PI) / 180.0f);
@@ -230,14 +345,20 @@ void HrirRenderWorker::renderIntoSlot(const TargetParams& params, HrirRenderSlot
             const float azL = wrap360(params.azimuthDeg - effSpread);
             const float azR = wrap360(params.azimuthDeg + effSpread);
 
-            db.getInterpolatedHrir(azL, params.elevationDeg, mTempL.data(), mTempR.data(), effTaps, sr, pinnaScale);
+            db.getInterpolatedHrir(azL, params.elevationDeg, mTempL.data(), mTempR.data(), effTaps, sr, pinnaScale, repMode, interpMode);
+            if (useNearField) {
+                applyNearFieldToHrir(mTempL.data(), mTempR.data(), effTaps, azL, params.elevationDeg, params.sourceDistanceM, sr);
+            }
             for (int k = 0; k < static_cast<int>(effTaps); ++k) {
                 const int rev = static_cast<int>(effTaps) - 1 - k;
                 slot.revLL[startIdx + k] = mTempL[rev] * dualGain;
                 slot.revLR[startIdx + k] = mTempR[rev] * dualGain;
             }
 
-            db.getInterpolatedHrir(azR, params.elevationDeg, mTempL.data(), mTempR.data(), effTaps, sr, pinnaScale);
+            db.getInterpolatedHrir(azR, params.elevationDeg, mTempL.data(), mTempR.data(), effTaps, sr, pinnaScale, repMode, interpMode);
+            if (useNearField) {
+                applyNearFieldToHrir(mTempL.data(), mTempR.data(), effTaps, azR, params.elevationDeg, params.sourceDistanceM, sr);
+            }
             for (int k = 0; k < static_cast<int>(effTaps); ++k) {
                 const int rev = static_cast<int>(effTaps) - 1 - k;
                 slot.revRL[startIdx + k] = mTempL[rev] * dualGain;
@@ -245,7 +366,10 @@ void HrirRenderWorker::renderIntoSlot(const TargetParams& params, HrirRenderSlot
             }
             hrirCalls = 2;
         } else {
-            db.getInterpolatedHrir(params.azimuthDeg, params.elevationDeg, mTempL.data(), mTempR.data(), effTaps, sr, pinnaScale);
+            db.getInterpolatedHrir(params.azimuthDeg, params.elevationDeg, mTempL.data(), mTempR.data(), effTaps, sr, pinnaScale, repMode, interpMode);
+            if (useNearField) {
+                applyNearFieldToHrir(mTempL.data(), mTempR.data(), effTaps, params.azimuthDeg, params.elevationDeg, params.sourceDistanceM, sr);
+            }
             for (int k = 0; k < static_cast<int>(effTaps); ++k) {
                 const int rev = static_cast<int>(effTaps) - 1 - k;
                 const float lTap = mTempL[rev] * 0.5f;
@@ -256,6 +380,54 @@ void HrirRenderWorker::renderIntoSlot(const TargetParams& params, HrirRenderSlot
                 slot.revRR[startIdx + k] = rTap;
             }
             hrirCalls = 1;
+        }
+
+        // Stage 1.3: Precompute near-field proximity bass low-shelf @ 260 Hz (zero audio-thread trig)
+        if (useNearField) {
+            float dummyItd = 0.0f, dummyIld = 0.0f, bassDb = 0.0f;
+            sampleNearFieldTable(params.sourceDistanceM, dummyItd, dummyIld, bassDb);
+            slot.nearFieldShelf = makeLowShelfDb(static_cast<float>(sr), 260.0f, bassDb);
+            slot.nearFieldShelfActive = (bassDb > 0.05f) ? 1 : 0;
+        } else {
+            slot.nearFieldShelf = {};
+            slot.nearFieldShelfActive = 0;
+        }
+
+        // Stage 1.5: Elevation-dependent pinna notch biquad (6 kHz @ 0 deg, 9 kHz @ +90 deg, 4.5 kHz @ -45 deg, Q=4.0)
+        if (params.pinnaNotchEnabled != 0) {
+            const float elNorm = std::clamp(params.elevationDeg / 90.0f, -1.0f, 1.0f);
+            const float notchFreq = std::clamp(6000.0f + 3000.0f * elNorm, 2500.0f, static_cast<float>(sr) * 0.44f);
+            const float notchDepthDb = std::clamp(3.0f + 5.0f * elNorm, 2.0f, 8.0f);
+            slot.pinnaNotch = makePeakingBiquad(static_cast<float>(sr), notchFreq, -notchDepthDb, 4.0f);
+            slot.pinnaNotchActive = 1;
+        } else {
+            slot.pinnaNotch = {};
+            slot.pinnaNotchActive = 0;
+        }
+
+        // Stage 1.6: Elevation-aware HF shelf (+/- 2 dB @ 4 kHz) & rear-hemisphere micro-tilt (-1.5 dB @ 3 kHz)
+        if (params.elevationEqEnabled != 0) {
+            const float elNorm = std::clamp(params.elevationDeg / 90.0f, -1.0f, 1.0f);
+            const float shelfDb = 2.0f * elNorm;
+            slot.elevationEq = makeHighShelfDb(static_cast<float>(sr), 4000.0f, shelfDb);
+            slot.elevationEqActive = (std::fabs(shelfDb) > 0.02f) ? 1 : 0;
+        } else {
+            slot.elevationEq = {};
+            slot.elevationEqActive = 0;
+        }
+
+        if (params.frontBackEqEnabled != 0) {
+            const float az = wrap360(params.azimuthDeg);
+            float rear = 0.0f;
+            if (az > 90.0f && az < 270.0f) {
+                rear = 1.0f - std::fabs(az - 180.0f) / 90.0f;
+            }
+            const float rearDb = -1.5f * rear;
+            slot.frontBackEq = makeHighShelfDb(static_cast<float>(sr), 3000.0f, rearDb);
+            slot.frontBackEqActive = (std::fabs(rearDb) > 0.02f) ? 1 : 0;
+        } else {
+            slot.frontBackEq = {};
+            slot.frontBackEqActive = 0;
         }
     }
 

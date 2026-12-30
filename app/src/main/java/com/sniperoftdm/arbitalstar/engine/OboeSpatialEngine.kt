@@ -543,6 +543,36 @@ class OboeSpatialEngine(
         bridge.setEarlyReflectionHrtfEnabled(enabled)
     }
 
+    override fun setHrirRepresentationMode(mode: Int) {
+        bridge.setHrirRepresentationMode(if (mode == 1) 1 else 0)
+    }
+
+    override fun setHrtfInterpolationMode(mode: Int) {
+        bridge.setHrtfInterpolationMode(if (mode == 1) 1 else 0)
+    }
+
+    override fun setNearFieldEnabled(enabled: Boolean) {
+        bridge.setNearFieldEnabled(enabled)
+    }
+
+    override fun setPinnaNotchEnabled(enabled: Boolean) {
+        bridge.setPinnaNotchEnabled(enabled)
+    }
+
+    override fun setElevationEqEnabled(enabled: Boolean) {
+        bridge.setElevationEqEnabled(enabled)
+    }
+
+    override fun setFrontBackEqEnabled(enabled: Boolean) {
+        bridge.setFrontBackEqEnabled(enabled)
+    }
+
+    override fun auditExternalHrtfPack(path: String): FloatArray =
+        if (released || !initialized) FloatArray(14) else bridge.auditExternalHrtfPack(path)
+
+    override fun normalizeActiveHrtfDiffuseFieldEq(): Boolean =
+        if (released || !initialized) false else bridge.normalizeActiveHrtfDiffuseFieldEq()
+
     override fun setBassAnchorEnabled(enabled: Boolean) {
         _bassAnchorEnabled.value = enabled
         bridge.setBassAnchorEnabled(enabled)

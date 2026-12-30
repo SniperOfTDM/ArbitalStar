@@ -4,6 +4,7 @@
 #include "HeadTracker.h"
 #include "HrirRenderWorker.h"
 #include "HrtfDatabase.h"
+#include "HrtfPackValidator.h"
 #include "RoomEngine.h"
 #include <array>
 #include <atomic>
@@ -190,6 +191,16 @@ public:
     void setEarlyReflectionHrtfEnabled(bool enabled);
     RoomParams getRoomParams() const;
     const RoomEngine* getRoomEngine() const { return mRoomEngine.get(); }
+
+    // Q7 Stage 1: HRTF quality improvements (all default OFF / Raw / ComplexBarycentric)
+    void setHrirRepresentationMode(HrirRepresentationMode mode);
+    void setHrtfInterpolationMode(HrtfInterpolationMode mode);
+    void setNearFieldEnabled(bool enabled);
+    void setPinnaNotchEnabled(bool enabled);
+    void setElevationEqEnabled(bool enabled);
+    void setFrontBackEqEnabled(bool enabled);
+    bool auditExternalHrtfPack(const char* path, HrtfPackAuditReport& outReport);
+    bool normalizeActiveHrtfDiffuseFieldEq();
     // Sub-bass (< 100 Hz) stereo anchor (OFF by default) so deep bass stays centered while >100 Hz orbits in 3D
     void setBassAnchorEnabled(bool enabled);
     void notifyOutputDeviceType(int type);
@@ -321,6 +332,16 @@ private:
     FixedLr4Crossover mSubXoL;
     FixedLr4Crossover mSubXoR;
 
+    // Q7 Stage 1.3, 1.5, 1.6 audio-thread biquad states (coeffs precomputed off-thread in HrirRenderWorker)
+    RoomEngine::BiquadState mNearFieldStateL{};
+    RoomEngine::BiquadState mNearFieldStateR{};
+    RoomEngine::BiquadState mPinnaNotchStateL{};
+    RoomEngine::BiquadState mPinnaNotchStateR{};
+    RoomEngine::BiquadState mElevEqStateL{};
+    RoomEngine::BiquadState mElevEqStateR{};
+    RoomEngine::BiquadState mFrontBackEqStateL{};
+    RoomEngine::BiquadState mFrontBackEqStateR{};
+
     std::atomic<int> mActiveIrLength{128};
 
     // Lock-free HRIR work telemetry counters (Q0.2)
@@ -362,6 +383,16 @@ private:
     float mLastRoomSrcZ = -1.5f;
     float mLastRoomDist = 1.5f;
     std::atomic<bool> mBassAnchor{false};
+    // Q7 Stage 1 toggles (all default OFF / Raw / ComplexBarycentric)
+    std::atomic<int> mHrirRepMode{0};
+    std::atomic<int> mHrtfInterpMode{0};
+    std::atomic<bool> mNearFieldEnabled{false};
+    std::atomic<bool> mPinnaNotchEnabled{false};
+    std::atomic<bool> mElevationEqEnabled{false};
+    std::atomic<bool> mFrontBackEqEnabled{false};
+    std::atomic<uint32_t> mStage1ParamGen{1};
+    uint32_t mLastStage1ParamGen = 0;
+    float mLastNearFieldDist = 1.5f;
     std::atomic<int> mDeviceType{0};
     std::atomic<bool> mHrtfLoaded{false};
     std::atomic<bool> mAudioProcessActive{false};

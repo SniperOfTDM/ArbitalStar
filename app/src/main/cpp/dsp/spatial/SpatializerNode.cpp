@@ -302,6 +302,13 @@ void SpatializerNode::renderInitialSlotOffAudioThread(bool isDatasetSwap) {
     p.isDatasetSwap = isDatasetSwap ? 1 : 0;
     p.updateHrir = 1;
     p.updateRoom = 1;
+    p.hrirRepMode = static_cast<uint8_t>(mHrirRepMode.load(std::memory_order_relaxed));
+    p.hrtfInterpMode = static_cast<uint8_t>(mHrtfInterpMode.load(std::memory_order_relaxed));
+    p.nearFieldEnabled = mNearFieldEnabled.load(std::memory_order_relaxed) ? 1 : 0;
+    p.pinnaNotchEnabled = mPinnaNotchEnabled.load(std::memory_order_relaxed) ? 1 : 0;
+    p.elevationEqEnabled = mElevationEqEnabled.load(std::memory_order_relaxed) ? 1 : 0;
+    p.frontBackEqEnabled = mFrontBackEqEnabled.load(std::memory_order_relaxed) ? 1 : 0;
+    p.sourceDistanceM = sph.distance;
     p.srcX = px;
     p.srcY = py;
     p.srcZ = pz;
@@ -370,6 +377,14 @@ void SpatializerNode::resetFilterStates() {
     mPinnaBandR.reset();
     mSubXoL.reset();
     mSubXoR.reset();
+    mNearFieldStateL.reset();
+    mNearFieldStateR.reset();
+    mPinnaNotchStateL.reset();
+    mPinnaNotchStateR.reset();
+    mElevEqStateL.reset();
+    mElevEqStateR.reset();
+    mFrontBackEqStateL.reset();
+    mFrontBackEqStateR.reset();
     mLowpassStateL = 0.0f;
     mLowpassStateR = 0.0f;
     mRoomLpL = 0.0f;
@@ -782,6 +797,95 @@ void SpatializerNode::setBassAnchorEnabled(bool enabled) {
     mBassAnchor.store(enabled, std::memory_order_relaxed);
 }
 
+void SpatializerNode::setHrirRepresentationMode(HrirRepresentationMode mode) {
+    mHrirRepMode.store(static_cast<int>(mode), std::memory_order_relaxed);
+    mStage1ParamGen.fetch_add(1, std::memory_order_acq_rel);
+    if (!mAudioProcessActive.load(std::memory_order_acquire) && mHrtfLoaded.load(std::memory_order_acquire)) {
+        renderInitialSlotOffAudioThread(false);
+    } else {
+        mHrirWorker.wakeOffAudioThread();
+    }
+}
+
+void SpatializerNode::setHrtfInterpolationMode(HrtfInterpolationMode mode) {
+    mHrtfInterpMode.store(static_cast<int>(mode), std::memory_order_relaxed);
+    mStage1ParamGen.fetch_add(1, std::memory_order_acq_rel);
+    if (!mAudioProcessActive.load(std::memory_order_acquire) && mHrtfLoaded.load(std::memory_order_acquire)) {
+        renderInitialSlotOffAudioThread(false);
+    } else {
+        mHrirWorker.wakeOffAudioThread();
+    }
+}
+
+void SpatializerNode::setNearFieldEnabled(bool enabled) {
+    mNearFieldEnabled.store(enabled, std::memory_order_relaxed);
+    mStage1ParamGen.fetch_add(1, std::memory_order_acq_rel);
+    if (!mAudioProcessActive.load(std::memory_order_acquire) && mHrtfLoaded.load(std::memory_order_acquire)) {
+        renderInitialSlotOffAudioThread(false);
+    } else {
+        mHrirWorker.wakeOffAudioThread();
+    }
+}
+
+void SpatializerNode::setPinnaNotchEnabled(bool enabled) {
+    mPinnaNotchEnabled.store(enabled, std::memory_order_relaxed);
+    mStage1ParamGen.fetch_add(1, std::memory_order_acq_rel);
+    if (!mAudioProcessActive.load(std::memory_order_acquire) && mHrtfLoaded.load(std::memory_order_acquire)) {
+        renderInitialSlotOffAudioThread(false);
+    } else {
+        mHrirWorker.wakeOffAudioThread();
+    }
+}
+
+void SpatializerNode::setElevationEqEnabled(bool enabled) {
+    mElevationEqEnabled.store(enabled, std::memory_order_relaxed);
+    mStage1ParamGen.fetch_add(1, std::memory_order_acq_rel);
+    if (!mAudioProcessActive.load(std::memory_order_acquire) && mHrtfLoaded.load(std::memory_order_acquire)) {
+        renderInitialSlotOffAudioThread(false);
+    } else {
+        mHrirWorker.wakeOffAudioThread();
+    }
+}
+
+void SpatializerNode::setFrontBackEqEnabled(bool enabled) {
+    mFrontBackEqEnabled.store(enabled, std::memory_order_relaxed);
+    mStage1ParamGen.fetch_add(1, std::memory_order_acq_rel);
+    if (!mAudioProcessActive.load(std::memory_order_acquire) && mHrtfLoaded.load(std::memory_order_acquire)) {
+        renderInitialSlotOffAudioThread(false);
+    } else {
+        mHrirWorker.wakeOffAudioThread();
+    }
+}
+
+bool SpatializerNode::auditExternalHrtfPack(const char* path, HrtfPackAuditReport& outReport) {
+    if (!path || path[0] == '\0') return false;
+    HrtfDatabase candidate;
+    if (!candidate.loadFromFile(path)) return false;
+    std::lock_guard<std::mutex> lock(mExtLoadMutex);
+    if (!mSlotLoaded[0].load(std::memory_order_acquire)) return false;
+    outReport = HrtfPackValidator::auditPack(candidate, mHrtfDbs[0]);
+    return outReport.valid;
+}
+
+bool SpatializerNode::normalizeActiveHrtfDiffuseFieldEq() {
+    bool ok = false;
+    {
+        std::lock_guard<std::mutex> lock(mExtLoadMutex);
+        int slot = mActiveSlot.load(std::memory_order_acquire);
+        if (slot >= 0 && slot < kNumSlots && mSlotLoaded[slot].load(std::memory_order_acquire)) {
+            const HrtfDatabase* ref = (slot != 0 && mSlotLoaded[0].load(std::memory_order_acquire)) ? &mHrtfDbs[0] : nullptr;
+            ok = mHrtfDbs[slot].normalizeDiffuseFieldEq(ref);
+            if (ok) {
+                mDatasetGeneration.fetch_add(1, std::memory_order_acq_rel);
+            }
+        }
+    }
+    if (ok && mHrtfLoaded.load(std::memory_order_acquire)) {
+        renderInitialSlotOffAudioThread(true);
+    }
+    return ok;
+}
+
 void SpatializerNode::notifyOutputDeviceType(int type) {
     mDeviceType.store(type, std::memory_order_relaxed);
     // OutputDeviceType.BLUETOOTH_A2DP == 2 -> disable audio-latency prediction on BT (Q4.3)
@@ -1061,9 +1165,14 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
                              (std::abs(target.distance - mLastRoomDist) > 0.12f) ||
                              (roomPosMovedSq > 0.25f); // ~0.50 m movement updates image sources
 
+    const uint32_t stage1Gen = mStage1ParamGen.load(std::memory_order_acquire);
+    const bool nearFieldOn = mNearFieldEnabled.load(std::memory_order_relaxed);
+    const bool nearFieldDistChanged = nearFieldOn && (std::abs(target.distance - mLastNearFieldDist) > 0.03f);
+    const bool stage1Changed = (stage1Gen != mLastStage1ParamGen) || nearFieldDistChanged;
+
     const bool forceRefresh = mForceHrirRefresh.load(std::memory_order_acquire);
     const bool hrirNeedsUpdate = forceRefresh || dAzim > kAngleThresholdDeg || dElev > kAngleThresholdDeg ||
-                                 pinnaChanged || datasetChanged || spreadChanged;
+                                 pinnaChanged || datasetChanged || spreadChanged || stage1Changed;
     if (active && (hrirNeedsUpdate || roomChanged)) {
         // Q1 + Q7: Lock-free target submission to off-thread HrirRenderWorker — ZERO HRIR/room compute on audio thread!
         if (hrirNeedsUpdate) {
@@ -1072,7 +1181,7 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
                 src = HrirRefreshSource::InitialLoad;
             } else if (datasetChanged) {
                 src = HrirRefreshSource::DatasetSwap;
-            } else if (pinnaChanged || spreadChanged || forceRefresh) {
+            } else if (pinnaChanged || spreadChanged || stage1Changed || forceRefresh) {
                 src = HrirRefreshSource::ParamChange;
             }
             mHrirRefreshSource.store(static_cast<int>(src), std::memory_order_relaxed);
@@ -1083,6 +1192,8 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
             mLastSpreadDeg = spreadDeg;
             mLastSlot = slot;
             mLastGeneration = gen;
+            mLastStage1ParamGen = stage1Gen;
+            mLastNearFieldDist = target.distance;
         }
         if (roomChanged || forceRefresh) {
             mLastRoomParamGen = roomGen;
@@ -1103,6 +1214,13 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         tp.isDatasetSwap = datasetChanged ? 1 : 0;
         tp.updateHrir = hrirNeedsUpdate ? 1 : 0;
         tp.updateRoom = (roomChanged || forceRefresh || datasetChanged) ? 1 : 0;
+        tp.hrirRepMode = static_cast<uint8_t>(mHrirRepMode.load(std::memory_order_relaxed));
+        tp.hrtfInterpMode = static_cast<uint8_t>(mHrtfInterpMode.load(std::memory_order_relaxed));
+        tp.nearFieldEnabled = nearFieldOn ? 1 : 0;
+        tp.pinnaNotchEnabled = mPinnaNotchEnabled.load(std::memory_order_relaxed) ? 1 : 0;
+        tp.elevationEqEnabled = mElevationEqEnabled.load(std::memory_order_relaxed) ? 1 : 0;
+        tp.frontBackEqEnabled = mFrontBackEqEnabled.load(std::memory_order_relaxed) ? 1 : 0;
+        tp.sourceDistanceM = target.distance;
         tp.srcX = mSmoothPosX;
         tp.srcY = mSmoothPosY;
         tp.srcZ = mSmoothPosZ;
@@ -1306,6 +1424,47 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         float elevHeadroom = 1.0f / (1.0f + 0.28f * overheadAdd + 0.22f * chestAdd + 0.35f * shoulderWet + 0.20f * pinnaAdd);
         spatialBufL[i] = outL * distGainBuf[i] * kWetGainBoost * elevHeadroom;
         spatialBufR[i] = outR * distGainBuf[i] * kWetGainBoost * elevHeadroom;
+    }
+
+    // Q7 Stage 1.3, 1.5, 1.6: Optional worker-precomputed near-field bass, pinna notch & elevation/front-back EQ
+    // (0 flops when disabled — all toggles default OFF!)
+    if (currSlot) {
+        if (currSlot->nearFieldShelfActive) {
+            const auto c = currSlot->nearFieldShelf;
+            for (int32_t i = 0; i < numFrames; ++i) {
+                spatialBufL[i] = mNearFieldStateL.processFast(spatialBufL[i], c);
+                spatialBufR[i] = mNearFieldStateR.processFast(spatialBufR[i], c);
+            }
+            mNearFieldStateL.sanitize();
+            mNearFieldStateR.sanitize();
+        }
+        if (currSlot->pinnaNotchActive) {
+            const auto c = currSlot->pinnaNotch;
+            for (int32_t i = 0; i < numFrames; ++i) {
+                spatialBufL[i] = mPinnaNotchStateL.processFast(spatialBufL[i], c);
+                spatialBufR[i] = mPinnaNotchStateR.processFast(spatialBufR[i], c);
+            }
+            mPinnaNotchStateL.sanitize();
+            mPinnaNotchStateR.sanitize();
+        }
+        if (currSlot->elevationEqActive) {
+            const auto c = currSlot->elevationEq;
+            for (int32_t i = 0; i < numFrames; ++i) {
+                spatialBufL[i] = mElevEqStateL.processFast(spatialBufL[i], c);
+                spatialBufR[i] = mElevEqStateR.processFast(spatialBufR[i], c);
+            }
+            mElevEqStateL.sanitize();
+            mElevEqStateR.sanitize();
+        }
+        if (currSlot->frontBackEqActive) {
+            const auto c = currSlot->frontBackEq;
+            for (int32_t i = 0; i < numFrames; ++i) {
+                spatialBufL[i] = mFrontBackEqStateL.processFast(spatialBufL[i], c);
+                spatialBufR[i] = mFrontBackEqStateR.processFast(spatialBufR[i], c);
+            }
+            mFrontBackEqStateL.sanitize();
+            mFrontBackEqStateR.sanitize();
+        }
     }
 
     // Stage 3: Block-processed Room Acoustics Engine (6-wall IS + 16-line Hadamard FDN, cache-friendly)

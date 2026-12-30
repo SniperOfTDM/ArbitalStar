@@ -90,6 +90,14 @@ class NativeSpatialEngine {
     external fun setRoomAirAbsorption(hfAirAbsorption: Float)
     external fun setRoomListenerOffset(offsetXNorm: Float, offsetZNorm: Float)
     external fun setEarlyReflectionHrtfEnabled(enabled: Boolean)
+    external fun setHrirRepresentationMode(mode: Int)
+    external fun setHrtfInterpolationMode(mode: Int)
+    external fun setNearFieldEnabled(enabled: Boolean)
+    external fun setPinnaNotchEnabled(enabled: Boolean)
+    external fun setElevationEqEnabled(enabled: Boolean)
+    external fun setFrontBackEqEnabled(enabled: Boolean)
+    external fun auditExternalHrtfPack(path: String): FloatArray
+    external fun normalizeActiveHrtfDiffuseFieldEq(): Boolean
     external fun setBassAnchorEnabled(enabled: Boolean)
     external fun notifyOutputDeviceType(type: Int)
     external fun getVisualizationMetrics(): FloatArray
@@ -153,6 +161,14 @@ interface SpatialBridge {
     fun setRoomAirAbsorption(hfAirAbsorption: Float) = Unit
     fun setRoomListenerOffset(offsetXNorm: Float, offsetZNorm: Float) = Unit
     fun setEarlyReflectionHrtfEnabled(enabled: Boolean) = Unit
+    fun setHrirRepresentationMode(mode: Int) = Unit
+    fun setHrtfInterpolationMode(mode: Int) = Unit
+    fun setNearFieldEnabled(enabled: Boolean) = Unit
+    fun setPinnaNotchEnabled(enabled: Boolean) = Unit
+    fun setElevationEqEnabled(enabled: Boolean) = Unit
+    fun setFrontBackEqEnabled(enabled: Boolean) = Unit
+    fun auditExternalHrtfPack(path: String): FloatArray = FloatArray(14)
+    fun normalizeActiveHrtfDiffuseFieldEq(): Boolean = false
     fun setBassAnchorEnabled(enabled: Boolean)
     fun notifyOutputDeviceType(type: Int)
     fun getVisualizationMetrics(): FloatArray
@@ -245,6 +261,16 @@ class OboeNativeSpatialBridge(
         runNative { native.setRoomListenerOffset(offsetXNorm, offsetZNorm) }
     override fun setEarlyReflectionHrtfEnabled(enabled: Boolean) =
         runNative { native.setEarlyReflectionHrtfEnabled(enabled) }
+    override fun setHrirRepresentationMode(mode: Int) = runNative { native.setHrirRepresentationMode(mode) }
+    override fun setHrtfInterpolationMode(mode: Int) = runNative { native.setHrtfInterpolationMode(mode) }
+    override fun setNearFieldEnabled(enabled: Boolean) = runNative { native.setNearFieldEnabled(enabled) }
+    override fun setPinnaNotchEnabled(enabled: Boolean) = runNative { native.setPinnaNotchEnabled(enabled) }
+    override fun setElevationEqEnabled(enabled: Boolean) = runNative { native.setElevationEqEnabled(enabled) }
+    override fun setFrontBackEqEnabled(enabled: Boolean) = runNative { native.setFrontBackEqEnabled(enabled) }
+    override fun auditExternalHrtfPack(path: String): FloatArray =
+        callNative(FloatArray(14)) { native.auditExternalHrtfPack(path) }
+    override fun normalizeActiveHrtfDiffuseFieldEq(): Boolean =
+        callNative(false) { native.normalizeActiveHrtfDiffuseFieldEq() }
     override fun setBassAnchorEnabled(enabled: Boolean) = runNative { native.setBassAnchorEnabled(enabled) }
     override fun notifyOutputDeviceType(type: Int) = runNative { native.notifyOutputDeviceType(type) }
     override fun getVisualizationMetrics(): FloatArray =

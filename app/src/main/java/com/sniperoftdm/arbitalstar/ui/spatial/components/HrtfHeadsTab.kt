@@ -48,7 +48,11 @@ internal fun HrtfHeadsTabContent(
     onUseBuiltIn: () -> Unit,
     onActivateInstalled: (InstalledHrtfPack) -> Unit,
     onUninstall: (InstalledHrtfPack) -> Unit,
-    onDownloadAndActivate: (RemoteHrtfPack) -> Unit
+    onDownloadAndActivate: (RemoteHrtfPack) -> Unit,
+    packAuditReport: FloatArray? = null,
+    packAuditName: String? = null,
+    onAuditPack: ((InstalledHrtfPack) -> Unit)? = null,
+    onNormalizeActiveDfEq: (() -> Unit)? = null
 ) {
     // Explicit user-responsibility notice (separates third-party datasets from core F-Droid APK)
     GlassCard(
@@ -172,6 +176,97 @@ internal fun HrtfHeadsTabContent(
         }
     }
 
+    // Stage 1.4: Objective HRTF Pack Audit Diff Table + DF-EQ Normalization button
+    if (packAuditReport != null && packAuditReport.size >= 14 && packAuditReport[0] > 0.5f) {
+        val dfMax = packAuditReport[1]
+        val dfMean = packAuditReport[2]
+        val dfPass = packAuditReport[3] > 0.5f
+        val meanItd = packAuditReport[4]
+        val maxItd = packAuditReport[5]
+        val refMaxItd = packAuditReport[6]
+        val itdPass = packAuditReport[7] > 0.5f
+        val meanIld = packAuditReport[8]
+        val maxIld = packAuditReport[9]
+        val refMaxIld = packAuditReport[10]
+        val ildPass = packAuditReport[11] > 0.5f
+        val elevDeltaHz = packAuditReport[12]
+        val elevPass = packAuditReport[13] > 0.5f
+
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 16.dp,
+            borderColor = if (dfPass) accent.copy(alpha = 0.55f) else Color(0x88FFB020),
+            contentPadding = PaddingValues(12.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "HRTF AUDIT · ${packAuditName ?: "Imported Pack"}",
+                        color = GlassClayTokens.TextPrimary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (dfPass) "DF-EQ PASS" else "DF-EQ WARN >3 dB",
+                        color = if (dfPass) Color(0xFF5EE89A) else Color(0xFFFFC145),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Text(
+                    text = "DF-EQ (0.5–8 kHz): max %.2f dB · mean %.2f dB".format(dfMax, dfMean),
+                    color = GlassClayTokens.TextSecondary,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = "ITD: mean %.0f µs · max %.0f µs (KEMAR %.0f µs) [%s]".format(
+                        meanItd, maxItd, refMaxItd, if (itdPass) "PASS" else "WARN"
+                    ),
+                    color = GlassClayTokens.TextSecondary,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = "ILD: mean %.1f dB · max %.1f dB (KEMAR %.1f dB) [%s]".format(
+                        meanIld, maxIld, refMaxIld, if (ildPass) "PASS" else "WARN"
+                    ),
+                    color = GlassClayTokens.TextSecondary,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = "Elevation centroid shift: %+.0f Hz [%s]".format(
+                        elevDeltaHz, if (elevPass) "PASS" else "WARN"
+                    ),
+                    color = GlassClayTokens.TextSecondary,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                if (onNormalizeActiveDfEq != null) {
+                    ClayButton(
+                        onClick = onNormalizeActiveDfEq,
+                        isAccent = !dfPass,
+                        cornerRadius = 12.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = "Normalize Active Pack to Diffuse-Field EQ",
+                            color = if (!dfPass) GlassClayTokens.TextOnAccent else GlassClayTokens.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     // Installed Packs Section (includes calibrated HUTUBS / SONICOM / imported local packs)
     if (installedPacks.isNotEmpty()) {
         Text(
@@ -204,6 +299,15 @@ internal fun HrtfHeadsTabContent(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (onAuditPack != null) {
+                            ClayButton(
+                                onClick = { onAuditPack(pack) },
+                                cornerRadius = 999.dp,
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+                            ) {
+                                Text("Audit", color = GlassClayTokens.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
                         ClayButton(
                             onClick = { onActivateInstalled(pack) },
                             isAccent = isActive,

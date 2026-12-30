@@ -178,6 +178,13 @@ data class AppSettings(
     val roomListenerOffsetX: Float = 0.0f,
     val earlyReflectionHrtf: Boolean = false,
     val dopplerEnabled: Boolean = false,
+    // Q7 Stage 1 HRTF toggles (all default OFF)
+    val minPhaseHrirEnabled: Boolean = false,
+    val magnitudeItdInterpEnabled: Boolean = false,
+    val nearFieldHrtfEnabled: Boolean = false,
+    val pinnaNotchEnabled: Boolean = false,
+    val elevationEqEnabled: Boolean = false,
+    val frontBackEqEnabled: Boolean = false,
     val bassAnchorEnabled: Boolean = false,
     val eqEnabled: Boolean = false,
     val eqBandGainsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
@@ -537,6 +544,36 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(dopplerEnabled = enabled)
     }
 
+    fun setMinPhaseHrirEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MIN_PHASE_HRIR, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(minPhaseHrirEnabled = enabled)
+    }
+
+    fun setMagnitudeItdInterpEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MAG_ITD_INTERP, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(magnitudeItdInterpEnabled = enabled)
+    }
+
+    fun setNearFieldHrtfEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NEAR_FIELD_HRTF, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(nearFieldHrtfEnabled = enabled)
+    }
+
+    fun setPinnaNotchEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PINNA_NOTCH, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(pinnaNotchEnabled = enabled)
+    }
+
+    fun setElevationEqEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ELEVATION_EQ, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(elevationEqEnabled = enabled)
+    }
+
+    fun setFrontBackEqEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FRONT_BACK_EQ, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(frontBackEqEnabled = enabled)
+    }
+
     fun setBassAnchorEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BASS_ANCHOR, enabled).commitAtomic()
         _settings.value = _settings.value.copy(bassAnchorEnabled = enabled)
@@ -764,6 +801,12 @@ class AppSettingsStore(context: Context) {
         val roomListenerOffsetX = safeFloat(KEY_ROOM_LISTENER_OFF_X, 0.0f).coerceIn(-0.4f, 0.4f)
         val earlyReflectionHrtf = safeBoolean(KEY_EARLY_REFL_HRTF, false)
         val dopplerEnabled = safeBoolean(KEY_DOPPLER_ENABLED, false)
+        val minPhaseHrirEnabled = safeBoolean(KEY_MIN_PHASE_HRIR, false)
+        val magnitudeItdInterpEnabled = safeBoolean(KEY_MAG_ITD_INTERP, false)
+        val nearFieldHrtfEnabled = safeBoolean(KEY_NEAR_FIELD_HRTF, false)
+        val pinnaNotchEnabled = safeBoolean(KEY_PINNA_NOTCH, false)
+        val elevationEqEnabled = safeBoolean(KEY_ELEVATION_EQ, false)
+        val frontBackEqEnabled = safeBoolean(KEY_FRONT_BACK_EQ, false)
         val bassAnchorEnabled = safeBoolean(KEY_BASS_ANCHOR, false)
         val eqEnabled = safeBoolean(KEY_EQ_ENABLED, false)
         val eqBandGainsDb = run {
@@ -836,6 +879,12 @@ class AppSettingsStore(context: Context) {
             roomListenerOffsetX = roomListenerOffsetX,
             earlyReflectionHrtf = earlyReflectionHrtf,
             dopplerEnabled = dopplerEnabled,
+            minPhaseHrirEnabled = minPhaseHrirEnabled,
+            magnitudeItdInterpEnabled = magnitudeItdInterpEnabled,
+            nearFieldHrtfEnabled = nearFieldHrtfEnabled,
+            pinnaNotchEnabled = pinnaNotchEnabled,
+            elevationEqEnabled = elevationEqEnabled,
+            frontBackEqEnabled = frontBackEqEnabled,
             bassAnchorEnabled = bassAnchorEnabled,
             eqEnabled = eqEnabled,
             eqBandGainsDb = eqBandGainsDb,
@@ -892,6 +941,12 @@ class AppSettingsStore(context: Context) {
         private const val KEY_ROOM_LISTENER_OFF_X = "spatial_room_listener_off_x_q7"
         private const val KEY_EARLY_REFL_HRTF = "spatial_early_refl_hrtf_q7"
         private const val KEY_DOPPLER_ENABLED = "spatial_doppler_enabled_q7"
+        private const val KEY_MIN_PHASE_HRIR = "spatial_min_phase_hrir_q7"
+        private const val KEY_MAG_ITD_INTERP = "spatial_mag_itd_interp_q7"
+        private const val KEY_NEAR_FIELD_HRTF = "spatial_near_field_hrtf_q7"
+        private const val KEY_PINNA_NOTCH = "spatial_pinna_notch_q7"
+        private const val KEY_ELEVATION_EQ = "spatial_elevation_eq_q7"
+        private const val KEY_FRONT_BACK_EQ = "spatial_front_back_eq_q7"
         private const val KEY_BASS_ANCHOR = "spatial_bass_anchor"
         private const val KEY_EQ_ENABLED = "eq_enabled"
         private const val KEY_EQ_BAND_GAINS = "eq_band_gains_db"

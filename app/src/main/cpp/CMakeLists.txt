@@ -14,6 +14,7 @@ add_library(
         dsp/eq/BiquadFilter.cpp
         dsp/eq/EqualizerNode.cpp
         dsp/spatial/HrtfDatabase.cpp
+        dsp/spatial/HrtfPackValidator.cpp
         dsp/spatial/HrirInterpolator.cpp
         dsp/spatial/HrirRenderWorker.cpp
         dsp/spatial/RoomEngine.cpp

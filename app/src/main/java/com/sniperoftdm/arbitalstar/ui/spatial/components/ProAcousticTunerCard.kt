@@ -62,7 +62,13 @@ internal data class ProAcousticTunerValues(
     val roomAirAbsorption: Float = 0.0f,
     val roomListenerOffsetX: Float = 0.0f,
     val earlyReflectionHrtf: Boolean = false,
-    val dopplerEnabled: Boolean = false
+    val dopplerEnabled: Boolean = false,
+    val minPhaseHrirEnabled: Boolean = false,
+    val magnitudeItdInterpEnabled: Boolean = false,
+    val nearFieldHrtfEnabled: Boolean = false,
+    val pinnaNotchEnabled: Boolean = false,
+    val elevationEqEnabled: Boolean = false,
+    val frontBackEqEnabled: Boolean = false
 )
 
 @Composable
@@ -88,7 +94,14 @@ internal fun ProAcousticTunerCard(
     onSetRoomAirAbsorption: (Float) -> Unit = {},
     onSetRoomListenerOffsetX: (Float) -> Unit = {},
     onSetEarlyReflectionHrtf: (Boolean) -> Unit = {},
-    onSetDopplerEnabled: (Boolean) -> Unit = {}
+    onSetDopplerEnabled: (Boolean) -> Unit = {},
+    onSetMinPhaseHrir: (Boolean) -> Unit = {},
+    onSetMagnitudeItdInterp: (Boolean) -> Unit = {},
+    onSetNearFieldHrtf: (Boolean) -> Unit = {},
+    onSetPinnaNotch: (Boolean) -> Unit = {},
+    onSetElevationEq: (Boolean) -> Unit = {},
+    onSetFrontBackEq: (Boolean) -> Unit = {},
+    onNormalizeDfEq: () -> Unit = {}
 ) {
     GlassCard(
         modifier = Modifier
@@ -352,6 +365,64 @@ internal fun ProAcousticTunerCard(
                         checked = values.dopplerEnabled,
                         onCheckedChange = onSetDopplerEnabled
                     )
+
+                    Text(
+                        text = "HRTF & ACOUSTIC ENHANCEMENTS",
+                        color = GlassClayTokens.TextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                    TunerToggleRow(
+                        label = "Minimum-Phase HRIR + ITD",
+                        subtitle = "Compact minimum-phase HRIR with separate fractional ITD",
+                        checked = values.minPhaseHrirEnabled,
+                        onCheckedChange = onSetMinPhaseHrir
+                    )
+                    TunerToggleRow(
+                        label = "Log-Magnitude + ITD Interp",
+                        subtitle = "Interpolate magnitude & ITD separately (<0.3 dB comb)",
+                        checked = values.magnitudeItdInterpEnabled,
+                        onCheckedChange = onSetMagnitudeItdInterp
+                    )
+                    TunerToggleRow(
+                        label = "Near-Field HRTF (< 1 m)",
+                        subtitle = "Parallax ITD, head-shadow ILD & proximity bass < 1 m",
+                        checked = values.nearFieldHrtfEnabled,
+                        onCheckedChange = onSetNearFieldHrtf
+                    )
+                    TunerToggleRow(
+                        label = "Elevation Pinna Notch",
+                        subtitle = "Additive 4.5–9 kHz elevation-tracking pinna notch",
+                        checked = values.pinnaNotchEnabled,
+                        onCheckedChange = onSetPinnaNotch
+                    )
+                    TunerToggleRow(
+                        label = "Elevation HF Tilt EQ",
+                        subtitle = "±2 dB @ 4 kHz vertical height reinforcement",
+                        checked = values.elevationEqEnabled,
+                        onCheckedChange = onSetElevationEq
+                    )
+                    TunerToggleRow(
+                        label = "Front / Back Micro-Tilt",
+                        subtitle = "-1.5 dB @ 3 kHz rear-hemisphere head shadow",
+                        checked = values.frontBackEqEnabled,
+                        onCheckedChange = onSetFrontBackEq
+                    )
+                    ClayButton(
+                        onClick = { if (isHrtfEnabled) onNormalizeDfEq() },
+                        cornerRadius = 12.dp,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Normalize Active Pack to Diffuse-Field EQ",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }

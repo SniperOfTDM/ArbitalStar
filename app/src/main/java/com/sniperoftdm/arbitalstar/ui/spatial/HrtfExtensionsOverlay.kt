@@ -100,6 +100,8 @@ fun HrtfExtensionsOverlay(
     var disclaimerAccepted by remember { mutableStateOf(extensions.hasAcceptedDisclaimer()) }
     var customRepoUrl by remember { mutableStateOf(extensions.getRegistryBaseUrl()) }
     var showRepoSettings by remember { mutableStateOf(false) }
+    var packAuditReport by remember { mutableStateOf<FloatArray?>(null) }
+    var packAuditName by remember { mutableStateOf<String?>(null) }
 
     // Cleanly restore persisted HRTF, stop any audition orbit / calibration ping, and clear temp files on dismiss
     DisposableEffect(Unit) {
@@ -141,6 +143,8 @@ fun HrtfExtensionsOverlay(
                 extensions.importLocalHrtfUri(uri, rawName).onSuccess { pack ->
                     refreshInstalled()
                     playbackViewModel.activateExternalHrtf(pack.filePath, pack.name)
+                    packAuditReport = playbackViewModel.auditExternalHrtfPack(pack.filePath)
+                    packAuditName = pack.name
                     statusBanner = "Imported & activated ${pack.name} (${pack.directions} dirs, ${pack.taps} taps)"
                 }.onFailure {
                     statusBanner = it.message ?: "Invalid .bin HRTF file"
@@ -353,6 +357,20 @@ fun HrtfExtensionsOverlay(
                                         statusBanner = "Download failed: ${err.message}"
                                     }
                                     downloadingId = null
+                                }
+                            },
+                            packAuditReport = packAuditReport,
+                            packAuditName = packAuditName,
+                            onAuditPack = { pack ->
+                                packAuditReport = playbackViewModel.auditExternalHrtfPack(pack.filePath)
+                                packAuditName = pack.name
+                            },
+                            onNormalizeActiveDfEq = {
+                                val ok = playbackViewModel.normalizeActiveHrtfDiffuseFieldEq()
+                                statusBanner = if (ok) {
+                                    "Applied inverse diffuse-field EQ normalization to active HRTF pack"
+                                } else {
+                                    "DF-EQ normalization unavailable for current pack"
                                 }
                             }
                         )

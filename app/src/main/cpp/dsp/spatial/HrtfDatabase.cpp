@@ -15,6 +15,11 @@ bool HrtfDatabase::getEntryAligned(size_t index, const float*& outAlignedL, cons
     return mInterpolator.getAlignedEntry(index, outAlignedL, outAlignedR, outDelayL, outDelayR);
 }
 
+bool HrtfDatabase::getEntryMinPhase(size_t index, const float*& outMinL, const float*& outMinR,
+                                    float& outItdSamples) const {
+    return mInterpolator.getMinPhaseEntry(index, outMinL, outMinR, outItdSamples);
+}
+
 bool HrtfDatabase::getRawEntry(size_t index, float& outAzDeg, float& outElDeg,
                                const int16_t*& outRawL, const int16_t*& outRawR) const {
     if (index >= mEntries.size()) return false;
@@ -306,7 +311,9 @@ void HrtfDatabase::findNearestEntries(float azimuthDeg, float elevationDeg,
 
 void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
                                        float* outLeftIr, float* outRightIr, int irLength,
-                                       int targetSampleRate, float pinnaScale) const {
+                                       int targetSampleRate, float pinnaScale,
+                                       HrirRepresentationMode repMode,
+                                       HrtfInterpolationMode interpMode) const {
     if (!outLeftIr || !outRightIr || irLength <= 0) return;
     if (mEntries.empty() || mIrLength == 0) {
         std::memset(outLeftIr, 0, static_cast<size_t>(irLength) * sizeof(float));
@@ -318,11 +325,11 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
     if (!std::isfinite(elevationDeg)) elevationDeg = 0.0f;
     if (!std::isfinite(pinnaScale)) pinnaScale = 1.0f;
 
-    // Q2: Use time-aligned spherical Delaunay barycentric interpolation (eliminates comb filtering & Voronoi jumps)
+    // Q2 + Q7: Time-aligned spherical Delaunay barycentric interpolation (Raw, MinPhase, or Magnitude+ITD)
     if (mTimeAligned && mInterpolator.isReady()) {
         mInterpolator.synthesize(azimuthDeg, elevationDeg, mRawViews,
                                  outLeftIr, outRightIr, irLength,
-                                 targetSampleRate, pinnaScale);
+                                 targetSampleRate, pinnaScale, repMode, interpMode);
         return;
     }
 

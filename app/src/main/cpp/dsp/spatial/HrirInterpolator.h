@@ -6,6 +6,16 @@
 
 namespace arbiter {
 
+enum class HrirRepresentationMode : int {
+    Raw = 0,
+    MinimumPhase = 1
+};
+
+enum class HrtfInterpolationMode : int {
+    ComplexBarycentric = 0,
+    MagnitudeItdBarycentric = 1
+};
+
 /**
  * Off-thread / worker-side time-aligned spherical barycentric HRTF interpolator (Q2).
  *
@@ -33,10 +43,16 @@ public:
         float uz = -1.0f;
         float delayL = 0.0f; // Fractional onset delay in source samples (>= 0)
         float delayR = 0.0f;
+        float itdSamples = 0.0f; // Fractional broadband ITD (delayR - delayL; >0 means right ear delayed)
         float energyL = 0.0f;
         float energyR = 0.0f;
         std::vector<float> alignedL;
         std::vector<float> alignedR;
+        // Stage 1.1 & 1.2: Minimum-phase HRIR + log-magnitude spectrum (precomputed at pack load)
+        std::vector<float> minPhaseL;
+        std::vector<float> minPhaseR;
+        std::vector<float> logMagL;
+        std::vector<float> logMagR;
     };
 
     struct Triangle {
@@ -81,7 +97,12 @@ public:
     void synthesize(float azimuthDeg, float elevationDeg,
                     const std::vector<RawEntryView>& rawEntries,
                     float* outLeftIr, float* outRightIr, int outIrLength,
-                    int targetSampleRate, float pinnaScale) const;
+                    int targetSampleRate, float pinnaScale,
+                    HrirRepresentationMode repMode = HrirRepresentationMode::Raw,
+                    HrtfInterpolationMode interpMode = HrtfInterpolationMode::ComplexBarycentric) const;
+
+    bool getMinPhaseEntry(size_t index, const float*& outMinL, const float*& outMinR,
+                          float& outItdSamples) const;
 
     // 8-tap Kaiser-windowed sinc fractional sample evaluation (zero allocations).
     static float sampleSinc8(const float* ir, int len, float pos);
@@ -93,6 +114,7 @@ private:
     bool mReady = false;
     uint32_t mIrLength = 0;
     uint32_t mSampleRate = 48000;
+    uint32_t mMagFftLen = 256;
     float mAnchorSample = 8.0f;
 
     std::vector<AlignedEntry> mAligned;
