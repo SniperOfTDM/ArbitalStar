@@ -103,7 +103,10 @@ interface SpatialEngine {
     fun setHeadTrackingAnchor(anchorAzDeg: Float, anchorElDeg: Float, distanceM: Float) = Unit
     fun submitHeadQuaternion(qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) = Unit
     fun recenterHeadTracking() = Unit
-    fun getDspTelemetry(): FloatArray = FloatArray(20)
+    fun setMagnetometerDriftCorrectionEnabled(enabled: Boolean) = Unit
+    fun submitMagnetometerQuaternion(qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) = Unit
+    fun setSensorAgeHorizonCapEnabled(enabled: Boolean) = Unit
+    fun getDspTelemetry(): FloatArray = FloatArray(23)
 
     fun startAlgorithmicPath(path: SpatialPath)
     fun stopAlgorithmicPath()

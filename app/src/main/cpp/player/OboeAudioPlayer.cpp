@@ -224,6 +224,9 @@ OboeAudioPlayer::DspTelemetry OboeAudioPlayer::getDspTelemetry() const {
         t.headSensorAgeMs = ht.lastSensorAgeMs;
         t.headLatencyMs = ht.audioLatencyMs;
         t.headPredictionOffsetMs = ht.predictionOffsetMs;
+        t.headPredictionHorizonMs = ht.predictionHorizonMs;
+        t.headPredictionActive = ht.predictionEnabled;
+        t.headMagnetometerCorrectionDeg = ht.magnetometerCorrectionDeg;
     }
 
     const int64_t latNs = mOutputLatencyNs.load(std::memory_order_relaxed);

@@ -218,6 +218,9 @@ public:
     void setHeadTrackingEnabled(bool enabled);
     void setHeadTrackingAnchor(float anchorAzDeg, float anchorElDeg, float distanceM);
     void submitHeadQuaternion(float qx, float qy, float qz, float qw, int64_t timestampNs);
+    void submitMagnetometerQuaternion(float qx, float qy, float qz, float qw, int64_t timestampNs);
+    void setMagnetometerDriftCorrectionEnabled(bool enabled);
+    void setSensorAgeHorizonCapEnabled(bool enabled);
     void recenterHeadTracking();
     void setOutputLatencyNs(int64_t latencyNs);
     HeadTracker::Telemetry getHeadTrackingTelemetry() const { return mHeadTracker.getTelemetry(); }

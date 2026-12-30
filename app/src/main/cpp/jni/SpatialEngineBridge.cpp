@@ -695,7 +695,7 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getVisualizationMetr
 JNIEXPORT jfloatArray JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getDspTelemetry(JNIEnv* env, jobject) {
     JNI_TRY
-    constexpr jsize kTelemetryLen = 20;
+    constexpr jsize kTelemetryLen = 23;
     jfloatArray result = env->NewFloatArray(kTelemetryLen);
     if (clearPendingJniException(env) || !result) {
         return nullptr;
@@ -724,6 +724,9 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getDspTelemetry(JNIE
         out[17] = t.headSensorAgeMs;
         out[18] = t.headLatencyMs;
         out[19] = t.headPredictionOffsetMs;
+        out[20] = t.headPredictionHorizonMs;
+        out[21] = t.headPredictionActive ? 1.0f : 0.0f;
+        out[22] = t.headMagnetometerCorrectionDeg;
     }
     env->SetFloatArrayRegion(result, 0, kTelemetryLen, out);
     if (clearPendingJniException(env)) {
@@ -788,6 +791,37 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_recenterHeadTracking
         player->getSpatializerNode()->recenterHeadTracking();
     }
     JNI_CATCH_VOID("recenterHeadTracking")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setMagnetometerDriftCorrectionEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setMagnetometerDriftCorrectionEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setMagnetometerDriftCorrectionEnabled")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_submitMagnetometerQuaternion(
+        JNIEnv*, jobject, jfloat qx, jfloat qy, jfloat qz, jfloat qw, jlong timestampNs) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->submitMagnetometerQuaternion(qx, qy, qz, qw, static_cast<int64_t>(timestampNs));
+    }
+    JNI_CATCH_VOID("submitMagnetometerQuaternion")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setSensorAgeHorizonCapEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setSensorAgeHorizonCapEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setSensorAgeHorizonCapEnabled")
 }
 
 } // extern "C"

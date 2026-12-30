@@ -292,10 +292,16 @@ class SpatialViewModel(
         _activeChoreography.value = SpatialChoreography.MANUAL
     }
 
+    fun setMagnetometerDriftCorrectionEnabled(enabled: Boolean) {
+        sensorTracker.setMagnetometerDriftCorrectionEnabled(enabled)
+        spatialEngine.setMagnetometerDriftCorrectionEnabled(enabled)
+    }
+
     private fun stopGyroTracking() {
         gyroJob?.cancel()
         gyroJob = null
         sensorTracker.setOnQuaternionListener(null)
+        sensorTracker.setOnMagnetometerQuaternionListener(null)
         sensorTracker.stop()
         spatialEngine.setHeadTrackingEnabled(false)
         _gyroYawDeg.value = 0f
@@ -305,6 +311,9 @@ class SpatialViewModel(
         spatialEngine.stopAlgorithmicPath()
         sensorTracker.setOnQuaternionListener { qx, qy, qz, qw, tsNs ->
             spatialEngine.submitHeadQuaternion(qx, qy, qz, qw, tsNs)
+        }
+        sensorTracker.setOnMagnetometerQuaternionListener { qx, qy, qz, qw, tsNs ->
+            spatialEngine.submitMagnetometerQuaternion(qx, qy, qz, qw, tsNs)
         }
         if (!sensorTracker.isAvailable || !sensorTracker.start()) {
             sensorTracker.setOnQuaternionListener(null)

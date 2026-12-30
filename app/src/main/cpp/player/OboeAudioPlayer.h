@@ -100,6 +100,9 @@ public:
         float headSensorAgeMs = 0.0f;
         float headLatencyMs = 0.0f;
         float headPredictionOffsetMs = 0.0f;
+        float headPredictionHorizonMs = 0.0f;
+        bool headPredictionActive = false;
+        float headMagnetometerCorrectionDeg = 0.0f;
     };
 
     DspTelemetry getDspTelemetry() const;

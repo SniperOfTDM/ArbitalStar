@@ -37,6 +37,35 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
     private val rotationSensor: Sensor? =
         sensorManager?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
             ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    private val magnetometerRotationSensor: Sensor? =
+        sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+
+    @Volatile
+    private var magnetometerDriftCorrectionEnabled = false
+    private val magQuaternionBuf = FloatArray(4)
+
+    @Volatile
+    private var onMagQuaternionListener: ((qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) -> Unit)? = null
+
+    fun setOnMagnetometerQuaternionListener(
+        listener: ((qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) -> Unit)?
+    ) {
+        onMagQuaternionListener = listener
+    }
+
+    fun setMagnetometerDriftCorrectionEnabled(enabled: Boolean) {
+        if (magnetometerDriftCorrectionEnabled == enabled) return
+        magnetometerDriftCorrectionEnabled = enabled
+        val manager = sensorManager ?: return
+        val magSensor = magnetometerRotationSensor ?: return
+        if (isListening && magSensor != rotationSensor) {
+            if (enabled) {
+                runCatching { manager.registerListener(this, magSensor, 50_000) } // 20 Hz slow drift ref
+            } else {
+                runCatching { manager.unregisterListener(this, magSensor) }
+            }
+        }
+    }
 
     val isAvailable: Boolean
         get() = rotationSensor != null
@@ -124,8 +153,12 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         isListening = runCatching {
             // Q4.1: Upgrade 50 Hz SENSOR_DELAY_GAME -> 200 Hz (5000 us) with SENSOR_DELAY_FASTEST fallback
             val requestedPeriodUs = maxOf(5_000, sensor.minDelay.coerceAtLeast(0))
-            manager.registerListener(this, sensor, requestedPeriodUs) ||
+            val ok = manager.registerListener(this, sensor, requestedPeriodUs) ||
                 manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_FASTEST)
+            if (ok && magnetometerDriftCorrectionEnabled && magnetometerRotationSensor != null && magnetometerRotationSensor != sensor) {
+                runCatching { manager.registerListener(this, magnetometerRotationSensor, 50_000) }
+            }
+            ok
         }.getOrDefault(false)
         return isListening
     }
@@ -156,6 +189,21 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         val vals = event.values
         if (vals.size < 3 || vals.any { !it.isFinite() }) return
+
+        // Q7 Stage 3.1: Parallel TYPE_ROTATION_VECTOR magnetometer stream (slow yaw drift correction only)
+        if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR && rotationSensor?.type == Sensor.TYPE_GAME_ROTATION_VECTOR) {
+            if (magnetometerDriftCorrectionEnabled) {
+                SensorManager.getQuaternionFromVector(magQuaternionBuf, vals)
+                val qw = magQuaternionBuf[0]
+                val qx = magQuaternionBuf[1]
+                val qy = magQuaternionBuf[2]
+                val qz = magQuaternionBuf[3]
+                if (qw.isFinite() && qx.isFinite() && qy.isFinite() && qz.isFinite()) {
+                    onMagQuaternionListener?.invoke(qx, qy, qz, qw, event.timestamp)
+                }
+            }
+            return
+        }
 
         // Q0.4: Record rolling sensor update rate & timestamp age (zero allocation)
         val tsNs = event.timestamp

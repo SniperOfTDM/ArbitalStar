@@ -635,8 +635,26 @@ class OboeSpatialEngine(
         }
     }
 
+    override fun setMagnetometerDriftCorrectionEnabled(enabled: Boolean) {
+        if (!released && initialized) {
+            bridge.setMagnetometerDriftCorrectionEnabled(enabled)
+        }
+    }
+
+    override fun submitMagnetometerQuaternion(qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) {
+        if (!released && initialized) {
+            bridge.submitMagnetometerQuaternion(qx, qy, qz, qw, timestampNs)
+        }
+    }
+
+    override fun setSensorAgeHorizonCapEnabled(enabled: Boolean) {
+        if (!released && initialized) {
+            bridge.setSensorAgeHorizonCapEnabled(enabled)
+        }
+    }
+
     override fun getDspTelemetry(): FloatArray =
-        if (released || !initialized) FloatArray(20) else bridge.getDspTelemetry()
+        if (released || !initialized) FloatArray(23) else bridge.getDspTelemetry()
 
     override fun startAlgorithmicPath(path: SpatialPath) {
         stopAlgorithmicPath()

@@ -293,3 +293,16 @@ add_executable(test_wall_materials
 )
 target_include_directories(test_wall_materials PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
 add_test(NAME test_wall_materials COMMAND test_wall_materials)
+
+# Q7 Stage 3: Magnetometer yaw drift correction & sensor-age-aware prediction horizon
+add_executable(test_magnetometer_drift
+    test_magnetometer_drift.cpp
+)
+target_include_directories(test_magnetometer_drift PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+add_test(NAME test_magnetometer_drift COMMAND test_magnetometer_drift)
+
+add_executable(test_sensor_age_prediction
+    test_sensor_age_prediction.cpp
+)
+target_include_directories(test_sensor_age_prediction PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+add_test(NAME test_sensor_age_prediction COMMAND test_sensor_age_prediction)

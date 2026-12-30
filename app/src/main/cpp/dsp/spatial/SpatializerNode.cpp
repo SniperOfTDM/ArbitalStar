@@ -920,6 +920,18 @@ void SpatializerNode::submitHeadQuaternion(float qx, float qy, float qz, float q
     mHrirWorker.wakeOffAudioThread();
 }
 
+void SpatializerNode::submitMagnetometerQuaternion(float qx, float qy, float qz, float qw, int64_t timestampNs) {
+    mHeadTracker.submitMagnetometerQuaternion(qx, qy, qz, qw, timestampNs);
+}
+
+void SpatializerNode::setMagnetometerDriftCorrectionEnabled(bool enabled) {
+    mHeadTracker.setMagnetometerDriftCorrectionEnabled(enabled);
+}
+
+void SpatializerNode::setSensorAgeHorizonCapEnabled(bool enabled) {
+    mHeadTracker.setSensorAgeHorizonCapEnabled(enabled);
+}
+
 void SpatializerNode::recenterHeadTracking() {
     mHeadTracker.recenter();
 }

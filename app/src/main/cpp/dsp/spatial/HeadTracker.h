@@ -20,6 +20,10 @@ namespace arbiter {
 class HeadTracker {
 public:
     static constexpr double kMaxExtrapolationSec = 0.030; // Q4.2: clamp prediction to max 30 ms
+    static constexpr double kMaxSensorAgeSec = 0.050;     // Q7.3.2: > 50 ms sensor pause -> stop predicting
+    static constexpr double kMagMaxYawDiffDeg = 3.0;      // Q7.3.1: reject perturbed mag if diff >= 3 deg
+    static constexpr double kMagMinStableSec = 2.0;       // Q7.3.1: require 2 s stable agreement before fusing
+    static constexpr double kMagMaxCorrRateDegPerSec = 0.5; // Q7.3.1: slow drift correction <= 0.5 deg/s
     static constexpr double kDefaultAlpha = 0.35;
     static constexpr double kDefaultBeta = 0.05;
     static constexpr double kPi = 3.14159265358979323846;
@@ -64,7 +68,16 @@ public:
         float audioLatencyMs = 0.0f;
         float predictionOffsetMs = 0.0f;
         bool predictionEnabled = false;
+        float predictionHorizonMs = 0.0f;
+        float magnetometerCorrectionDeg = 0.0f;
     };
+
+    static float computeSensorAgeHorizonMs(float sensorAgeMs, bool btActive) {
+        if (btActive || !std::isfinite(sensorAgeMs) || sensorAgeMs < 0.0f || sensorAgeMs > 50.0f) {
+            return 0.0f;
+        }
+        return std::min(30.0f, 2.0f * sensorAgeMs);
+    }
 
     static Quat slerp(Quat a, Quat b, double t) {
         double d = a.dot(b);
@@ -181,6 +194,40 @@ public:
         mBluetoothActive.store(bt, std::memory_order_relaxed);
     }
 
+    // Q7 Stage 3.1: Optional slow magnetometer yaw drift correction (default OFF)
+    void setMagnetometerDriftCorrectionEnabled(bool enabled) {
+        mMagDriftEnabled.store(enabled, std::memory_order_release);
+        if (!enabled) {
+            mMagResetRequested.store(true, std::memory_order_release);
+        }
+    }
+
+    bool isMagnetometerDriftCorrectionEnabled() const {
+        return mMagDriftEnabled.load(std::memory_order_acquire);
+    }
+
+    // Q7 Stage 3.2: Optional sensor-age horizon cap on wired audio-latency prediction
+    void setSensorAgeHorizonCapEnabled(bool enabled) {
+        mSensorAgeHorizonCap.store(enabled, std::memory_order_relaxed);
+    }
+
+    // Producer (sensor/JNI thread): submits parallel TYPE_ROTATION_VECTOR (magnetometer) quaternion
+    void submitMagnetometerQuaternion(float qx, float qy, float qz, float qw, int64_t timestampNs) {
+        if (!std::isfinite(qx) || !std::isfinite(qy) || !std::isfinite(qz) || !std::isfinite(qw)) return;
+        Quat q{qx, qy, qz, qw};
+        q.normalize();
+        uint64_t seq = mMagSeqLock.load(std::memory_order_relaxed);
+        mMagSeqLock.store(seq + 1, std::memory_order_release);
+        if (mHasMagSample && mMagLatestQ.dot(q) < 0.0) {
+            q.x = -q.x; q.y = -q.y; q.z = -q.z; q.w = -q.w;
+        }
+        mMagLatestQ = q;
+        mMagLatestTsNs = timestampNs;
+        mHasMagSample = true;
+        mMagSeqLock.store(seq + 2, std::memory_order_release);
+        mMagSampleGen.fetch_add(1, std::memory_order_release);
+    }
+
     // Producer (sensor/JNI thread): submits raw quaternion (qx, qy, qz, qw) + monotonic timestamp (ns).
     void submitQuaternion(float qx, float qy, float qz, float qw, int64_t timestampNs) {
         if (!std::isfinite(qx) || !std::isfinite(qy) || !std::isfinite(qz) || !std::isfinite(qw)) return;
@@ -214,9 +261,25 @@ public:
         if (mResetRequested.exchange(false, std::memory_order_acq_rel)) {
             mFilterInitialized = false;
             mHasAnchorQ = false;
+            mHasMagAnchorQ = false;
+            mMagYawCorrectionDeg = 0.0;
+            mMagStableSec = 0.0;
+            mHasPrevMagDiff = false;
+            mLastMagTsNs = 0;
+            mLastConsumedMagGen = mMagSampleGen.load(std::memory_order_acquire);
+            mTelemetryMagCorrDeg.store(0.0f, std::memory_order_relaxed);
             mOmegaX = mOmegaY = mOmegaZ = 0.0;
             mLastConsumedGen = mSampleGen.load(std::memory_order_acquire);
             return false;
+        }
+        if (mMagResetRequested.exchange(false, std::memory_order_acq_rel)) {
+            mHasMagAnchorQ = false;
+            mMagYawCorrectionDeg = 0.0;
+            mMagStableSec = 0.0;
+            mHasPrevMagDiff = false;
+            mLastMagTsNs = 0;
+            mLastConsumedMagGen = mMagSampleGen.load(std::memory_order_acquire);
+            mTelemetryMagCorrDeg.store(0.0f, std::memory_order_relaxed);
         }
 
         // Snapshot latest sensor pair via lock-free seqlock read
@@ -241,6 +304,12 @@ public:
         if (mRecenterRequested.exchange(false, std::memory_order_acq_rel) || !mHasAnchorQ) {
             mAnchorQ = q1;
             mHasAnchorQ = true;
+            mHasMagAnchorQ = false;
+            mMagYawCorrectionDeg = 0.0;
+            mMagStableSec = 0.0;
+            mHasPrevMagDiff = false;
+            mLastMagTsNs = 0;
+            mTelemetryMagCorrDeg.store(0.0f, std::memory_order_relaxed);
             mAnchorSettleCount = 0;
             mQSmooth = Quat::identity();
             mOmegaX = mOmegaY = mOmegaZ = 0.0;
@@ -314,34 +383,122 @@ public:
             mLastConsumedGen = gen;
         }
 
-        // 4. Audio-latency SLERP prediction to tRender = nowNs + outputLatencyNs (disabled on BT, clamped 30 ms)
+        // 4. Sensor-age-aware + audio-latency SLERP prediction (Q4 + Q7 Stage 3.2)
+        //    - BT A2DP always disables prediction regardless of sensor age
+        //    - sensor_age > 50 ms (packet loss / sensor pause) stops predicting and holds last quaternion
+        //    - Sensor-age prediction horizon = min(30 ms, 2 * sensor_age)
         const bool btActive = mBluetoothActive.load(std::memory_order_relaxed);
         const int64_t rawLatNs = mOutputLatencyNs.load(std::memory_order_relaxed);
         const int64_t effLatNs = btActive ? 0LL : rawLatNs;
-        const int64_t tRenderNs = nowNs + effLatNs;
+        const double sensorAgeSec = std::max(0.0, static_cast<double>(nowNs - t1) * 1e-9);
+        const float sensorAgeMs = static_cast<float>(sensorAgeSec * 1000.0);
+        const float ageHorizonMs = computeSensorAgeHorizonMs(sensorAgeMs, btActive);
+        const bool sensorStale = (sensorAgeSec > kMaxSensorAgeSec);
 
-        const double dtPredSec = std::clamp(
-            static_cast<double>(tRenderNs - mLastFilterTsNs) * 1e-9,
-            0.0,
-            kMaxExtrapolationSec
-        );
+        double dtPredSec = 0.0;
+        if (!btActive && !sensorStale) {
+            if (effLatNs > 0) {
+                const int64_t tRenderNs = nowNs + effLatNs;
+                const double rawPredSec = std::clamp(
+                    static_cast<double>(tRenderNs - mLastFilterTsNs) * 1e-9,
+                    0.0,
+                    kMaxExtrapolationSec
+                );
+                if (mSensorAgeHorizonCap.load(std::memory_order_relaxed)) {
+                    dtPredSec = std::min(rawPredSec, static_cast<double>(ageHorizonMs) * 0.001);
+                } else {
+                    dtPredSec = rawPredSec;
+                }
+            } else {
+                // No explicit output latency configured: predict purely by sensor-age horizon min(30ms, 2*age)
+                dtPredSec = static_cast<double>(ageHorizonMs) * 0.001;
+            }
+        }
 
         Quat qFinal = mQSmooth;
         if (dtPredSec > 1e-6) {
-            // Extrapolate via SLERP along smoothed geodesic velocity (and also blend raw (q0,q1) if moving fast)
             Quat qStep = fromRotVec(mOmegaX * dtPredSec, mOmegaY * dtPredSec, mOmegaZ * dtPredSec);
             qFinal = qStep * mQSmooth;
             qFinal.normalize();
         }
 
+        quatToYawPitchDeg(qFinal, outYawDeg, outPitchDeg);
+
+        // 5. Q7 Stage 3.1: Optional slow magnetometer yaw drift correction (<= 0.5 deg/s when |diff| < 3 deg stable for 2 s)
+        if (mMagDriftEnabled.load(std::memory_order_acquire)) {
+            Quat qMag{};
+            int64_t tMag = 0;
+            uint64_t magGen = 0;
+            bool magReadOk = false;
+            for (int attempt = 0; attempt < 4; ++attempt) {
+                uint64_t s1 = mMagSeqLock.load(std::memory_order_acquire);
+                if (s1 & 1ULL) continue;
+                qMag = mMagLatestQ; tMag = mMagLatestTsNs;
+                magGen = mMagSampleGen.load(std::memory_order_acquire);
+                std::atomic_thread_fence(std::memory_order_acquire);
+                uint64_t s2 = mMagSeqLock.load(std::memory_order_acquire);
+                if (s1 == s2 && magGen > 0) {
+                    magReadOk = true;
+                    break;
+                }
+            }
+            if (magReadOk) {
+                if (!mHasMagAnchorQ) {
+                    mMagAnchorQ = qMag;
+                    mHasMagAnchorQ = true;
+                    mLastMagTsNs = tMag;
+                    mLastConsumedMagGen = magGen;
+                } else if (magGen != mLastConsumedMagGen) {
+                    const double dtMag = std::clamp(static_cast<double>(tMag - mLastMagTsNs) * 1e-9, 0.001, 0.500);
+                    mLastMagTsNs = tMag;
+                    mLastConsumedMagGen = magGen;
+
+                    Quat qMagRel = qMag * mMagAnchorQ.conjugate();
+                    qMagRel.normalize();
+                    float magYawDeg = 0.0f, magPitchDeg = 0.0f;
+                    quatToYawPitchDeg(qMagRel, magYawDeg, magPitchDeg);
+
+                    double correctedGameYaw = static_cast<double>(outYawDeg) + mMagYawCorrectionDeg;
+                    double yawDiff = std::fmod(static_cast<double>(magYawDeg) - correctedGameYaw, 360.0);
+                    if (yawDiff > 180.0) yawDiff -= 360.0;
+                    if (yawDiff < -180.0) yawDiff += 360.0;
+
+                    const bool smallDiff = (std::abs(yawDiff) < kMagMaxYawDiffDeg);
+                    const bool smoothMag = !mHasPrevMagDiff || (std::abs(yawDiff - mPrevMagYawDiff) < 1.0);
+                    mPrevMagYawDiff = yawDiff;
+                    mHasPrevMagDiff = true;
+
+                    if (smallDiff && smoothMag) {
+                        mMagStableSec = std::min(10.0, mMagStableSec + dtMag);
+                        if (mMagStableSec >= kMagMinStableSec) {
+                            const double maxStep = kMagMaxCorrRateDegPerSec * dtMag;
+                            const double step = std::clamp(yawDiff, -maxStep, maxStep);
+                            mMagYawCorrectionDeg += step;
+                            // Wrap accumulated correction into [-180, +180]
+                            if (mMagYawCorrectionDeg > 180.0) mMagYawCorrectionDeg -= 360.0;
+                            if (mMagYawCorrectionDeg < -180.0) mMagYawCorrectionDeg += 360.0;
+                        }
+                    } else {
+                        // Magnetic perturbation (metal / case) detected -> reject and reset stability timer
+                        mMagStableSec = 0.0;
+                    }
+                }
+            }
+            double finalYaw = static_cast<double>(outYawDeg) + mMagYawCorrectionDeg;
+            finalYaw = std::fmod(finalYaw, 360.0);
+            if (finalYaw > 180.0) finalYaw -= 360.0;
+            if (finalYaw < -180.0) finalYaw += 360.0;
+            outYawDeg = static_cast<float>(finalYaw);
+            mTelemetryMagCorrDeg.store(static_cast<float>(mMagYawCorrectionDeg), std::memory_order_relaxed);
+        }
+
         // Publish lightweight telemetry
-        const float sensorAgeMs = static_cast<float>(std::max<int64_t>(0, nowNs - t1)) * 1e-6f;
+        const bool predActive = !btActive && !sensorStale && (dtPredSec > 1e-6);
         mTelemetrySensorAgeMs.store(sensorAgeMs, std::memory_order_relaxed);
         mTelemetryLatencyMs.store(static_cast<float>(rawLatNs) * 1e-6f, std::memory_order_relaxed);
         mTelemetryPredOffsetMs.store(static_cast<float>(dtPredSec * 1000.0), std::memory_order_relaxed);
-        mTelemetryPredEnabled.store(!btActive && effLatNs > 0, std::memory_order_relaxed);
-
-        quatToYawPitchDeg(qFinal, outYawDeg, outPitchDeg);
+        mTelemetryPredHorizonMs.store(ageHorizonMs, std::memory_order_relaxed);
+        mTelemetryPredEnabled.store(predActive, std::memory_order_relaxed);
         return true;
     }
 
@@ -361,7 +518,9 @@ public:
             mTelemetrySensorAgeMs.load(std::memory_order_relaxed),
             mTelemetryLatencyMs.load(std::memory_order_relaxed),
             mTelemetryPredOffsetMs.load(std::memory_order_relaxed),
-            mTelemetryPredEnabled.load(std::memory_order_relaxed)
+            mTelemetryPredEnabled.load(std::memory_order_relaxed),
+            mTelemetryPredHorizonMs.load(std::memory_order_relaxed),
+            mTelemetryMagCorrDeg.load(std::memory_order_relaxed)
         };
     }
 
@@ -371,6 +530,9 @@ private:
     std::atomic<bool> mRecenterRequested{false};
     std::atomic<int64_t> mOutputLatencyNs{0};
     std::atomic<bool> mBluetoothActive{false};
+    std::atomic<bool> mMagDriftEnabled{false};
+    std::atomic<bool> mMagResetRequested{false};
+    std::atomic<bool> mSensorAgeHorizonCap{false};
     std::atomic<float> mAnchorAzDeg{0.0f};
     std::atomic<float> mAnchorElDeg{0.0f};
     std::atomic<float> mAnchorDistM{1.8f};
@@ -396,10 +558,29 @@ private:
     int64_t mLastFilterTsNs = 0;
     uint64_t mLastConsumedGen = 0;
 
+    // Seqlock-protected magnetometer rotation vector sample (Q7 Stage 3.1)
+    mutable std::atomic<uint64_t> mMagSeqLock{0};
+    std::atomic<uint64_t> mMagSampleGen{0};
+    bool mHasMagSample = false;
+    Quat mMagLatestQ{};
+    int64_t mMagLatestTsNs = 0;
+
+    // Audio-thread-only magnetometer drift fusion state
+    bool mHasMagAnchorQ = false;
+    Quat mMagAnchorQ{};
+    double mMagYawCorrectionDeg = 0.0;
+    double mMagStableSec = 0.0;
+    double mPrevMagYawDiff = 0.0;
+    bool mHasPrevMagDiff = false;
+    int64_t mLastMagTsNs = 0;
+    uint64_t mLastConsumedMagGen = 0;
+
     // Telemetry
     std::atomic<float> mTelemetrySensorAgeMs{0.0f};
     std::atomic<float> mTelemetryLatencyMs{0.0f};
     std::atomic<float> mTelemetryPredOffsetMs{0.0f};
+    std::atomic<float> mTelemetryPredHorizonMs{0.0f};
+    std::atomic<float> mTelemetryMagCorrDeg{0.0f};
     std::atomic<bool> mTelemetryPredEnabled{false};
 };
 
