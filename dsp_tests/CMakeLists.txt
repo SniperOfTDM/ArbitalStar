@@ -111,3 +111,9 @@ target_link_libraries(test_hrir_tap_lengths PRIVATE Threads::Threads)
 target_include_directories(test_hrir_tap_lengths PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
 target_compile_definitions(test_hrir_tap_lengths PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
 add_test(NAME test_hrir_tap_lengths COMMAND test_hrir_tap_lengths)
+
+add_executable(test_head_tracking
+    test_head_tracking.cpp
+)
+target_include_directories(test_head_tracking PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+add_test(NAME test_head_tracking COMMAND test_head_tracking)
