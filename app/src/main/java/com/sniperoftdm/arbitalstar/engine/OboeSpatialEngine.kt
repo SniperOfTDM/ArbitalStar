@@ -191,6 +191,10 @@ class OboeSpatialEngine(
         if (initialized && !released) return true
         released = false
         bridge.create()
+        val nativeSr = runCatching {
+            audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
+        }.getOrNull() ?: 48000
+        bridge.setNativeOutputSampleRate(nativeSr.coerceIn(8000, 192000))
         val hrtfLoaded = bridge.initHrtfAssets(context.assets)
         // Replay settings that may have been applied before the native engine existed
         bridge.setVolume(if (isDucked) (userVolume * 0.30f).coerceIn(0f, 1f) else userVolume)

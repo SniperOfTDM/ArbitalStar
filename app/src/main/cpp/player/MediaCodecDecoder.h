@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioResampler.h"
 #include "RingAudioBuffer.h"
 #include <atomic>
 #include <cstdint>
@@ -12,7 +13,8 @@ namespace arbiter {
 
 class MediaCodecDecoder {
 public:
-    MediaCodecDecoder(int fd, int64_t offset, int64_t length, RingAudioBuffer* outputBuffer);
+    MediaCodecDecoder(int fd, int64_t offset, int64_t length, RingAudioBuffer* outputBuffer,
+                      int targetOutputSampleRate = 48000);
     ~MediaCodecDecoder();
 
     bool setupExtractorAndCodec(int64_t startPositionMs = 0);
@@ -20,7 +22,10 @@ public:
     void stop();
     void seekTo(int64_t positionMs);
 
-    int getSampleRate() const { return mSampleRate.load(std::memory_order_acquire); }
+    // Output sample rate delivered into RingAudioBuffer (48 kHz DSP domain after producer SRC)
+    int getSampleRate() const { return mTargetOutputSampleRate; }
+    // Original decoded stream sample rate reported by MediaCodec
+    int getSourceSampleRate() const { return mSampleRate.load(std::memory_order_acquire); }
     int64_t getDurationMs() const { return mDurationMs; }
     bool isFinished() const { return mFinished.load(std::memory_order_acquire); }
     bool isSeekPending() const {
@@ -55,6 +60,7 @@ private:
     AMediaCodec* mCodec{nullptr};
     AMediaFormat* mFormat{nullptr};
     int mTrackIndex{-1};
+    int mTargetOutputSampleRate{48000};
     std::atomic<int> mSampleRate{48000};
     int mChannelCount{2};
     int mPcmEncoding{2}; // AudioFormat.ENCODING_PCM_16BIT

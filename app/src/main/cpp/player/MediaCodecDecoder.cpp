@@ -11,8 +11,13 @@
 
 namespace arbiter {
 
-MediaCodecDecoder::MediaCodecDecoder(int fd, int64_t offset, int64_t length, RingAudioBuffer* outputBuffer)
-    : mFd(fd), mOffset(offset), mLength(length), mOutputBuffer(outputBuffer) {}
+MediaCodecDecoder::MediaCodecDecoder(int fd, int64_t offset, int64_t length, RingAudioBuffer* outputBuffer,
+                                     int targetOutputSampleRate)
+    : mFd(fd),
+      mOffset(offset),
+      mLength(length),
+      mOutputBuffer(outputBuffer),
+      mTargetOutputSampleRate(targetOutputSampleRate > 0 ? targetOutputSampleRate : 48000) {}
 
 MediaCodecDecoder::~MediaCodecDecoder() {
     stop();
@@ -152,6 +157,10 @@ void MediaCodecDecoder::decodeLoop() {
     setpriority(PRIO_PROCESS, 0, -16);
 
     std::vector<float> stereoBuf;
+    std::vector<float> resampledBuf;
+    AudioResampler resampler;
+    int configuredSrcSr = mSampleRate.load(std::memory_order_acquire);
+    resampler.configure(configuredSrcSr > 0 ? configuredSrcSr : 48000, mTargetOutputSampleRate);
     int consecutiveErrors = 0;
     constexpr int kMaxConsecutiveErrors = 12;
 
@@ -163,6 +172,7 @@ void MediaCodecDecoder::decodeLoop() {
             int64_t targetMs = mSeekTargetMs.load(std::memory_order_acquire);
             AMediaExtractor_seekTo(mExtractor, targetMs * 1000, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
             AMediaCodec_flush(mCodec);
+            resampler.reset();
             mOutputBuffer->clear();
             mSawInputEOS = false;
             mSawOutputEOS = false;
@@ -294,13 +304,28 @@ void MediaCodecDecoder::decodeLoop() {
                         }
                     }
 
+                    // Q3.2: High-quality Kaiser-windowed sinc SRC on producer thread (zero SRC on audio callback)
+                    const int curSrcSr = mSampleRate.load(std::memory_order_acquire);
+                    if (curSrcSr > 0 && curSrcSr != configuredSrcSr) {
+                        configuredSrcSr = curSrcSr;
+                        resampler.configure(configuredSrcSr, mTargetOutputSampleRate);
+                    }
+
+                    const float* writePtr = stereoBuf.data();
+                    size_t framesToWrite = static_cast<size_t>(numFrames);
+                    if (!resampler.isPassthrough()) {
+                        resampler.process(stereoBuf.data(), static_cast<size_t>(numFrames), resampledBuf);
+                        writePtr = resampledBuf.data();
+                        framesToWrite = resampledBuf.size() / 2;
+                    }
+
                     size_t written = 0;
-                    while (written < static_cast<size_t>(numFrames) &&
+                    while (written < framesToWrite &&
                            !mShouldStop.load(std::memory_order_acquire) &&
                            mSeekRequestedGen.load(std::memory_order_acquire) == activeSeekGen) {
                         size_t chunk = mOutputBuffer->write(
-                            stereoBuf.data() + (written * 2),
-                            static_cast<size_t>(numFrames) - written,
+                            writePtr + (written * 2),
+                            framesToWrite - written,
                             2
                         );
                         written += chunk;
@@ -310,7 +335,7 @@ void MediaCodecDecoder::decodeLoop() {
                                 mAwaitingPostSeekData.store(false, std::memory_order_release);
                             }
                         }
-                        if (written < static_cast<size_t>(numFrames)) {
+                        if (written < framesToWrite) {
                             std::this_thread::sleep_for(std::chrono::milliseconds(2));
                         }
                     }

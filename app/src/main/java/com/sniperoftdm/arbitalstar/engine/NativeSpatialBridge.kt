@@ -85,6 +85,7 @@ class NativeSpatialEngine {
     external fun getVisualizationMetrics(): FloatArray
     external fun getDspTelemetry(): FloatArray
     external fun getOutputLatencyNs(): Long
+    external fun setNativeOutputSampleRate(sampleRate: Int)
 }
 
 /**
@@ -133,6 +134,7 @@ interface SpatialBridge {
     fun getVisualizationMetrics(): FloatArray
     fun getDspTelemetry(): FloatArray
     fun getOutputLatencyNs(): Long
+    fun setNativeOutputSampleRate(sampleRate: Int)
 }
 
 class OboeNativeSpatialBridge(
@@ -210,6 +212,8 @@ class OboeNativeSpatialBridge(
         callNative(FloatArray(17)) { native.getDspTelemetry() }
     override fun getOutputLatencyNs(): Long =
         callNative(0L) { native.getOutputLatencyNs() }
+    override fun setNativeOutputSampleRate(sampleRate: Int) =
+        runNative { native.setNativeOutputSampleRate(sampleRate) }
 }
 
 class FakeSpatialBridge : SpatialBridge {
@@ -282,4 +286,5 @@ class FakeSpatialBridge : SpatialBridge {
     }
     override fun getDspTelemetry(): FloatArray = FloatArray(17)
     override fun getOutputLatencyNs(): Long = 0L
+    override fun setNativeOutputSampleRate(sampleRate: Int) = Unit
 }

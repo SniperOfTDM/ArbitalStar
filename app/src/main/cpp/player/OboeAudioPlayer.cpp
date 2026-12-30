@@ -290,6 +290,11 @@ void OboeAudioPlayer::waitForAudioCallbacksToDrain() const {
 }
 
 bool OboeAudioPlayer::openStream(int sampleRate) {
+    // Q3.1: Open Oboe at device native output sample rate with SRC=None (zero Oboe callback SRC).
+    // Producer decode thread resamples sources (44.1/96 kHz) to 48 kHz DSP domain via Kaiser sinc.
+    const int nativeSr = mNativeOutputSampleRate.load(std::memory_order_acquire);
+    const int targetStreamSr = (nativeSr > 0) ? nativeSr : (sampleRate > 0 ? sampleRate : 48000);
+
     auto tryOpen = [&](oboe::PerformanceMode perfMode, oboe::SharingMode shareMode, int sr) -> oboe::Result {
         oboe::AudioStreamBuilder builder;
         builder.setDirection(oboe::Direction::Output)
@@ -297,7 +302,7 @@ bool OboeAudioPlayer::openStream(int sampleRate) {
                ->setSharingMode(shareMode)
                ->setFormat(oboe::AudioFormat::Float)
                ->setChannelCount(2)
-               ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium)
+               ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::None)
                ->setSessionId(oboe::SessionId::Allocate)
                ->setDataCallback(this)
                ->setErrorCallback(this);
@@ -307,14 +312,14 @@ bool OboeAudioPlayer::openStream(int sampleRate) {
         return builder.openStream(mStream);
     };
 
-    oboe::Result result = tryOpen(oboe::PerformanceMode::LowLatency, oboe::SharingMode::Exclusive, sampleRate);
+    oboe::Result result = tryOpen(oboe::PerformanceMode::LowLatency, oboe::SharingMode::Exclusive, targetStreamSr);
     if (result != oboe::Result::OK) {
         LOGW("Exclusive LowLatency stream failed (%s); falling back to Shared LowLatency", oboe::convertToText(result));
-        result = tryOpen(oboe::PerformanceMode::LowLatency, oboe::SharingMode::Shared, sampleRate);
+        result = tryOpen(oboe::PerformanceMode::LowLatency, oboe::SharingMode::Shared, targetStreamSr);
     }
     if (result != oboe::Result::OK) {
         LOGW("Shared LowLatency stream failed (%s); falling back to Shared default performance", oboe::convertToText(result));
-        result = tryOpen(oboe::PerformanceMode::None, oboe::SharingMode::Shared, sampleRate);
+        result = tryOpen(oboe::PerformanceMode::None, oboe::SharingMode::Shared, targetStreamSr);
     }
     if (result != oboe::Result::OK || !mStream) {
         LOGE("Failed to open any Oboe stream: %s", oboe::convertToText(result));
@@ -345,8 +350,9 @@ bool OboeAudioPlayer::openStream(int sampleRate) {
 
     mSampleRate.store(effSr, std::memory_order_release);
     mDspChain.configureAll(mSampleRate.load(std::memory_order_acquire), 2);
-    LOGI("Oboe stream opened: sr=%d ch=%d burst=%d buf=%d/%d share=%d perf=%d",
+    LOGI("Oboe stream opened: sr=%d (nativeReq=%d, srcQuality=None) ch=%d burst=%d buf=%d/%d share=%d perf=%d",
          mSampleRate.load(std::memory_order_acquire),
+         targetStreamSr,
          actualCh,
          burst,
          mStream->getBufferSizeInFrames(),
@@ -423,7 +429,7 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     mNextReady.store(false, std::memory_order_release);
     mGaplessSwitched.store(false, std::memory_order_release);
 
-    auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mBuffers[0].get());
+    auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mBuffers[0].get(), 48000);
     if (!decoder->setupExtractorAndCodec(startPositionMs)) {
         return false;
     }
@@ -539,7 +545,7 @@ bool OboeAudioPlayer::preloadNext(int fd, int64_t offset, int64_t length) {
     }
     mBuffers[standby]->reset();
 
-    auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mBuffers[standby].get());
+    auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mBuffers[standby].get(), 48000);
     if (!decoder->setupExtractorAndCodec(0)) {
         mSlotState[standby].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
         return false;
@@ -791,6 +797,12 @@ void OboeAudioPlayer::setEqEnabled(bool enabled) {
 void OboeAudioPlayer::setEqBandLevel(int bandIndex, float levelDb) {
     if (mEqualizerNode) {
         mEqualizerNode->setBandGain(bandIndex, levelDb);
+    }
+}
+
+void OboeAudioPlayer::setNativeOutputSampleRate(int sampleRate) {
+    if (sampleRate >= 8000 && sampleRate <= 192000) {
+        mNativeOutputSampleRate.store(sampleRate, std::memory_order_release);
     }
 }
 

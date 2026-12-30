@@ -38,6 +38,7 @@ public:
     void setAudioGlazeEnabled(bool enabled);
     void setEqEnabled(bool enabled);
     void setEqBandLevel(int bandIndex, float levelDb);
+    void setNativeOutputSampleRate(int sampleRate);
 
     int64_t getCurrentPositionMs() const;
     int64_t getDurationMs() const;
@@ -135,6 +136,7 @@ private:
     std::atomic<int32_t> mCallbackDepth{0};
     std::atomic<int32_t> mErrorCallbackDepth{0};
     std::atomic<int> mSampleRate{48000};
+    std::atomic<int> mNativeOutputSampleRate{48000};
     std::atomic<int> mDecoderSampleRate{48000};
     std::atomic<int64_t> mDurationMs{0};
     std::atomic<int64_t> mBasePositionMs{0};

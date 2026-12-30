@@ -497,4 +497,11 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getOutputLatencyNs(J
     JNI_CATCH_RET("getOutputLatencyNs", 0L)
 }
 
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setNativeOutputSampleRate(JNIEnv*, jobject, jint sampleRate) {
+    JNI_TRY
+    if (auto player = acquirePlayer()) player->setNativeOutputSampleRate(sampleRate);
+    JNI_CATCH_VOID("setNativeOutputSampleRate")
+}
+
 } // extern "C"
