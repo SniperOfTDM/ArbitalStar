@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../AudioProcessorNode.h"
+#include "HeadTracker.h"
 #include "HrirRenderWorker.h"
 #include "HrtfDatabase.h"
 #include <array>
@@ -123,6 +124,14 @@ public:
     void setBassAnchorEnabled(bool enabled);
     void notifyOutputDeviceType(int type);
 
+    // Q4: Native-side 100-200 Hz quaternion head tracking + audio-latency prediction
+    void setHeadTrackingEnabled(bool enabled);
+    void setHeadTrackingAnchor(float anchorAzDeg, float anchorElDeg, float distanceM);
+    void submitHeadQuaternion(float qx, float qy, float qz, float qw, int64_t timestampNs);
+    void recenterHeadTracking();
+    void setOutputLatencyNs(int64_t latencyNs);
+    HeadTracker::Telemetry getHeadTrackingTelemetry() const { return mHeadTracker.getTelemetry(); }
+
     void getPosition(float& x, float& y, float& z) const;
     bool isHrtfLoaded() const;
     int getActiveIrLength() const { return mActiveIrLength.load(std::memory_order_relaxed); }
@@ -174,6 +183,7 @@ private:
 
     // Off-thread HRIR synthesis worker + 3-slot atomic triple buffer (Q1)
     HrirRenderWorker mHrirWorker;
+    HeadTracker mHeadTracker;
     int mAudioWorkerSlotIdx = 2;
     const HrirRenderWorker::HrirRenderSlot* mActiveSlotPtr = nullptr;
 

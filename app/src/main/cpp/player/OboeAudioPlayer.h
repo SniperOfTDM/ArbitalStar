@@ -97,6 +97,9 @@ public:
         int32_t framesPerCallback = 0;
         int32_t bufferSizeFrames = 0;
         int64_t outputLatencyNs = 0;
+        float headSensorAgeMs = 0.0f;
+        float headLatencyMs = 0.0f;
+        float headPredictionOffsetMs = 0.0f;
     };
 
     DspTelemetry getDspTelemetry() const;

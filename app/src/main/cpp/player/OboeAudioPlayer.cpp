@@ -186,7 +186,11 @@ void OboeAudioPlayer::updateStreamLatencyTelemetry() {
     }
     auto latRes = mStream->calculateLatencyMillis();
     if (latRes && std::isfinite(latRes.value()) && latRes.value() > 0.0) {
-        mOutputLatencyNs.store(static_cast<int64_t>(latRes.value() * 1e6), std::memory_order_relaxed);
+        const int64_t latNs = static_cast<int64_t>(latRes.value() * 1e6);
+        mOutputLatencyNs.store(latNs, std::memory_order_relaxed);
+        if (mSpatializerNode) {
+            mSpatializerNode->setOutputLatencyNs(latNs);
+        }
     }
     auto xrunsRes = mStream->getXRunCount();
     if (xrunsRes) {
@@ -216,6 +220,10 @@ OboeAudioPlayer::DspTelemetry OboeAudioPlayer::getDspTelemetry() const {
             : 0.0f;
         t.hrirActiveIrLength = h.activeIrLength;
         t.hrirRefreshSource = h.lastRefreshSource;
+        auto ht = mSpatializerNode->getHeadTrackingTelemetry();
+        t.headSensorAgeMs = ht.lastSensorAgeMs;
+        t.headLatencyMs = ht.audioLatencyMs;
+        t.headPredictionOffsetMs = ht.predictionOffsetMs;
     }
 
     const int64_t latNs = mOutputLatencyNs.load(std::memory_order_relaxed);

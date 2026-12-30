@@ -4,6 +4,9 @@
 #include <cmath>
 #include <thread>
 #ifdef __ANDROID__
+#include <time.h>
+#endif
+#ifdef __ANDROID__
 #include <android/log.h>
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "SpatializerNode", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "SpatializerNode", __VA_ARGS__)
@@ -488,6 +491,32 @@ void SpatializerNode::setBassAnchorEnabled(bool enabled) {
 
 void SpatializerNode::notifyOutputDeviceType(int type) {
     mDeviceType.store(type, std::memory_order_relaxed);
+    // OutputDeviceType.BLUETOOTH_A2DP == 2 -> disable audio-latency prediction on BT (Q4.3)
+    mHeadTracker.setBluetoothActive(type == 2);
+}
+
+void SpatializerNode::setHeadTrackingEnabled(bool enabled) {
+    mHeadTracker.setEnabled(enabled);
+    if (enabled) {
+        mHrirWorker.wakeOffAudioThread();
+    }
+}
+
+void SpatializerNode::setHeadTrackingAnchor(float anchorAzDeg, float anchorElDeg, float distanceM) {
+    mHeadTracker.setAnchorSpherical(anchorAzDeg, anchorElDeg, distanceM);
+}
+
+void SpatializerNode::submitHeadQuaternion(float qx, float qy, float qz, float qw, int64_t timestampNs) {
+    mHeadTracker.submitQuaternion(qx, qy, qz, qw, timestampNs);
+    mHrirWorker.wakeOffAudioThread();
+}
+
+void SpatializerNode::recenterHeadTracking() {
+    mHeadTracker.recenter();
+}
+
+void SpatializerNode::setOutputLatencyNs(int64_t latencyNs) {
+    mHeadTracker.setOutputLatencyNs(latencyNs);
 }
 
 void SpatializerNode::getPosition(float& x, float& y, float& z) const {
@@ -600,26 +629,50 @@ void SpatializerNode::process(float* buffer, int32_t numFrames, int32_t numChann
 
 void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool active) {
     const float sr = static_cast<float>(std::max(8000, mSampleRate));
-    const float rawX = mPosX.load(std::memory_order_relaxed);
-    const float rawY = mPosY.load(std::memory_order_relaxed);
-    const float rawZ = mPosZ.load(std::memory_order_relaxed);
 
-    if (!mSmoothPosInitialized) {
-        mSmoothPosX = rawX;
-        mSmoothPosY = rawY;
-        mSmoothPosZ = rawZ;
-        mSmoothPosInitialized = true;
-    } else {
-        const bool glaze = mAudioGlaze.load(std::memory_order_relaxed);
-        const float tauSec = glaze ? 0.038f : 0.014f;
-        const float dtSec = static_cast<float>(numFrames) / sr;
-        const float alphaPos = 1.0f - std::exp(-dtSec / tauSec);
-        mSmoothPosX += alphaPos * (rawX - mSmoothPosX);
-        mSmoothPosY += alphaPos * (rawY - mSmoothPosY);
-        mSmoothPosZ += alphaPos * (rawZ - mSmoothPosZ);
+    SphericalCoord target{};
+    bool usedHeadTracker = false;
+    if (active && mHeadTracker.isEnabled()) {
+        int64_t nowNs = 0;
+#ifdef __ANDROID__
+        struct timespec ts{};
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        nowNs = static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
+#else
+        nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+#endif
+        float yawDeg = 0.0f, pitchDeg = 0.0f;
+        if (mHeadTracker.evaluateAt(nowNs, yawDeg, pitchDeg)) {
+            float az = 0.0f, el = 0.0f, dist = 1.8f;
+            mHeadTracker.mapToAnchoredSpherical(yawDeg, pitchDeg, az, el, dist);
+            target = {az, el, dist};
+            usedHeadTracker = true;
+        }
     }
 
-    SphericalCoord target = cartesianToSpherical(mSmoothPosX, mSmoothPosY, mSmoothPosZ);
+    if (!usedHeadTracker) {
+        const float rawX = mPosX.load(std::memory_order_relaxed);
+        const float rawY = mPosY.load(std::memory_order_relaxed);
+        const float rawZ = mPosZ.load(std::memory_order_relaxed);
+
+        if (!mSmoothPosInitialized) {
+            mSmoothPosX = rawX;
+            mSmoothPosY = rawY;
+            mSmoothPosZ = rawZ;
+            mSmoothPosInitialized = true;
+        } else {
+            const bool glaze = mAudioGlaze.load(std::memory_order_relaxed);
+            const float tauSec = glaze ? 0.038f : 0.014f;
+            const float dtSec = static_cast<float>(numFrames) / sr;
+            const float alphaPos = 1.0f - std::exp(-dtSec / tauSec);
+            mSmoothPosX += alphaPos * (rawX - mSmoothPosX);
+            mSmoothPosY += alphaPos * (rawY - mSmoothPosY);
+            mSmoothPosZ += alphaPos * (rawZ - mSmoothPosZ);
+        }
+
+        target = cartesianToSpherical(mSmoothPosX, mSmoothPosY, mSmoothPosZ);
+    }
 
     float dAzim = std::abs(target.azimuthDeg - mLastAzimuth);
     if (dAzim > 180.0f) dAzim = 360.0f - dAzim;

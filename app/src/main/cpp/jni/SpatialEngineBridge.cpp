@@ -454,7 +454,7 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getVisualizationMetr
 JNIEXPORT jfloatArray JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getDspTelemetry(JNIEnv* env, jobject) {
     JNI_TRY
-    constexpr jsize kTelemetryLen = 17;
+    constexpr jsize kTelemetryLen = 20;
     jfloatArray result = env->NewFloatArray(kTelemetryLen);
     if (clearPendingJniException(env) || !result) {
         return nullptr;
@@ -480,6 +480,9 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getDspTelemetry(JNIE
         out[14] = static_cast<float>(t.streamSampleRate);
         out[15] = static_cast<float>(t.framesPerCallback);
         out[16] = static_cast<float>(t.bufferSizeFrames);
+        out[17] = t.headSensorAgeMs;
+        out[18] = t.headLatencyMs;
+        out[19] = t.headPredictionOffsetMs;
     }
     env->SetFloatArrayRegion(result, 0, kTelemetryLen, out);
     if (clearPendingJniException(env)) {
@@ -502,6 +505,48 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setNativeOutputSampl
     JNI_TRY
     if (auto player = acquirePlayer()) player->setNativeOutputSampleRate(sampleRate);
     JNI_CATCH_VOID("setNativeOutputSampleRate")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setHeadTrackingEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setHeadTrackingEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setHeadTrackingEnabled")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setHeadTrackingAnchor(
+        JNIEnv*, jobject, jfloat anchorAzDeg, jfloat anchorElDeg, jfloat distanceM) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setHeadTrackingAnchor(anchorAzDeg, anchorElDeg, distanceM);
+    }
+    JNI_CATCH_VOID("setHeadTrackingAnchor")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_submitHeadQuaternion(
+        JNIEnv*, jobject, jfloat qx, jfloat qy, jfloat qz, jfloat qw, jlong timestampNs) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->submitHeadQuaternion(qx, qy, qz, qw, static_cast<int64_t>(timestampNs));
+    }
+    JNI_CATCH_VOID("submitHeadQuaternion")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_recenterHeadTracking(JNIEnv*, jobject) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->recenterHeadTracking();
+    }
+    JNI_CATCH_VOID("recenterHeadTracking")
 }
 
 } // extern "C"
