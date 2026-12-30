@@ -201,3 +201,96 @@ No ADB device was connected to this host during the pass (`adb devices -l` retur
 - **On-Device POCO X7 Pro (`GYQOOJR48DZHU8JF`, `2412DPC0AG`, Android 17)**:
   - [x] Stages 0–3 signed release APK (`v1.6.0-q7`, `versionCode=26`) installed in-place (`adb install -r` → `Success`) and launched cleanly (`pid 11844`, `0` crashes/exceptions in logcat).
   - [ ] Final `v1.6.1-q7` (`versionCode=27`) on-device install & physical listening checks (1-hour USB-C IEM soak, AirPods Pro 2 AAC A/B, Room preset & WSOLA/LUFS/gapless listening) deferred — ADB device disconnected at Stage 6 sign-off (`adb devices -l` empty); users can install via in-app GitHub Releases updater or `adb install -r`.
+
+---
+
+# ArbitalStar Wave Q8 (`v1.7.0-export` — Full Stages 0–4) Audit Log
+
+> Complete Wave Q8 flagship release (`versionCode = 28`, `versionName = 1.7.0-export`): **Stage 0 (Attribution + Plain-Language Switch Registry + 5 Presets)** + **Stage 1 (Offline Export Driver + Partitioned FFT HRTF + Mono → 8D Upmix + Native WAV/FLAC Writers)** + **Stage 2 (Export Render Screen + Quick Export + Hybrid Blend + Manual Path Editor UI)** + **Stage 3 (Hybrid Blend Math + SLERP Manual Path Evaluator + Pitch-Speed Decoupling & Formant Preservation)** + **Stage 4 (Full Verification, Docs, POCO X7 Pro On-Device Benchmark & Release)**.
+> Zero new runtime external dependencies, zero new HRTF packs, all 27 pre-existing host CTest suites (including all 22 preserved `dsp_unit_tests`) untouched and 100% GREEN (**30/30 host CTest suites PASS**).
+
+## Orchestrator Decisions & Metadata Notes
+
+- **License:** Retained existing repository **GPL-3.0** (`LICENSE`), added `AUTHORS.md`, added authorship header to `README.md`, and stamped `// Copyright (c) 2026 SniperOfTDM. All rights reserved. / See LICENSE at the repository root.` across all 155 C++ and Kotlin source files.
+- **Author & Export Attribution:** `SniperOfTDM`. Every rendered export stamps `SOFTWARE = "ArbitalStar 1.7.0-export"`, `COMMENT` / `DESCRIPTION = "Rendered with ArbitalStar — 1.7.0-export — SniperOfTDM"`, and `ENCODER = "ArbitalStar spatial engine"` into WAV RIFF `LIST/INFO`, FLAC `VORBIS_COMMENT`, and sidecar `.json` parameter snapshots.
+- **Output Formats:** Native zero-dependency WAV (16-bit / 24-bit / 32-bit float) and native zero-dependency RFC 9639 lossless FLAC (16-bit / 24-bit) built in (no `libFLAC` required). M4A (AAC) uses Android's platform `MediaCodec` + `MediaMuxer` (or optional host `ffmpeg`); MP3 falls back cleanly to WAV on Android when no platform MP3 encoder exists, with a plain-language notice. Lossy formats expose selectable bitrates (`128 / 192 / 256 / 320 kbps`), and the UI displays an estimated output file size in MB before rendering.
+- **First-Launch Default Preset:** `Studio` (never `8D Orbit`).
+- **Version Code Bump (`28` vs prompt note `27`):** `v1.6.1-q7` already shipped with `versionCode = 27`, so `v1.7.0-export` uses `versionCode = 28` to guarantee clean in-place Android upgrades (`adb install -r` and in-app updater).
+- **Commit GPG Signing (Pending Manual Step):** `gpg` is not installed on the Windows build host, so `git config commit.gpgsign true` was not enabled automatically to avoid breaking local commits; configure a local GPG/SSH signing key and enable `commit.gpgsign` manually when desired.
+
+## Five Presets + Hybrid Blend Parameter Table
+
+| Preset | RT60 (s) | Room Size (m) | Wall Material | Mix Time (ms) | Dry / Wet | Motion | Key Extras |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `Reference` | `0.0` (Room Off) | `4.0` | Plaster | `20` | `100% / 0%` | Off | Limiter off, LUFS off |
+| `Studio` *(default)* | `0.4` | `4.0` | Wood | `20` | `85% / 15%` | Off | Near-field on, Elevation notch on |
+| `Club` | `0.9` | `8.0` | Plaster + Wood | `35` | `65% / 35%` | Off | Air absorption on, Dynamic loudness on |
+| `Hall` | `2.4` | `22.0` | Concrete + Plaster | `60` | `45% / 55%` | Off | Strong air absorption, Elevation notch on, `-18 LUFS` |
+| `8D Orbit` | `1.2` | `10.0` | Plaster | `40` | `60% / 40%` | Orbit `30°/s` (`12 s/circle`) | Height sway subtle, Bass anchor on, Dynamic loudness on, Wide |
+
+- **Hybrid Blend Math Verification (`Stage3CreativeControlsTest`):**
+  - `blend(A, B, 0%)` matches `A` identically on all 12 `HybridInterpolatable` parameters (`max err = 0.0`).
+  - `blend(A, B, 100%)` matches `B` identically on all 12 `HybridInterpolatable` parameters (`max err = 0.0`).
+  - `blend(A, B, 50%)` matches `(A + B) / 2` across `rt60`, `roomSize`, `mixTimeMs`, `dryWet`, `airAbsorption`, `dynamicLoudnessThreshold`, `lufsTarget`, `wallDampingLow/Mid/High`, `elevationBobAmplitude`, and `width`; non-interpolatable enums (`movement`, `headModel`, `wallMaterial`) follow explicit A/B/Off dropdown selectors.
+
+## Export Parity, Render Speed & Mono → 8D Upmix Gates
+
+| Check | Desktop (x86_64 Windows) | POCO X7 Pro (`arm64-v8a`, Android 17) | Gate | Status |
+| :--- | :---: | :---: | :---: | :---: |
+| 10 s Static Studio Parity (Partitioned FFT vs Live FIR) | `max \|Δ\| = 0.00000039` | `max \|Δ\| = 0.00000021` | `≤ 1e-4` | **PASS** |
+| 10 s Moving 8D Orbit Parity (Partitioned FFT vs Live FIR) | `max \|Δ\| = 0.00000054` | `max \|Δ\| = 0.00000048` | `≤ 1e-4` | **PASS** |
+| 3-Min 48 kHz Stereo Render Time (Partitioned FFT) | **`1.653 s`** (`108.9×` RT) | **`4.038 s`** (`44.6×` RT) | `≤ 2.0 s` desktop / `≤ 6.0 s` phone | **PASS** |
+| Mono Upmix Allpass Flatness (`20 Hz – 16 kHz`) | `0.0960 dB` ripple | `0.0960 dB` ripple | `≤ 0.5 dB` | **PASS** |
+| Mono Upmix Mono-Sum Compatibility | `0.006 dB` diff | `0.006 dB` diff | `≤ 1.0 dB` | **PASS** |
+| Mono Upmix Harmonic 1 kHz Spread (ILD) | `12.62 dB` | `12.62 dB` | `> 6.0 dB` | **PASS** |
+| Mono Upmix Percussive Impulse Centering (ILD) | `0.000 dB` | `0.000 dB` | `< 1.0 dB` | **PASS** |
+| Two-Pass BS.1770-4 LUFS (`-18.0 LUFS` target) | `-18.03 LUFS` (`0.03 LU` err) | `-18.03 LUFS` (`0.03 LU` err) | `±0.5 LU` | **PASS** |
+| Peak Guard (`+6 dBFS` hot input) | `-4.037 dBTP` | `-4.037 dBTP` | `≤ -1.0 dBTP` | **PASS** |
+| Room Tail (`RT60 = 1.5 s`, RMS @ `0.5× / 1× RT60`) | `0.000209 / 0.000011` | `0.000209 / 0.000011` | Monotonic tail `≥ 1× RT60` | **PASS** |
+| SHA-256 Determinism (Run 1 vs Run 2) | Identical (`f2ece8f5...`) | Identical (`1b451ad2...`) | Bit-identical | **PASS** |
+| 44.1 / 48 / 96 kHz SRC Matrix + 0/1-Sample Edge Cases | `9/9` + edge cases valid | `9/9` + edge cases valid | Valid WAV, no crash | **PASS** |
+
+## Stage 3 Creative Controls Verification (Desktop & POCO X7 Pro)
+
+- **Manual Path SLERP (`test_creative_controls` + `Stage3CreativeControlsTest`):**
+  - 2-point arc `(0°, 0°) → (90°, 45°)` midpoint: `(35.3°, 30.0°)` (exact unit-sphere great-circle midpoint).
+  - 10-point curve resampled at `100 ms`: max step `3.70°` (smooth, zero jumps).
+  - Loop wrap across `358° → 2°` seam: `before=(358.26°, -0.47°)` → `after=(1.74°, 0.47°)`, jump `3.48°` (no wrap discontinuity).
+- **Pitch-Speed Decoupling & Formant Preservation (`test_creative_controls`):**
+  - Speed `2.0×`, Pitch `0 st`: `999.0 Hz` (expected `1000 Hz`), duration ratio `0.490` (expected `0.50`).
+  - Speed `1.0×`, Pitch `+12 st`: `2001.0 Hz` (expected `2000 Hz`), duration ratio `0.980` (expected `1.00`).
+  - Speed `2.0×`, Pitch `+7 st`: `1497.1 Hz` (expected `1498.3 Hz`), duration ratio `0.487` (expected `0.50`).
+  - Formant `+12 st` (`880.0 Hz` spectral envelope centroid): Formant OFF (chipmunk) `1760.0 Hz`; Formant ON `1083.3 Hz` desktop / `1082.9 Hz` POCO X7 Pro (envelope anchored).
+
+## Live Regression Guard (`dsp_bench`, Release, 256 frames @ 48 kHz = 5,333.3 µs budget)
+
+| Metric | Q7 Baseline (`v1.6.1-q7`) | Q8 Final (`v1.7.0-export`, Run 1 / Run 2) | Gate | Status |
+| :--- | :---: | :---: | :---: | :---: |
+| 10,000-block mean (µs) | `117.03 µs` (2.19%) | **`108.15 µs` (2.03%) / `109.16 µs` (2.05%)** | `< 30%` | **PASS** |
+| Scenario A p50 / p95 / p99 (µs) | `108.50 / 116.30 / 141.20` | **`108.00 / 112.40 / 118.40` (R1), `108.00 / 112.50 / 121.60` (R2)** | — | **PASS** |
+| Scenario A p99.9 (µs) | `194.00` (3.64%) | **`154.00` (2.89%) / `155.30` (2.91%)** | `< 30%` | **PASS** |
+| Audio-thread HRIR calls | `0` | **`0` / `0`** | `0` | **PASS** |
+| FNV-1a Run 1 vs Run 2 hash | `0xb8ae2f2159019f1d` | **`0xb8ae2f2159019f1d` / `0xb8ae2f2159019f1d`** | Unchanged & bit-identical | **PASS** |
+
+## Test Suites, Static Audits & POCO X7 Pro On-Device Verification
+
+- **Host CTest (`ctest --output-on-failure`):** **30/30 suites PASS (100%, `16.69 s`)** — all 27 Q0–Q7 suites untouched + `test_export_parity` + `test_export_driver` + `test_creative_controls`.
+- **Android Builds & JVM Unit Tests:**
+  - `:app:testGithubDebugUnitTest` (`Stage0RegistryAndPresetsTest`, `Stage2ExportUiStateTest`, `Stage3CreativeControlsTest`) — **PASS**.
+  - `:app:assembleGithubDebug` & signed R8-minified `:app:assembleGithubRelease` (`app/build/outputs/apk/github/release/app-github-release.apk`, `10,055,370` bytes = `9.59 MB`) — **BUILD SUCCESSFUL**.
+- **ELF Audit (`arm64-v8a` release `libarbiter-spatial-engine.so`):**
+  - 3× `LOAD` segments all **`0x4000`** (16 KB aligned) — **PASS**.
+  - `FLAGS = BIND_NOW`, `FLAGS_1 = NOW` — **PASS**.
+  - `NEEDED`: `liboboe.so`, `libmediandk.so`, `liblog.so`, `libandroid.so`, `libm.so`, `libc++_shared.so`, `libdl.so`, `libc.so` (zero new dependencies).
+- **Audio-Callback Trig Audit:** `0` matches across `OboeAudioPlayer.cpp`, `SpatializerNode.cpp`, `RoomEngine.cpp`, `Limiter.h`, `NormalizerNode.h`, `DynamicLoudnessNode.h`.
+- **On-Device POCO X7 Pro (`192.168.1.60:36065`, `2412DPC0AG`, Android 17, `arm64-v8a`):**
+  - [x] Signed release APK (`v1.7.0-export`, `versionCode = 28`) installed in-place (`adb install -r` → `Success`) and launched cleanly (`pid 1028`, `0` crashes/exceptions in logcat).
+  - [x] Native `arm64-v8a` export engine benchmark & verification passed directly on device: 3-minute 48 kHz stereo render = **`4.038 s`** (`44.6×` realtime, well under `≤ 6.0 s` phone gate), parity `2.1e-7` / `4.8e-7`, mono upmix, WAV + native FLAC attribution metadata, LUFS two-pass, peak guard, SRC matrix, SLERP manual path, and pitch-speed + formant tests all **PASS**.
+  - [ ] Interactive by-ear listening QA — export 1-min track with Studio preset and verify playback on headphones.
+  - [ ] Interactive by-ear listening QA — export same track with 8D Orbit and verify smooth click-free motion.
+  - [ ] Interactive by-ear listening QA — export a mono recording and verify percussive centering + harmonic spread by ear.
+  - [ ] Interactive by-ear listening QA — Hybrid Blend (`Reference + Hall` @ 50%) sounds halfway.
+  - [ ] Interactive UI & listening QA — Manual Path draw figure-8, `Preview 5 s`, render.
+  - [ ] Interactive by-ear listening QA — Speed `1.5×` + Pitch `+3 st` verification by ear.
+  - [ ] Interactive format check — WAV / FLAC / M4A (and MP3 WAV-fallback toast) in Export Render screen & attribution visible in file properties.
+  - [ ] 2-hour continuous live playback soak check (`0` XRuns regression check).

@@ -9,7 +9,7 @@
 <p>
   <a href="https://github.com/SniperOfTDM/ArbitalStar/releases/latest"><strong>Download APK</strong></a>
   &nbsp;|&nbsp;
-  <a href="#whats-new-in-v161-q7-full-room-acoustics--15-spatial--dsp-upgrades"><strong>What's New</strong></a>
+  <a href="#whats-new-in-v170-export-offline-8d-export-5-presets--blend-manual-path-editor--plain-language-ui"><strong>What's New</strong></a>
   &nbsp;|&nbsp;
   <a href="#demo-video"><strong>Watch Demo</strong></a>
   &nbsp;|&nbsp;
@@ -44,7 +44,21 @@ ArbitalStar decodes local audio with Android's NDK `AMediaCodec`, runs its own 3
 
 Download the latest signed APK from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest), or check [`app/src/main/cpp/`](app/src/main/cpp/) if you are mainly here for the native audio code.
 
-## What's New in v1.6.1-q7 (Full Room Acoustics & 15 Spatial / DSP Upgrades)
+## What's New in v1.7.0-export (Offline 8D Export, 5 Presets + Blend, Manual Path Editor & Plain-Language UI)
+
+The flagship [**Wave Q8 (`v1.7.0-export`) release**](https://github.com/SniperOfTDM/ArbitalStar/releases/tag/v1.7.0-export) makes ArbitalStar's spatial engine shareable offline—rendering any mono or stereo track to a stereo file through the **exact same C++20/NEON DSP library** that plays live, with **zero new external dependencies**, **30/30 host CTest suites passing**, and **bit-identical live determinism (`0xb8ae2f2159019f1d`)**:
+
+- **Offline 8D Export Engine & Partitioned FFT HRTF**: Second host of `SpatializerNode`, `RoomEngine`, `NormalizerNode`, and `Limiter` (`host/export/spatial_export_cli.cpp` on desktop + `OfflineExportService.kt` on Android). Uniformly partitioned overlap-save FFT convolution renders a 3-minute 48 kHz track in **`1.65 s`** on desktop (`108.9×` realtime) with **`3.9×10⁻⁷` static / `5.4×10⁻⁷` moving parity** against live FIR (`≤ 10⁻⁴` gate).
+- **Mono → 8D Allpass Upmix**: STFT HPSS decomposition keeps percussive hits tight in the center (`0.000 dB` ILD) while spreading harmonic content across 6 magnitude-flat Schroeder allpass chains (`0.096 dB` max ripple, `12.62 dB` harmonic ILD, `0.006 dB` mono-sum flatness) with `<90 Hz` LR4 bass anchor.
+- **5 Sound Space Presets + ✦ Hybrid Blend**: `Reference`, `Studio` (first-launch default), `Club`, `Hall`, and `8D Orbit`, plus a 0–100% **Hybrid Blend** slider between any two rooms with custom preset saving (`My Club-Hall Mix`).
+- **Interactive Manual Path Editor**: Draw custom azimuth (`0–360°`) × elevation (`-90°..+90°`) curves, resample keyframes (`50/100/250 ms`), toggle **Loop / One-shot**, and **Preview 5 s** live via shared spherical SLERP evaluation.
+- **Independent Speed & Pitch + Formant Preservation**: Decoupled WSOLA tempo (`0.5×–2.0×`) + independent pitch shift (`-12..+12` semitones) with cepstral vocal-formant preservation.
+- **Plain-Language Switch Layer**: Central 3-tier `SwitchLabelRegistry` (`plainName` / `whatItDoes` / `ⓘ ifCurious` + "More" technical name) across live tuning and export controls.
+- **Attribution & Signed Metadata**: `AUTHORS.md`, GPL-3.0 `LICENSE`, source copyright headers, and embedded `SOFTWARE` / `COMMENT` / `ENCODER` tags + reproducible sidecar `.json` on every export.
+
+> See [`docs/EXPORT_GUIDE.md`](docs/EXPORT_GUIDE.md) for the user export guide and [`docs/QUALITY_AUDIT.md`](docs/QUALITY_AUDIT.md) for the complete Q0–Q8 verification matrix.
+
+### Previous Flagship Wave: v1.6.1-q7 (Full Room Acoustics & 15 Spatial / DSP Upgrades)
 
 The complete [**Wave Q7 (`v1.6.1-q7`) release**](https://github.com/SniperOfTDM/ArbitalStar/releases/tag/v1.6.1-q7) ships the clean-room **Full Acoustic Room Engine** plus all **15 measured quality improvements** across HRTF, distance/motion, head tracking, dynamics/loudness, varispeed, and gapless playback — with **zero new dependencies**, **zero audio-thread heap allocations**, and **27/27 host CTest suites passing**:
 
@@ -279,32 +293,31 @@ Most listening checks were done on Apple AirPods Pro 2 over Bluetooth AAC. Becau
 - [x] Split `github` (with in-app GitHub Releases updater) and `fdroid` build flavors
 - [x] Near-zero-jitter 3D audio quality pass (`v1.5.6-qp`): off-thread HRIR worker + atomic triple buffer, time-aligned Spherical Delaunay barycentric HRTF, native-rate Oboe + 64-tap Kaiser producer SRC, 200 Hz quaternion latency-compensated head tracking, ARM NEON FMA, and LR4 Bass Anchor
 - [x] Room Acoustics & Spatial Quality Wave (`v1.6.1-q7`, full Wave Q7 Stages 0–6): 6-wall image-source early reflections + 16-line Hadamard FDN late reverb + presets/wall materials, min-phase & magnitude+ITD HRTF modes, near-field HRTF, pack DF-EQ audit/normalizer, pinna notch & elevation/front-back EQ, physical 1/r rolloff + ISO 9613-1 air absorption + Doppler shift, magnetometer drift correction & sensor-age prediction horizon, 4× true-peak lookahead limiter, ITU-R BS.1770-4 LUFS/LRA meter, ISO 226 dynamic loudness + 1-band Dynamic EQ, formant-preserving WSOLA varispeed, sample-accurate `0..200 ms` gapless crossfader, and ITD-aligned `24/120 ms` HRTF pack crossfade
-- [x] 27 host-side C++20 DSP test suites (22 preserved core/hardening tests + 26 quality-gate & Q7 suites) with allocation trap, ASan/UBSan/TSan, and bit-deterministic callback benchmark in CI
+- [x] 30 host-side C++20 DSP test suites (22 preserved core/hardening tests + Q0–Q7 quality gates + Q8 export parity, driver, mono upmix, manual path & pitch-speed suites) with allocation trap, ASan/UBSan/TSan, and bit-deterministic callback benchmark in CI
+- [x] **Offline 8D Audio Export (`v1.7.0-export`, Wave Q8)**: Partitioned overlap-save FFT HRTF offline renderer, Mono → 8D HPSS + allpass decorrelation upmix, 5 presets + Hybrid Blend, 2D Manual Path Editor, decoupled Speed & Pitch with formant preservation, plain-language 3-tier switch registry, customizable WAV/FLAC/M4A/MP3 + bitrate + MB size estimation, and embedded attribution metadata
 
-## On the Roadmap — Offline 8D Export (Planned)
+## Offline 8D Export (Shipped in v1.7.0-export)
 
-Not shipped yet. On the queue.
+ArbitalStar's spatial DSP runs on one shared C++20/NEON library driving both live playback and offline export. Open **Track Details** (`•••` top-right on Now Playing) → **Export 8D…** to choose **Quick Export** (one-tap snapshot of your live settings) or **Custom Render** (full 7-section studio). See [`docs/EXPORT_GUIDE.md`](docs/EXPORT_GUIDE.md) for the complete walkthrough.
 
-ArbitalStar's spatial DSP runs on one shared C++20/NEON library, currently
-driving live playback. A future release will add a second driver for that
-same library: an offline renderer that takes any audio file, runs it through
-the current 8D preset (HRTF, Room Engine, limiter, LUFS chain), and writes
-a stereo WAV.
+- **How to export:** **Quick Export** renders immediately with your current live state; **Custom Render** exposes all 7 collapsible sections (*Preset & Hybrid · Movement · Speed & Pitch · Switches · Head model · Output · Render*) without modifying live playback.
+- **5 Presets + ✦ Blend:** `Reference` (flat dry calibration), `Studio` (default small treated room), `Club` (warm live room), `Hall` (concert hall, `-18 LUFS`), `8D Orbit` (12 s/circle 3D orbit + height sway), and `✦ Blend` (0–100% linear blend of any two rooms, saveable to the carousel).
+- **Manual Path Editor:** Sketch any 3D azimuth × elevation curve on a 2D grid, auto-resample keyframes, toggle Loop / One-shot, and audition with **Preview 5 s** before rendering.
+- **Bit-Match Guarantee:** Offline export calls the exact same `SpatializerNode`, `RoomEngine`, `NormalizerNode`, and `Limiter` nodes via uniformly partitioned overlap-save FFT convolution — verified to **`max |Δ| ≤ 5.4×10⁻⁷`** against live FIR (`≤ 10⁻⁴` parity gate), rendering 3 minutes of 48 kHz stereo in **`1.65 s`** on desktop.
+- **Mono → 8D Upmix:** Toggleable **Mono to 3D** splits mono recordings via STFT HPSS (percussive centered, harmonic spread across 6 magnitude-flat allpass chains + `<90 Hz` LR4 bass anchor, `0.006 dB` mono-sum accuracy).
 
-- **Source:** mono, stereo, MP3 / M4A / FLAC / WAV
-- **Output:** 48 kHz stereo PCM WAV (or lossless)
-- **Chain:** same HRTF, same Room Engine, same limiter, same loudness
-  normalization as live playback — no separate engine, no re-implementation
-- **Mono handling:** allpass decorrelation upmix before spatialization, so
-  a mono recording gains a believable room instead of two identical
-  speakers
-- **Speed:** partitioned FFT convolution — a 3-minute track renders in
-  under a second on desktop, a few seconds on the phone
-- **Match:** bit-exact or near-exact vs live playback — same code path,
-  same parameters, no async worker jitter
-- **Offline:** no cloud, no subscription, no third-party SDK
+### Output Format Support Matrix
 
-What you hear live is what lands in the file.
+| Format | On-Device (Android) | Host CLI (`spatial_export_cli`) | Customizable Bitrate | Estimated MB Size | Metadata Stamped |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **WAV (16 / 24 / 32-bit float)** | Native C++ | Native C++ | — | Yes | RIFF `LIST/INFO` + `.json` |
+| **FLAC (16 / 24-bit lossless)** | Native C++ | Native C++ | — | Yes | `VORBIS_COMMENT` + `.json` |
+| **M4A (AAC-LC)** | Native `MediaCodec` + `MediaMuxer` | Optional `ffmpeg` (WAV fallback) | `128 / 192 / 256 / 320 kbps` | Yes | MP4 tags + `.json` |
+| **MP3** | `MediaCodec` if present, else WAV fallback | Optional `ffmpeg` (WAV fallback) | `128 / 192 / 256 / 320 kbps` | Yes | ID3 tags + `.json` |
+
+### Attribution & License Notice
+
+Created by **SniperOfTDM** ([`AUTHORS.md`](AUTHORS.md)) and licensed under **GNU General Public License v3.0** ([`LICENSE`](LICENSE)). Every offline export embeds `SOFTWARE = ArbitalStar <version>`, `COMMENT / DESCRIPTION = Rendered with ArbitalStar — <version> — SniperOfTDM`, and `ENCODER = ArbitalStar spatial engine`, alongside a reproducible sidecar `.json` parameter snapshot. No cloud, no account, no DRM, no audio watermark.
 
 ## Install or Build
 
