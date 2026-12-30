@@ -77,6 +77,13 @@ interface SpatialEngine {
     fun loadExternalHrtfFile(path: String): Boolean
     fun useBuiltInHrtf()
 
+    // Q4: Native 100-200 Hz quaternion head tracking + telemetry
+    fun setHeadTrackingEnabled(enabled: Boolean) = Unit
+    fun setHeadTrackingAnchor(anchorAzDeg: Float, anchorElDeg: Float, distanceM: Float) = Unit
+    fun submitHeadQuaternion(qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) = Unit
+    fun recenterHeadTracking() = Unit
+    fun getDspTelemetry(): FloatArray = FloatArray(20)
+
     fun startAlgorithmicPath(path: SpatialPath)
     fun stopAlgorithmicPath()
 

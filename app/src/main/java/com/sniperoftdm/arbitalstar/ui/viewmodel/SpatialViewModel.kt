@@ -162,6 +162,7 @@ class SpatialViewModel(
             SpatialChoreography.FIGURE_8 -> startFigureEightPath(clamped, lastElevationDeg)
             SpatialChoreography.HELIX -> startHelixPath(sph.azimuthDeg, clamped)
             SpatialChoreography.GYRO_LOCK -> {
+                spatialEngine.setHeadTrackingAnchor(gyroAnchorAzimuthDeg, gyroAnchorElevationDeg, clamped)
                 spatialEngine.setSourcePosition(sph.azimuthDeg, sph.elevationDeg, clamped)
             }
             else -> spatialEngine.setSourcePosition(sph.azimuthDeg, lastElevationDeg, clamped)
@@ -177,6 +178,7 @@ class SpatialViewModel(
             SpatialChoreography.FIGURE_8 -> startFigureEightPath(lastDistanceM, clamped)
             SpatialChoreography.GYRO_LOCK -> {
                 gyroAnchorElevationDeg = clamped
+                spatialEngine.setHeadTrackingAnchor(gyroAnchorAzimuthDeg, gyroAnchorElevationDeg, lastDistanceM)
                 spatialEngine.setSourcePosition(sph.azimuthDeg, clamped, lastDistanceM)
             }
             else -> spatialEngine.setSourcePosition(sph.azimuthDeg, clamped, lastDistanceM)
@@ -238,6 +240,8 @@ class SpatialViewModel(
         gyroAnchorElevationDeg = 0f
         lastElevationDeg = 0f
         _gyroYawDeg.value = 0f
+        spatialEngine.setHeadTrackingAnchor(0f, 0f, lastDistanceM)
+        spatialEngine.recenterHeadTracking()
         spatialEngine.setSourcePosition(0f, 0f, lastDistanceM)
     }
 
@@ -291,13 +295,19 @@ class SpatialViewModel(
     private fun stopGyroTracking() {
         gyroJob?.cancel()
         gyroJob = null
+        sensorTracker.setOnQuaternionListener(null)
         sensorTracker.stop()
+        spatialEngine.setHeadTrackingEnabled(false)
         _gyroYawDeg.value = 0f
     }
 
     private fun startGyroAnchor(anchorAz: Float, anchorEl: Float) {
         spatialEngine.stopAlgorithmicPath()
+        sensorTracker.setOnQuaternionListener { qx, qy, qz, qw, tsNs ->
+            spatialEngine.submitHeadQuaternion(qx, qy, qz, qw, tsNs)
+        }
         if (!sensorTracker.isAvailable || !sensorTracker.start()) {
+            sensorTracker.setOnQuaternionListener(null)
             _activeChoreography.value = SpatialChoreography.MANUAL
             _gyroStatusMessage.value = "Gyroscope sensor not available on this device"
             return
@@ -305,6 +315,9 @@ class SpatialViewModel(
         _gyroStatusMessage.value = null
         gyroAnchorAzimuthDeg = anchorAz
         gyroAnchorElevationDeg = anchorEl
+        spatialEngine.setHeadTrackingAnchor(anchorAz, anchorEl, lastDistanceM)
+        spatialEngine.recenterHeadTracking()
+        spatialEngine.setHeadTrackingEnabled(true)
         _activeChoreography.value = SpatialChoreography.GYRO_LOCK
 
         gyroJob?.cancel()

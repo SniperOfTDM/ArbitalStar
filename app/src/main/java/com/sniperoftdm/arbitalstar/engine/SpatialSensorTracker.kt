@@ -44,10 +44,20 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
     private val _orientationDelta = MutableStateFlow(DeviceOrientationDelta())
     val orientationDelta: StateFlow<DeviceOrientationDelta> = _orientationDelta.asStateFlow()
 
-    // Pre-allocated 3x3 row-major matrices (zero per-event allocations)
+    // Pre-allocated 3x3 row-major matrices & quaternion buffer (zero per-event allocations)
     private val currentMatrix = FloatArray(9)
     private val anchorMatrix = FloatArray(9)
     private val relMatrix = FloatArray(9)
+    private val quaternionBuf = FloatArray(4)
+
+    @Volatile
+    private var onQuaternionListener: ((qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) -> Unit)? = null
+
+    fun setOnQuaternionListener(
+        listener: ((qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) -> Unit)?
+    ) {
+        onQuaternionListener = listener
+    }
 
     // Anchor's orthonormal world-horizontal basis (fwd, right, up=(0,0,1))
     private var anchorFwdX = 0f
@@ -112,7 +122,10 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         totalSensorEvents = 0L
         _orientationDelta.value = DeviceOrientationDelta()
         isListening = runCatching {
-            manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
+            // Q4.1: Upgrade 50 Hz SENSOR_DELAY_GAME -> 200 Hz (5000 us) with SENSOR_DELAY_FASTEST fallback
+            val requestedPeriodUs = maxOf(5_000, sensor.minDelay.coerceAtLeast(0))
+            manager.registerListener(this, sensor, requestedPeriodUs) ||
+                manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_FASTEST)
         }.getOrDefault(false)
         return isListening
     }
@@ -163,6 +176,16 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
             }
         }
         totalSensorEvents++
+
+        // Q4.1: Forward every raw unit quaternion + monotonic event.timestamp directly to native C++ HeadTracker
+        SensorManager.getQuaternionFromVector(quaternionBuf, vals)
+        val qw = quaternionBuf[0]
+        val qx = quaternionBuf[1]
+        val qy = quaternionBuf[2]
+        val qz = quaternionBuf[3]
+        if (qw.isFinite() && qx.isFinite() && qy.isFinite() && qz.isFinite()) {
+            onQuaternionListener?.invoke(qx, qy, qz, qw, tsNs)
+        }
 
         // Uses physical device -> world ENU rotation matrix directly (never display-remapped),
         // so screen rotations and split-screen resizes keep the soundstage locked to the room.
@@ -219,12 +242,12 @@ class SpatialSensorTracker(context: Context) : SensorEventListener {
         if (correctedYaw > 180f) correctedYaw -= 360f
         if (correctedYaw < -180f) correctedYaw += 360f
 
-        // Deadband tiny sub-0.15 deg jitter so stationary audio stays completely locked
+        // Q4.1: Reduced micro-deadband (0.02 deg, down from 0.15 deg); native alpha-beta filter handles smoothing
         var diffYaw = correctedYaw - lastEmittedYawDeg
         if (diffYaw > 180f) diffYaw -= 360f
         if (diffYaw < -180f) diffYaw += 360f
         val diffPitch = rawPitch - lastEmittedPitchDeg
-        if (kotlin.math.abs(diffYaw) < 0.15f && kotlin.math.abs(diffPitch) < 0.15f) {
+        if (kotlin.math.abs(diffYaw) < 0.02f && kotlin.math.abs(diffPitch) < 0.02f) {
             deadbandHits++
             return
         }

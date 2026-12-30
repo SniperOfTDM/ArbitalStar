@@ -529,6 +529,33 @@ class OboeSpatialEngine(
         }
     }
 
+    override fun setHeadTrackingEnabled(enabled: Boolean) {
+        if (!released && initialized) {
+            bridge.setHeadTrackingEnabled(enabled)
+        }
+    }
+
+    override fun setHeadTrackingAnchor(anchorAzDeg: Float, anchorElDeg: Float, distanceM: Float) {
+        if (!released && initialized) {
+            bridge.setHeadTrackingAnchor(anchorAzDeg, anchorElDeg, distanceM)
+        }
+    }
+
+    override fun submitHeadQuaternion(qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) {
+        if (!released && initialized) {
+            bridge.submitHeadQuaternion(qx, qy, qz, qw, timestampNs)
+        }
+    }
+
+    override fun recenterHeadTracking() {
+        if (!released && initialized) {
+            bridge.recenterHeadTracking()
+        }
+    }
+
+    override fun getDspTelemetry(): FloatArray =
+        if (released || !initialized) FloatArray(20) else bridge.getDspTelemetry()
+
     override fun startAlgorithmicPath(path: SpatialPath) {
         stopAlgorithmicPath()
         _activeMode.value = SpatialMode.ALGORITHMIC
