@@ -133,11 +133,11 @@ No ADB device was connected to this host during the pass (`adb devices -l` retur
 
 ---
 
-# ArbitalStar Wave Q7 (`v1.6.0-q7` — Stages 0–3) Audit Log
+# ArbitalStar Wave Q7 (`v1.6.1-q7` — Full Stages 0–6) Audit Log
 
-> Release scope shipped in `v1.6.0-q7` (`versionCode = 26`): **Stage 0 (Full Acoustic Room Engine)** + **Stage 1 (6 HRTF Quality Improvements)** + **Stage 2 (Distance Rolloff, ISO 9613-1 Air Absorption, Doppler Shift & 3-Band Wall Materials)** + **Stage 3 (Magnetometer Yaw Drift Correction & Sensor-Age Prediction Horizon)**.
-> Zero new external dependencies, zero new HRTF packs, all 22 preserved `dsp_unit_tests` and all 8 Q0–Q6 CTest suites unchanged and 100% GREEN (**21/21 CTest suites PASS**).
-> *Note*: Stages 4–5 (4× oversampled true-peak limiter, ITU-R BS.1770-4 LUFS, ISO 226 dynamic loudness/EQ, WSOLA varispeed, sample-accurate gapless crossfader, and ITD-aligned HRTF pack crossfade) are deferred to the next release wave per user instruction to ship and update the device immediately after Stage 3.
+> Complete Wave Q7 release (`versionCode = 27`, `versionName = 1.6.1-q7`): **Stage 0 (Full Acoustic Room Engine)** + **Stage 1 (6 HRTF Quality Improvements)** + **Stage 2 (Distance Rolloff, ISO 9613-1 Air Absorption, Doppler Shift & 3-Band Wall Materials)** + **Stage 3 (Magnetometer Yaw Drift Correction & Sensor-Age Prediction Horizon)** + **Stage 4 (4× True-Peak Lookahead Limiter, ITU-R BS.1770-4 LUFS/LRA, ISO 226 Dynamic Loudness + 1-Band Dynamic EQ, Formant-Preserving WSOLA Varispeed)** + **Stage 5 (Sample-Accurate Gapless Crossfader & Common-ITD HRTF Pack Crossfade Alignment)**.
+> Zero new external dependencies, zero new HRTF packs, all 22 preserved `dsp_unit_tests` and all 8 Q0–Q6 CTest suites unchanged and 100% GREEN (**27/27 CTest suites PASS**).
+> *Bonus critical reliability fix*: Caught via AddressSanitizer during Stage 5 stress testing and fixed `HrtfDatabase`'s Rule-of-5 move/copy operators (`refreshRawViews()`) to eliminate a latent heap-use-after-free on external HRTF pack hot-swaps (`mHrtfDbs[standby] = std::move(candidate)`), and advanced `mLastRenderedGen` on synchronous swaps so stale queued worker targets cannot overwrite active dataset slots.
 
 ## Room Engine Architecture & Presets (`RoomEngine.h/.cpp`)
 
@@ -156,17 +156,17 @@ No ADB device was connected to this host during the pass (`adb devices -l` retur
 
 ## Q7 Host Benchmark & Determinism (`dsp_bench`, Release, 256 frames @ 48 kHz = 5,333.3 µs budget)
 
-| Metric | Q6 Baseline (`v1.5.6-qp`) | Q7 (`v1.6.0-q7`, Room Engine active) | Gate | Status |
+| Metric | Q6 Baseline (`v1.5.6-qp`) | Q7 Final (`v1.6.1-q7`, Full Room Engine + 4× TP Limiter + BS.1770-4 LUFS) | Gate | Status |
 | :--- | :---: | :---: | :---: | :---: |
-| 10,000-block mean (µs) | `130.92 µs` (2.45%) | **`100.28 µs` (1.88% budget)** | `< 30%` | **PASS** |
-| Scenario A p50 / p95 / p99 (µs) | `78.60 / 97.50 / 134.80` | **`87.90 / 120.30 / 176.20`** | — | **PASS** |
-| Scenario A p99.9 (µs) | `223.20` (4.19%) | **`226.90` (4.25% of budget)** | `< 300 µs` / `< 30%` | **PASS** |
-| Scenario A max (µs) / overruns | `346.10` / `0` | **`370.60` / `0`** | `0 overruns` | **PASS** |
+| 10,000-block mean (µs) | `130.92 µs` (2.45%) | **`117.03 µs` (2.19% budget)** | `< 30%` | **PASS** |
+| Scenario A p50 / p95 / p99 (µs) | `78.60 / 97.50 / 134.80` | **`108.50 / 116.30 / 141.20`** | — | **PASS** |
+| Scenario A p99.9 (µs) | `223.20` (4.19%) | **`194.00` (3.64% of budget)** | `< 300 µs` / `< 30%` | **PASS** |
+| Scenario A max (µs) / overruns | `346.10` / `0` | **`207.80` / `0`** | `0 overruns` | **PASS** |
 | Audio-thread HRIR calls | `0` | **`0`** | `0` | **PASS** |
-| Worker compute p99 / max (µs) | `25.00 / 76.00` | **`15.00 / 51.00`** | `< 1,000 µs` | **PASS** |
-| FNV-1a Run 1 vs Run 2 hash | `0x80cb5409669a79d3` | **`0xc0bbfc150f213759` / `0xc0bbfc150f213759`** | Bit-identical | **PASS** |
+| Worker compute p99 / max (µs) | `25.00 / 76.00` | **`15.00 / 39.00`** | `< 1,000 µs` | **PASS** |
+| FNV-1a Run 1 vs Run 2 hash | `0x80cb5409669a79d3` | **`0xb8ae2f2159019f1d` / `0xb8ae2f2159019f1d`** | Bit-identical | **PASS** |
 
-## Q7 New Host CTest Suites (21/21 Total Suites — 100% PASS)
+## Q7 New Host CTest Suites (27/27 Total Suites — 100% PASS)
 
 | Stage | Suite | Key Verified Metrics | Status |
 | :---: | :--- | :--- | :---: |
@@ -183,15 +183,21 @@ No ADB device was connected to this host during the pass (`adb devices -l` retur
 | 2.3 | `test_wall_materials` | Exact 5-material damping table (`Plaster/Wood/Glass/Concrete/Carpet`); Carpet vs Concrete HF `-11.28 dB`, Carpet HF vs LF `-3.15 dB` | **PASS** |
 | 3.1 | `test_magnetometer_drift` | 5-min static `4.5°` gyro drift: `magOFF = 4.4935°`, `magON = 0.0000°`, `magON + 25° magnetic perturbation = 0.0000°` (gate `< 0.5°`) | **PASS** |
 | 3.2 | `test_sensor_age_prediction` | `age=8 ms -> 16.00 ms (active=1)`, `age=20 ms -> 30.00 ms (active=1)`, `age=60 ms -> 0.00 ms (active=0, holdDiff=0.00°)`, `BT -> 0.00 ms (active=0)` | **PASS** |
+| 4.1 | `test_true_peak_limiter` | `+3.107 dBTP` Nyquist/2 inter-sample peak capped at **`-1.001 dBTP`** (`0.891`), `32`-sample lookahead, transparent below knee (`0.254` vs `0.250`) | **PASS** |
+| 4.2 | `test_lufs_measurement` | Mono `-20 dBFS` RMS 1 kHz -> **`-19.950 LUFS`** (`mom -19.993`), `truePeak = -16.990 dBTP`; stereo `-26/-14 LUFS` -> `LRA = 12.00 LU` | **PASS** |
+| 4.3 | `test_dynamic_loudness` | ISO 226 `50 Hz @ -40 LUFS -> +2.83 dB`, `@ -10 LUFS -> 0.00 dB`; Dynamic EQ quiet `0.00 dB`, loud **`-8.44 dB`** | **PASS** |
+| 4.4 | `test_wsola_stretch` | `0.5×` WSOLA (`1.92×` dur) & `2.0×` WSOLA (`0.48×` dur) both preserve **`1000.00 Hz`** pitch (vs `500.00 Hz` in `simple_resample`) | **PASS** |
+| 5.1 | `test_gapless_transition` | `0 ms` across 3 boundaries: `42752` exact frames, **`0.0000000`** max phase error; smooth `5 ms` (`maxStep 0.00652`) & `100 ms` (`0.00033`) crossfades | **PASS** |
+| 5.2 | `test_hrtf_crossfade_alignment` | `24`-sample shifted 256-tap swap: `estLag=(24.000, 24.000)`, unaligned `175.378 dB` 1 kHz comb notch -> aligned **`0.000 dB`**, live `24 ms` dip `-0.014 dB`, live `120 ms` dip `-0.005 dB`, `15/15` stress runs clean | **PASS** |
 
-## Q7 Static & On-Device Verification (`v1.6.0-q7`)
+## Q7 Static & On-Device Verification (`v1.6.1-q7`)
 
-- **Android Build**: `:app:assembleGithubRelease` (R8-minified, signed, all 4 ABIs, `9.53 MB`), `:app:assembleGithubDebug`, and `:app:testGithubDebugUnitTest` — **BUILD SUCCESSFUL**.
+- **Android Build**: `:app:assembleGithubRelease` (R8-minified, signed, all 4 ABIs, `9.65 MB`), `:app:assembleGithubDebug`, and `:app:testGithubDebugUnitTest` — **BUILD SUCCESSFUL**.
 - **ELF Audit (`arm64-v8a` release `libarbiter-spatial-engine.so`)**:
   - 3× `LOAD` segments all **`0x4000`** (16 KB page aligned) — **PASS**.
   - `FLAGS = BIND_NOW`, `FLAGS_1 = NOW` — **PASS**.
   - `NEEDED`: `liboboe.so`, `libmediandk.so`, `liblog.so`, `libandroid.so`, `libm.so`, `libc++_shared.so`, `libdl.so`, `libc.so` (zero new dependencies).
-- **Audio-Thread Trig Audit**: `0` matches in `OboeAudioPlayer.cpp`, `0` audio-callback matches in `SpatializerNode.cpp` and `RoomEngine.cpp` (all trig/pow strictly inside init/configure/worker/control-thread setters).
+- **Audio-Thread Trig Audit**: `0` audio-callback matches across `OboeAudioPlayer.cpp`, `SpatializerNode.cpp`, `RoomEngine.cpp`, `GaplessCrossfader.h`, `Limiter.h`, `NormalizerNode.h`, `DynamicLoudnessNode.h` (all trig/pow strictly inside init/configure/worker/control-thread setters).
 - **On-Device POCO X7 Pro (`GYQOOJR48DZHU8JF`, `2412DPC0AG`, Android 17)**:
-  - [x] Signed release APK (`v1.6.0-q7`, `versionCode=26`) installed in-place (`adb install -r` → `Success`) and launched cleanly (`pid 11844`, `0` crashes/exceptions in logcat).
-  - [ ] Physical listening checks (1-hour USB-C IEM soak, AirPods Pro 2 AAC A/B, Room preset listening) remain for manual ear-on listening verification.
+  - [x] Stages 0–3 signed release APK (`v1.6.0-q7`, `versionCode=26`) installed in-place (`adb install -r` → `Success`) and launched cleanly (`pid 11844`, `0` crashes/exceptions in logcat).
+  - [ ] Final `v1.6.1-q7` (`versionCode=27`) on-device install & physical listening checks (1-hour USB-C IEM soak, AirPods Pro 2 AAC A/B, Room preset & WSOLA/LUFS/gapless listening) deferred — ADB device disconnected at Stage 6 sign-off (`adb devices -l` empty); users can install via in-app GitHub Releases updater or `adb install -r`.
