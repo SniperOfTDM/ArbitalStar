@@ -12,12 +12,7 @@ bool HrtfDatabase::loadFromBuffer(const uint8_t* ptr, size_t len) {
 
 bool HrtfDatabase::getEntryAligned(size_t index, const float*& outAlignedL, const float*& outAlignedR,
                                    float& outDelayL, float& outDelayR) const {
-    (void)index;
-    outAlignedL = nullptr;
-    outAlignedR = nullptr;
-    outDelayL = 0.0f;
-    outDelayR = 0.0f;
-    return false;
+    return mInterpolator.getAlignedEntry(index, outAlignedL, outAlignedR, outDelayL, outDelayR);
 }
 
 bool HrtfDatabase::getRawEntry(size_t index, float& outAzDeg, float& outElDeg,
@@ -109,6 +104,19 @@ bool HrtfDatabase::parseBuffer(const uint8_t* ptr, size_t len) {
     mEntries = std::move(parsed);
     mIrLength = irLength;
     mSampleRate = sampleRate;
+
+    // Build views and Q2 time-aligned spherical Delaunay barycentric interpolator
+    mRawViews.resize(mEntries.size());
+    for (size_t i = 0; i < mEntries.size(); ++i) {
+        mRawViews[i] = {
+            mEntries[i].ux,
+            mEntries[i].uy,
+            mEntries[i].uz,
+            mEntries[i].leftIr.data(),
+            mEntries[i].rightIr.data()
+        };
+    }
+    mTimeAligned = mInterpolator.build(mRawViews, mIrLength, mSampleRate);
     buildLookupGrid();
     return true;
 }
@@ -309,6 +317,14 @@ void HrtfDatabase::getInterpolatedHrir(float azimuthDeg, float elevationDeg,
     if (!std::isfinite(azimuthDeg)) azimuthDeg = 0.0f;
     if (!std::isfinite(elevationDeg)) elevationDeg = 0.0f;
     if (!std::isfinite(pinnaScale)) pinnaScale = 1.0f;
+
+    // Q2: Use time-aligned spherical Delaunay barycentric interpolation (eliminates comb filtering & Voronoi jumps)
+    if (mTimeAligned && mInterpolator.isReady()) {
+        mInterpolator.synthesize(azimuthDeg, elevationDeg, mRawViews,
+                                 outLeftIr, outRightIr, irLength,
+                                 targetSampleRate, pinnaScale);
+        return;
+    }
 
     const HrirEntry* nearest[4] = {nullptr, nullptr, nullptr, nullptr};
     float weights[4] = {0.0f, 0.0f, 0.0f, 0.0f};

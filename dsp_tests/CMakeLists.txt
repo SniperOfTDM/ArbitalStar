@@ -15,6 +15,7 @@ add_executable(dsp_unit_tests
     "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
     "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
     "${CPP_ROOT}/player/RingAudioBuffer.cpp"
@@ -49,6 +50,7 @@ add_executable(dsp_bench
     "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
     "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
     "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
     "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
 )
@@ -77,6 +79,7 @@ endif()
 add_executable(test_hrtf_continuity
     test_hrtf_continuity.cpp
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
 )
 target_include_directories(test_hrtf_continuity PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
 target_compile_definitions(test_hrtf_continuity PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
@@ -85,6 +88,7 @@ add_test(NAME test_hrtf_continuity COMMAND test_hrtf_continuity)
 add_executable(test_hrir_time_alignment
     test_hrir_time_alignment.cpp
     "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
 )
 target_include_directories(test_hrir_time_alignment PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
 target_compile_definitions(test_hrir_time_alignment PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")

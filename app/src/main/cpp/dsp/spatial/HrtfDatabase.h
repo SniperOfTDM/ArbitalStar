@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HrirInterpolator.h"
 #include <cstdint>
 #include <vector>
 #ifdef __ANDROID__
@@ -65,6 +66,8 @@ private:
     };
 
     std::vector<HrirEntry> mEntries;
+    std::vector<HrirInterpolator::RawEntryView> mRawViews;
+    HrirInterpolator mInterpolator;
     std::vector<LookupCell> mLookupGrid;
     uint32_t mIrLength = 128;
     uint32_t mSampleRate = 48000;
