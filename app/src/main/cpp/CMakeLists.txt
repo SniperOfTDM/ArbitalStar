@@ -27,8 +27,9 @@ target_compile_options(
         arbiter-spatial-engine
         PRIVATE
         -O2
-        -ffast-math
-        -fno-finite-math-only
+        -fno-math-errno
+        -fno-trapping-math
+        -fno-signed-zeros
 )
 
 target_link_options(

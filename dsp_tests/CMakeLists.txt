@@ -117,3 +117,18 @@ add_executable(test_head_tracking
 )
 target_include_directories(test_head_tracking PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
 add_test(NAME test_head_tracking COMMAND test_head_tracking)
+
+add_executable(test_zero_alloc_worker_path
+    test_zero_alloc_worker_path.cpp
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_zero_alloc_worker_path PRIVATE Threads::Threads)
+target_include_directories(test_zero_alloc_worker_path PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_zero_alloc_worker_path PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_zero_alloc_worker_path COMMAND test_zero_alloc_worker_path)
