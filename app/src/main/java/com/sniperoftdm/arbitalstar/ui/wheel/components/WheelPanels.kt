@@ -1,3 +1,6 @@
+// Copyright (c) 2026 SniperOfTDM. All rights reserved.
+// See LICENSE at the repository root.
+
 package com.sniperoftdm.arbitalstar.ui.wheel.components
 
 import androidx.compose.animation.AnimatedContent

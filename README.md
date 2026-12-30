@@ -40,6 +40,8 @@
 
 ArbitalStar decodes local audio with Android's NDK `AMediaCodec`, runs its own 32-bit float DSP graph at 48 kHz in C++20, and outputs straight through Google Oboe. Headphones are recommended for the 3D binaural stage, though there is a speaker preview toggle if you just want to test the controls.
 
+> **Author & Attribution:** Created and maintained by **SniperOfTDM** ([`AUTHORS.md`](AUTHORS.md)). Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE). Every offline export embeds `SOFTWARE`, `COMMENT`, and `ENCODER` attribution metadata.
+
 Download the latest signed APK from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest), or check [`app/src/main/cpp/`](app/src/main/cpp/) if you are mainly here for the native audio code.
 
 ## What's New in v1.6.1-q7 (Full Room Acoustics & 15 Spatial / DSP Upgrades)

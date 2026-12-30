@@ -1,3 +1,6 @@
+// Copyright (c) 2026 SniperOfTDM. All rights reserved.
+// See LICENSE at the repository root.
+
 package com.sniperoftdm.arbitalstar.ui.spatial
 
 import androidx.compose.animation.core.Animatable
@@ -51,6 +54,7 @@ import com.sniperoftdm.arbitalstar.ui.spatial.components.ProAcousticTunerCard
 import com.sniperoftdm.arbitalstar.ui.spatial.components.ProAcousticTunerValues
 import com.sniperoftdm.arbitalstar.ui.spatial.components.SpatialFlightPathCard
 import com.sniperoftdm.arbitalstar.ui.spatial.components.SpatialHrtfModelAndEarTestCard
+import com.sniperoftdm.arbitalstar.ui.spatial.components.SpatialPresetCarouselCard
 import com.sniperoftdm.arbitalstar.ui.spatial.components.SpatialQuickPillsRow
 import com.sniperoftdm.arbitalstar.ui.spatial.components.SpatialQuickPillsState
 import com.sniperoftdm.arbitalstar.ui.spatial.components.SpatialReadoutsRow
@@ -266,6 +270,14 @@ fun SpatialScreen(
                     allowSpeakerPreview = allowSpeakerPreview,
                     accent = accent,
                     onToggleSpeakerPreview = { spatialViewModel.setAllowSpeakerPreview(!allowSpeakerPreview) }
+                )
+
+                SpatialPresetCarouselCard(
+                    activePresetId = appSettings.activeSpatialPresetId,
+                    customPresets = appSettings.customSpatialPresets,
+                    accent = accent,
+                    onSelectPreset = { preset -> playbackViewModel.applySpatialPreset(preset) },
+                    onSaveCustomPreset = { preset -> playbackViewModel.saveCustomSpatialPreset(preset) }
                 )
 
                 // CENTER: Interactive 3D Circular Stage + Vertical Altitude Rail + Compare & 3D Depth Mode

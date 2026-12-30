@@ -1,3 +1,6 @@
+// Copyright (c) 2026 SniperOfTDM. All rights reserved.
+// See LICENSE at the repository root.
+
 #include "RingAudioBuffer.h"
 #include <algorithm>
 #include <cstring>

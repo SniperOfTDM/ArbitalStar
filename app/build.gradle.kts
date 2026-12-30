@@ -142,4 +142,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+
+    // JVM unit tests (compile-time test harness only; zero runtime APK dependency)
+    testImplementation("junit:junit:4.13.2")
 }

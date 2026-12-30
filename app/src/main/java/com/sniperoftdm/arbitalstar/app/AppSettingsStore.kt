@@ -1,10 +1,18 @@
+// Copyright (c) 2026 SniperOfTDM. All rights reserved.
+// See LICENSE at the repository root.
+
 package com.sniperoftdm.arbitalstar.app
 
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.sniperoftdm.arbitalstar.spatial.presets.HeightSwayLevel
+import com.sniperoftdm.arbitalstar.spatial.presets.PresetMotionMode
+import com.sniperoftdm.arbitalstar.spatial.presets.SpatialPreset
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -208,7 +216,11 @@ data class AppSettings(
     val autoDownloadWifiOnly: Boolean = true,
     val autoInstallUpdates: Boolean = false,
     val skippedUpdateVersion: String? = null,
-    val lastUpdateCheckMs: Long = 0L
+    val lastUpdateCheckMs: Long = 0L,
+    // Q8: First-launch default preset = Studio (never 8D Orbit)
+    val activeSpatialPresetId: String = SpatialPreset.FIRST_LAUNCH_DEFAULT.id,
+    val customSpatialPresets: List<SpatialPreset> = emptyList(),
+    val monoTo3dEnabled: Boolean = true
 ) {
     fun colorForRoute(route: String): Color {
         val argb = wheelColorsByRoute[route] ?: DEFAULT_WHEEL_COLORS[route] ?: 0xFF00F0FFL
@@ -745,6 +757,115 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(lastUpdateCheckMs = epochMs)
     }
 
+    fun setActiveSpatialPresetId(presetId: String) {
+        prefs.edit().putString(KEY_ACTIVE_SPATIAL_PRESET_ID, presetId).commitAtomic()
+        _settings.value = _settings.value.copy(activeSpatialPresetId = presetId)
+    }
+
+    fun setMonoTo3dEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MONO_TO_3D, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(monoTo3dEnabled = enabled)
+    }
+
+    fun saveCustomSpatialPreset(preset: SpatialPreset) {
+        val current = _settings.value.customSpatialPresets
+            .filterNot { it.id == preset.id || it.name == preset.name } + preset.copy(isBuiltIn = false)
+        prefs.edit()
+            .putString(KEY_CUSTOM_SPATIAL_PRESETS, serializeCustomPresets(current))
+            .putString(KEY_ACTIVE_SPATIAL_PRESET_ID, preset.id)
+            .commitAtomic()
+        _settings.value = _settings.value.copy(
+            customSpatialPresets = current,
+            activeSpatialPresetId = preset.id
+        )
+    }
+
+    private fun serializeCustomPresets(list: List<SpatialPreset>): String {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(JSONObject().apply {
+                put("id", p.id)
+                put("name", p.name)
+                put("tooltip", p.tooltip)
+                put("roomEnabled", p.roomEnabled)
+                put("rt60", p.rt60Seconds.toDouble())
+                put("sizeM", p.roomSizeMeters.toDouble())
+                put("mixMs", p.mixTimeMs.toDouble())
+                put("dryWet", p.dryWetRatio.toDouble())
+                put("airAbs", p.airAbsorption.toDouble())
+                put("wallMat", p.wallMaterial.name)
+                put("dLow", p.wallDampingLow.toDouble())
+                put("dMid", p.wallDampingMid.toDouble())
+                put("dHigh", p.wallDampingHigh.toDouble())
+                put("lufsEn", p.lufsNormalizationEnabled)
+                put("lufsTgt", p.lufsTarget.toDouble())
+                put("limEn", p.limiterEnabled)
+                put("dynLoud", p.dynamicLoudnessEnabled)
+                put("dynThr", p.dynamicLoudnessThresholdDb.toDouble())
+                put("spread", p.stereoSpreadDeg.toDouble())
+                put("bass", p.bassAnchorEnabled)
+                put("nearF", p.nearFieldEnabled)
+                put("elNotch", p.elevationNotchEnabled)
+                put("motion", p.motionMode.name)
+                put("speed", p.motionSpeedDegPerSec.toDouble())
+                put("sway", p.heightSway.name)
+                put("bob", p.elevationBobAmplitudeDeg.toDouble())
+                if (p.headModelId != null) put("headId", p.headModelId)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun parseCustomPresets(raw: String?): List<SpatialPreset> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val wall = runCatching { WallMaterialPreset.valueOf(o.optString("wallMat")) }
+                        .getOrDefault(WallMaterialPreset.CUSTOM)
+                    val motion = runCatching { PresetMotionMode.valueOf(o.optString("motion")) }
+                        .getOrDefault(PresetMotionMode.OFF)
+                    val sway = runCatching { HeightSwayLevel.valueOf(o.optString("sway")) }
+                        .getOrDefault(HeightSwayLevel.OFF)
+                    add(
+                        SpatialPreset(
+                            id = o.optString("id", "custom_$i"),
+                            name = o.optString("name", "Custom Mix"),
+                            tooltip = o.optString("tooltip", "Custom blended room."),
+                            isBuiltIn = false,
+                            roomEnabled = o.optBoolean("roomEnabled", true),
+                            rt60Seconds = o.optDouble("rt60", 0.8).toFloat(),
+                            roomSizeMeters = o.optDouble("sizeM", 6.0).toFloat(),
+                            mixTimeMs = o.optDouble("mixMs", 30.0).toFloat(),
+                            dryWetRatio = o.optDouble("dryWet", 0.25).toFloat(),
+                            airAbsorption = o.optDouble("airAbs", 0.2).toFloat(),
+                            wallMaterial = wall,
+                            wallDampingLow = o.optDouble("dLow", 0.1).toFloat(),
+                            wallDampingMid = o.optDouble("dMid", 0.15).toFloat(),
+                            wallDampingHigh = o.optDouble("dHigh", 0.2).toFloat(),
+                            lufsNormalizationEnabled = o.optBoolean("lufsEn", false),
+                            lufsTarget = o.optDouble("lufsTgt", -16.0).toFloat(),
+                            limiterEnabled = o.optBoolean("limEn", true),
+                            dynamicLoudnessEnabled = o.optBoolean("dynLoud", false),
+                            dynamicLoudnessThresholdDb = o.optDouble("dynThr", -24.0).toFloat(),
+                            stereoSpreadDeg = o.optDouble("spread", 30.0).toFloat(),
+                            bassAnchorEnabled = o.optBoolean("bass", false),
+                            nearFieldEnabled = o.optBoolean("nearF", false),
+                            elevationNotchEnabled = o.optBoolean("elNotch", false),
+                            motionMode = motion,
+                            motionSpeedDegPerSec = o.optDouble("speed", 0.0).toFloat(),
+                            heightSway = sway,
+                            elevationBobAmplitudeDeg = o.optDouble("bob", 0.0).toFloat(),
+                            headModelId = o.optString("headId", "").takeIf { it.isNotBlank() }
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
     fun setWheelColorForRoute(route: String, argb: Long) {
         val updated = _settings.value.wheelColorsByRoute.toMutableMap().apply {
             put(route, argb)
@@ -887,6 +1008,12 @@ class AppSettingsStore(context: Context) {
         val autoInstallUpdates = safeBoolean(KEY_AUTO_INSTALL_UPDATES, false)
         val skippedUpdateVersion = safeString(KEY_SKIPPED_UPDATE_VERSION, null)?.takeIf { it.isNotBlank() }
         val lastUpdateCheckMs = safeLong(KEY_LAST_UPDATE_CHECK_MS, 0L)
+        val activeSpatialPresetId = safeString(
+            KEY_ACTIVE_SPATIAL_PRESET_ID,
+            SpatialPreset.FIRST_LAUNCH_DEFAULT.id
+        )?.takeIf { it.isNotBlank() } ?: SpatialPreset.FIRST_LAUNCH_DEFAULT.id
+        val customSpatialPresets = parseCustomPresets(safeString(KEY_CUSTOM_SPATIAL_PRESETS, null))
+        val monoTo3dEnabled = safeBoolean(KEY_MONO_TO_3D, true)
         val colors = AppSettings.DEFAULT_WHEEL_COLORS.mapValues { (route, def) ->
             safeLong(routeColorKey(route), def)
         }
@@ -952,7 +1079,10 @@ class AppSettingsStore(context: Context) {
             autoDownloadWifiOnly = autoDownloadWifiOnly,
             autoInstallUpdates = autoInstallUpdates,
             skippedUpdateVersion = skippedUpdateVersion,
-            lastUpdateCheckMs = lastUpdateCheckMs
+            lastUpdateCheckMs = lastUpdateCheckMs,
+            activeSpatialPresetId = activeSpatialPresetId,
+            customSpatialPresets = customSpatialPresets,
+            monoTo3dEnabled = monoTo3dEnabled
         )
     }
 
@@ -1021,5 +1151,8 @@ class AppSettingsStore(context: Context) {
         private const val KEY_AUTO_INSTALL_UPDATES = "auto_install_updates"
         private const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
         private const val KEY_LAST_UPDATE_CHECK_MS = "last_update_check_ms"
+        private const val KEY_ACTIVE_SPATIAL_PRESET_ID = "spatial_active_preset_id_q8"
+        private const val KEY_CUSTOM_SPATIAL_PRESETS = "spatial_custom_presets_q8"
+        private const val KEY_MONO_TO_3D = "export_mono_to_3d_q8"
     }
 }

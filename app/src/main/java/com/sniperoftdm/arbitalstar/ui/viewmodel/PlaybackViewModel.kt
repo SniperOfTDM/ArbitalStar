@@ -1,3 +1,6 @@
+// Copyright (c) 2026 SniperOfTDM. All rights reserved.
+// See LICENSE at the repository root.
+
 package com.sniperoftdm.arbitalstar.ui.viewmodel
 
 import android.content.Context
@@ -39,6 +42,7 @@ import com.sniperoftdm.arbitalstar.queue.QueueItem
 import com.sniperoftdm.arbitalstar.queue.QueueManager
 import com.sniperoftdm.arbitalstar.queue.QueueState
 import com.sniperoftdm.arbitalstar.queue.RepeatMode
+import com.sniperoftdm.arbitalstar.spatial.presets.SpatialPreset
 import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -575,6 +579,8 @@ class PlaybackViewModel(
     fun applyCommunityAutoEq(profile: CommunityAutoEqProfile) = spatialDsp.applyCommunityAutoEq(profile)
     fun applySoundstagePreset(preset: CommunitySoundstagePreset) = spatialDsp.applySoundstagePreset(preset)
     fun applySlowedAnd8D() = spatialDsp.applySlowedAnd8D()
+    fun applySpatialPreset(preset: SpatialPreset) = spatialDsp.applySpatialPreset(preset)
+    fun saveCustomSpatialPreset(preset: SpatialPreset) = spatialDsp.saveCustomSpatialPreset(preset)
     fun resetSoundTuning() = spatialDsp.resetSoundTuning()
 
     fun setGaplessPlaybackEnabled(enabled: Boolean) {

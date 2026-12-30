@@ -1,3 +1,6 @@
+// Copyright (c) 2026 SniperOfTDM. All rights reserved.
+// See LICENSE at the repository root.
+
 package com.sniperoftdm.arbitalstar.ui.spatial.components
 
 import androidx.compose.animation.AnimatedVisibility
@@ -36,6 +39,9 @@ import com.sniperoftdm.arbitalstar.ui.common.ClaySlider
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.edgeFadedHorizontalScroll
+import com.sniperoftdm.arbitalstar.ui.labels.PlainSwitchTitleWithInfo
+import com.sniperoftdm.arbitalstar.ui.labels.PlainSwitchToggleRow
+import com.sniperoftdm.arbitalstar.ui.labels.SwitchId
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.viewmodel.SpatialViewModel
 import kotlin.math.abs
@@ -209,8 +215,8 @@ internal fun ProAcousticTunerCard(
 
                     // --- RT60 (log scale 0.2 .. 8.0 s) ---
                     val rt60LogPos = (ln((values.roomRt60Sec.coerceIn(0.2f, 8.0f) / 0.2f).toDouble()) / ln(40.0)).toFloat().coerceIn(0f, 1f)
-                    TunerSliderRow(
-                        label = "RT60 Decay",
+                    PlainTunerSliderRow(
+                        switchId = SwitchId.RT60,
                         valueLabel = "%.2f s".format(values.roomRt60Sec),
                         value = rt60LogPos,
                         valueRange = 0f..1f,
@@ -223,8 +229,8 @@ internal fun ProAcousticTunerCard(
                     )
 
                     // --- Room Size (2 .. 40 m) ---
-                    TunerSliderRow(
-                        label = "Room Size",
+                    PlainTunerSliderRow(
+                        switchId = SwitchId.ROOM_SIZE,
                         valueLabel = "%.1f m".format(values.roomSizeMeters),
                         value = values.roomSizeMeters,
                         valueRange = 2.0f..40.0f,
@@ -237,8 +243,8 @@ internal fun ProAcousticTunerCard(
                     )
 
                     // --- Mix Time (10 .. 120 ms) ---
-                    TunerSliderRow(
-                        label = "Early / Late Mix Time",
+                    PlainTunerSliderRow(
+                        switchId = SwitchId.MIX_TIME,
                         valueLabel = "${values.roomMixTimeMs.roundToInt()} ms",
                         value = values.roomMixTimeMs,
                         valueRange = 10f..120f,
@@ -248,8 +254,8 @@ internal fun ProAcousticTunerCard(
                     )
 
                     // --- Dry / Wet (0 .. 100%, distance-coupled) ---
-                    TunerSliderRow(
-                        label = "Room Dry / Wet",
+                    PlainTunerSliderRow(
+                        switchId = SwitchId.DRY_WET,
                         valueLabel = "${(values.roomDryWetRatio * 100f).roundToInt()}%",
                         value = values.roomDryWetRatio,
                         valueRange = 0f..1f,
@@ -259,8 +265,8 @@ internal fun ProAcousticTunerCard(
                     )
 
                     // --- Air Absorption (0 .. 100%) ---
-                    TunerSliderRow(
-                        label = "HF Air Absorption",
+                    PlainTunerSliderRow(
+                        switchId = SwitchId.AIR_ABSORPTION,
                         valueLabel = "${(values.roomAirAbsorption * 100f).roundToInt()}%",
                         value = values.roomAirAbsorption,
                         valueRange = 0f..1f,
@@ -353,61 +359,61 @@ internal fun ProAcousticTunerCard(
                     )
 
                     // --- Toggles: Early Reflection HRTF & Doppler ---
-                    TunerToggleRow(
-                        label = "Early Reflection HRTF",
-                        subtitle = "Spatialize each of the 6 walls via worker HRIR",
+                    PlainSwitchToggleRow(
+                        switchId = SwitchId.EARLY_REFLECTION_HRTF,
                         checked = values.earlyReflectionHrtf,
+                        accent = accent,
                         onCheckedChange = onSetEarlyReflectionHrtf
                     )
-                    TunerToggleRow(
-                        label = "Doppler Shift (Flight Paths)",
-                        subtitle = "Velocity-coupled pitch shift on moving 3D paths",
+                    PlainSwitchToggleRow(
+                        switchId = SwitchId.DOPPLER_SHIFT,
                         checked = values.dopplerEnabled,
+                        accent = accent,
                         onCheckedChange = onSetDopplerEnabled
                     )
 
                     Text(
-                        text = "HRTF & ACOUSTIC ENHANCEMENTS",
+                        text = "HEAD MODEL FINE-TUNING",
                         color = GlassClayTokens.TextMuted,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
                         modifier = Modifier.padding(top = 4.dp)
                     )
-                    TunerToggleRow(
-                        label = "Minimum-Phase HRIR + ITD",
-                        subtitle = "Compact minimum-phase HRIR with separate fractional ITD",
+                    PlainSwitchToggleRow(
+                        switchId = SwitchId.MIN_PHASE_HRIR,
                         checked = values.minPhaseHrirEnabled,
+                        accent = accent,
                         onCheckedChange = onSetMinPhaseHrir
                     )
-                    TunerToggleRow(
-                        label = "Log-Magnitude + ITD Interp",
-                        subtitle = "Interpolate magnitude & ITD separately (<0.3 dB comb)",
+                    PlainSwitchToggleRow(
+                        switchId = SwitchId.INTERP_MODE,
                         checked = values.magnitudeItdInterpEnabled,
+                        accent = accent,
                         onCheckedChange = onSetMagnitudeItdInterp
                     )
-                    TunerToggleRow(
-                        label = "Near-Field HRTF (< 1 m)",
-                        subtitle = "Parallax ITD, head-shadow ILD & proximity bass < 1 m",
+                    PlainSwitchToggleRow(
+                        switchId = SwitchId.NEAR_FIELD_HRTF,
                         checked = values.nearFieldHrtfEnabled,
+                        accent = accent,
                         onCheckedChange = onSetNearFieldHrtf
                     )
-                    TunerToggleRow(
-                        label = "Elevation Pinna Notch",
-                        subtitle = "Additive 4.5–9 kHz elevation-tracking pinna notch",
+                    PlainSwitchToggleRow(
+                        switchId = SwitchId.ELEVATION_NOTCH,
                         checked = values.pinnaNotchEnabled,
+                        accent = accent,
                         onCheckedChange = onSetPinnaNotch
                     )
-                    TunerToggleRow(
-                        label = "Elevation HF Tilt EQ",
-                        subtitle = "±2 dB @ 4 kHz vertical height reinforcement",
+                    PlainSwitchToggleRow(
+                        switchId = SwitchId.ELEVATION_EQ,
                         checked = values.elevationEqEnabled,
+                        accent = accent,
                         onCheckedChange = onSetElevationEq
                     )
-                    TunerToggleRow(
-                        label = "Front / Back Micro-Tilt",
-                        subtitle = "-1.5 dB @ 3 kHz rear-hemisphere head shadow",
+                    PlainSwitchToggleRow(
+                        switchId = SwitchId.FRONT_BACK_EQ,
                         checked = values.frontBackEqEnabled,
+                        accent = accent,
                         onCheckedChange = onSetFrontBackEq
                     )
                     ClayButton(
@@ -426,6 +432,34 @@ internal fun ProAcousticTunerCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlainTunerSliderRow(
+    switchId: SwitchId,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    accent: Color,
+    snapZeroThreshold: Float = 0f,
+    onValueChange: (Float) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        PlainSwitchTitleWithInfo(
+            switchId = switchId,
+            accent = accent,
+            trailingValue = valueLabel
+        )
+        ClaySlider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            enabled = enabled,
+            accentColor = accent,
+            snapZeroThreshold = snapZeroThreshold
+        )
     }
 }
 

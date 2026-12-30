@@ -1,3 +1,6 @@
+// Copyright (c) 2026 SniperOfTDM. All rights reserved.
+// See LICENSE at the repository root.
+
 package com.sniperoftdm.arbitalstar.ui.settings
 
 import androidx.compose.foundation.background
@@ -31,6 +34,8 @@ import com.sniperoftdm.arbitalstar.ui.common.ClaySlider
 import com.sniperoftdm.arbitalstar.ui.common.ClayToggleSwitch
 import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.common.SegmentedStackColumn
+import com.sniperoftdm.arbitalstar.ui.labels.PlainSwitchToggleRow
+import com.sniperoftdm.arbitalstar.ui.labels.SwitchId
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -248,100 +253,28 @@ fun SoundTuningCard(
     SegmentedStackColumn(
         items = listOf(
             {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Audio Normalization",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Auto-level quiet and loud tracks in real time before output limiting.",
-                            color = Color(0xFFA6A3B4),
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
-                    ClayToggleSwitch(
-                        checked = normalizationEnabled,
-                        onCheckedChange = onNormalizationChange,
-                        contentDescription = "Toggle audio normalization"
-                    )
-                }
+                PlainSwitchToggleRow(
+                    switchId = SwitchId.LUFS_NORMALIZER,
+                    checked = normalizationEnabled,
+                    accent = accent,
+                    onCheckedChange = onNormalizationChange
+                )
             },
             {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Audio Glaze Smoother",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Soft-knee transient glaze & sub-block spatial slewing to eliminate heavy-bass jitter.",
-                            color = Color(0xFFA6A3B4),
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
-                    ClayToggleSwitch(
-                        checked = audioGlazeEnabled,
-                        onCheckedChange = onAudioGlazeChange,
-                        contentDescription = "Toggle Audio Glaze smoother"
-                    )
-                }
+                PlainSwitchToggleRow(
+                    switchId = SwitchId.LIMITER_TRUE_PEAK,
+                    checked = audioGlazeEnabled,
+                    accent = accent,
+                    onCheckedChange = onAudioGlazeChange
+                )
             },
             {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Gapless Playback",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Pre-decodes the next track into a standby ring buffer for zero-gap transitions.",
-                            color = Color(0xFFA6A3B4),
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
-                    ClayToggleSwitch(
-                        checked = gaplessPlaybackEnabled,
-                        onCheckedChange = onGaplessPlaybackChange,
-                        contentDescription = "Toggle gapless playback"
-                    )
-                }
+                PlainSwitchToggleRow(
+                    switchId = SwitchId.GAPLESS,
+                    checked = gaplessPlaybackEnabled,
+                    accent = accent,
+                    onCheckedChange = onGaplessPlaybackChange
+                )
             },
             {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -385,100 +318,28 @@ fun SoundTuningCard(
                 }
             },
             {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "ISO 226 Dynamic Loudness",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Low-level equal-loudness bass (<100 Hz) & air (>4 kHz) compensation.",
-                            color = Color(0xFFA6A3B4),
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
-                    ClayToggleSwitch(
-                        checked = dynamicLoudnessEnabled,
-                        onCheckedChange = { onDynamicLoudnessChange?.invoke(it) },
-                        contentDescription = "Toggle ISO 226 dynamic loudness"
-                    )
-                }
+                PlainSwitchToggleRow(
+                    switchId = SwitchId.DYNAMIC_LOUDNESS,
+                    checked = dynamicLoudnessEnabled,
+                    accent = accent,
+                    onCheckedChange = { onDynamicLoudnessChange?.invoke(it) }
+                )
             },
             {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Dynamic EQ Band (3 kHz)",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Dynamically tames harsh upper-mid peaks above -18 dBFS.",
-                            color = Color(0xFFA6A3B4),
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
-                    ClayToggleSwitch(
-                        checked = dynamicEqEnabled,
-                        onCheckedChange = { onDynamicEqChange?.invoke(it) },
-                        contentDescription = "Toggle dynamic EQ band"
-                    )
-                }
+                PlainSwitchToggleRow(
+                    switchId = SwitchId.DYNAMIC_EQ,
+                    checked = dynamicEqEnabled,
+                    accent = accent,
+                    onCheckedChange = { onDynamicEqChange?.invoke(it) }
+                )
             },
             {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Formant-Preserving WSOLA",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Changes tempo (0.5x–2.0x) without altering vocal pitch (no chipmunk effect).",
-                            color = Color(0xFFA6A3B4),
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
-                    ClayToggleSwitch(
-                        checked = wsolaVarispeedEnabled,
-                        onCheckedChange = { onWsolaVarispeedChange?.invoke(it) },
-                        contentDescription = "Toggle WSOLA formant-preserving varispeed"
-                    )
-                }
+                PlainSwitchToggleRow(
+                    switchId = SwitchId.WSOLA,
+                    checked = wsolaVarispeedEnabled,
+                    accent = accent,
+                    onCheckedChange = { onWsolaVarispeedChange?.invoke(it) }
+                )
             },
             {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -511,36 +372,12 @@ fun SoundTuningCard(
                 }
             },
             {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Long HRTF Pack Crossfade (120 ms)",
-                            color = GlassClayTokens.TextPrimary,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Uses 120 ms ITD-aligned crossfade for A/B head swaps (OFF = 24 ms).",
-                            color = Color(0xFFA6A3B4),
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp
-                        )
-                    }
-                    ClayToggleSwitch(
-                        checked = hrtfLongCrossfadeEnabled,
-                        onCheckedChange = { onHrtfLongCrossfadeChange?.invoke(it) },
-                        contentDescription = "Toggle 120 ms HRTF pack crossfade"
-                    )
-                }
+                PlainSwitchToggleRow(
+                    switchId = SwitchId.PACK_CROSSFADE,
+                    checked = hrtfLongCrossfadeEnabled,
+                    accent = accent,
+                    onCheckedChange = { onHrtfLongCrossfadeChange?.invoke(it) }
+                )
             }
         )
     )

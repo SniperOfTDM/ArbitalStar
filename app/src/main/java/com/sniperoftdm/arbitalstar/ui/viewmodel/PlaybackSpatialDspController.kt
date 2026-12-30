@@ -1,3 +1,6 @@
+// Copyright (c) 2026 SniperOfTDM. All rights reserved.
+// See LICENSE at the repository root.
+
 package com.sniperoftdm.arbitalstar.ui.viewmodel
 
 import com.sniperoftdm.arbitalstar.app.AppSettingsStore
@@ -20,6 +23,8 @@ import com.sniperoftdm.arbitalstar.engine.SphericalPosition
 import com.sniperoftdm.arbitalstar.engine.TransitionProfile
 import com.sniperoftdm.arbitalstar.queue.QueueItem
 import com.sniperoftdm.arbitalstar.queue.QueueManager
+import com.sniperoftdm.arbitalstar.spatial.presets.PresetMotionMode
+import com.sniperoftdm.arbitalstar.spatial.presets.SpatialPreset
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
@@ -520,5 +525,69 @@ internal class PlaybackSpatialDspController(
         setAudioBalance(0f)
         setPlaybackSpeed(1f)
         setNormalizationEnabled(false)
+    }
+
+    fun applySpatialPreset(preset: SpatialPreset) {
+        settingsStore.setActiveSpatialPresetId(preset.id)
+        if (!preset.roomEnabled || preset.dryWetRatio <= 0.005f) {
+            setSpatialRoomMode(SpatialRoomMode.DRY)
+            setRoomDryWetRatio(0f)
+            setRoomRt60Sec(0.2f)
+        } else {
+            val mode = if (preset.rt60Seconds >= 1.6f) SpatialRoomMode.HALL else SpatialRoomMode.STUDIO
+            setSpatialRoomMode(mode)
+            setRoomRt60Sec(preset.rt60Seconds.coerceIn(0.2f, 8.0f))
+            setRoomSizeMeters(preset.roomSizeMeters.coerceIn(2.0f, 40.0f))
+            setRoomMixTimeMs(preset.mixTimeMs.coerceIn(10f, 120f))
+            setWallDamping3Band(preset.wallDampingLow, preset.wallDampingMid, preset.wallDampingHigh)
+            setRoomDryWetRatio(preset.dryWetRatio.coerceIn(0f, 1f))
+            setRoomAirAbsorption(preset.airAbsorption.coerceIn(0f, 1f))
+        }
+        setNormalizationEnabled(preset.lufsNormalizationEnabled)
+        setTargetLufs(preset.lufsTarget)
+        setAudioGlazeEnabled(preset.limiterEnabled)
+        setDynamicLoudnessEnabled(preset.dynamicLoudnessEnabled)
+        setStereoSpreadDeg(preset.stereoSpreadDeg)
+        setBassAnchorEnabled(preset.bassAnchorEnabled)
+        setNearFieldHrtfEnabled(preset.nearFieldEnabled)
+        setPinnaNotchEnabled(preset.elevationNotchEnabled)
+        if (preset.motionMode == PresetMotionMode.OFF) {
+            spatialEngine.stopAlgorithmicPath()
+        } else if (preset.motionMode == PresetMotionMode.ORBIT) {
+            spatialEngine.setEnabled(true)
+            val steps = 36
+            val cycleSec = if (preset.motionSpeedDegPerSec > 0.5f) 360f / preset.motionSpeedDegPerSec else 12f
+            val stepMs = ((cycleSec * 1000f) / steps).toLong().coerceAtLeast(36L)
+            val bobAmp = preset.elevationBobAmplitudeDeg
+            val keyframes = (0 until steps).map { idx ->
+                val frac = idx.toFloat() / steps.toFloat()
+                val az = frac * 360f
+                val el = (sin(frac * 2.0 * PI) * bobAmp).toFloat()
+                SpatialKeyframe(
+                    position = SphericalPosition(az, el, 1.6f).toCartesian(),
+                    durationMs = stepMs,
+                    transitionProfile = TransitionProfile.GLIDE
+                )
+            }
+            spatialEngine.startAlgorithmicPath(
+                SpatialPath(
+                    keyframes = keyframes,
+                    loopBehavior = LoopBehavior.LOOP,
+                    name = preset.name,
+                    config = GeneratorConfig(
+                        seed = 8L,
+                        stepCount = steps,
+                        positionMode = PositionMode.FREE_RANGE,
+                        transitionProfile = TransitionProfile.GLIDE,
+                        speedMultiplier = 1.0f
+                    )
+                )
+            )
+        }
+    }
+
+    fun saveCustomSpatialPreset(preset: SpatialPreset) {
+        settingsStore.saveCustomSpatialPreset(preset)
+        applySpatialPreset(preset)
     }
 }
