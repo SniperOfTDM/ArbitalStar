@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../dsp/WsolaTimeStretcher.h"
 #include "AudioResampler.h"
 #include "RingAudioBuffer.h"
 #include <atomic>
@@ -21,6 +22,10 @@ public:
     void start();
     void stop();
     void seekTo(int64_t positionMs);
+    void setWsolaParams(bool enabled, float tempoRatio) {
+        mWsolaEnabled.store(enabled, std::memory_order_relaxed);
+        mWsolaTempo.store(std::clamp(tempoRatio, 0.5f, 2.0f), std::memory_order_relaxed);
+    }
 
     // Output sample rate delivered into RingAudioBuffer (48 kHz DSP domain after producer SRC)
     int getSampleRate() const { return mTargetOutputSampleRate; }
@@ -55,6 +60,8 @@ private:
     std::atomic<bool> mFinished{false};
     std::atomic<uint64_t> mDecodedFrames{0};
     std::atomic<bool> mHadDecodeError{false};
+    std::atomic<bool> mWsolaEnabled{false};
+    std::atomic<float> mWsolaTempo{1.0f};
 
     AMediaExtractor* mExtractor{nullptr};
     AMediaCodec* mCodec{nullptr};

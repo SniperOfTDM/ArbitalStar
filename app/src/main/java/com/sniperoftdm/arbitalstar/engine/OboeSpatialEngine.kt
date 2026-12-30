@@ -653,8 +653,28 @@ class OboeSpatialEngine(
         }
     }
 
+    override fun setTargetLufs(targetLufs: Float) {
+        if (!released && initialized) bridge.setTargetLufs(targetLufs)
+    }
+
+    override fun setDynamicLoudnessEnabled(enabled: Boolean) {
+        if (!released && initialized) bridge.setDynamicLoudnessEnabled(enabled)
+    }
+
+    override fun setDynamicEqEnabled(enabled: Boolean) {
+        if (!released && initialized) bridge.setDynamicEqEnabled(enabled)
+    }
+
+    override fun setDynamicEqParams(freqHz: Float, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float, q: Float) {
+        if (!released && initialized) bridge.setDynamicEqParams(freqHz, thresholdDb, ratio, attackMs, releaseMs, q)
+    }
+
+    override fun setVarispeedMode(mode: Int) {
+        if (!released && initialized) bridge.setVarispeedMode(mode)
+    }
+
     override fun getDspTelemetry(): FloatArray =
-        if (released || !initialized) FloatArray(23) else bridge.getDspTelemetry()
+        if (released || !initialized) FloatArray(26) else bridge.getDspTelemetry()
 
     override fun startAlgorithmicPath(path: SpatialPath) {
         stopAlgorithmicPath()

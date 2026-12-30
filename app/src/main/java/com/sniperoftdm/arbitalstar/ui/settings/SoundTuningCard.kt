@@ -51,7 +51,16 @@ fun SoundTuningCard(
     onGaplessPlaybackChange: (Boolean) -> Unit,
     onApplySlowedAnd8D: () -> Unit,
     onReset: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    targetLufs: Float = -16f,
+    dynamicLoudnessEnabled: Boolean = false,
+    dynamicEqEnabled: Boolean = false,
+    wsolaVarispeedEnabled: Boolean = false,
+    loudnessTelemetry: FloatArray? = null,
+    onTargetLufsChange: ((Float) -> Unit)? = null,
+    onDynamicLoudnessChange: ((Boolean) -> Unit)? = null,
+    onDynamicEqChange: ((Boolean) -> Unit)? = null,
+    onWsolaVarispeedChange: ((Boolean) -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val isModified = abs(playbackSpeed - 1f) > 0.01f || abs(audioBalance) > 0.02f || normalizationEnabled
@@ -327,6 +336,143 @@ fun SoundTuningCard(
                         checked = gaplessPlaybackEnabled,
                         onCheckedChange = onGaplessPlaybackChange,
                         contentDescription = "Toggle gapless playback"
+                    )
+                }
+            },
+            {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "BS.1770-4 Target Loudness",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "${targetLufs.roundToInt()} LUFS",
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (loudnessTelemetry != null && loudnessTelemetry.size >= 26) {
+                        val intLufs = loudnessTelemetry[23]
+                        val tpDb = loudnessTelemetry[24]
+                        val lra = loudnessTelemetry[25]
+                        Text(
+                            text = "Meter: %.1f LUFS · TP %.1f dBTP · LRA %.1f LU".format(intLufs, tpDb, lra),
+                            color = Color(0xFFA6A3B4),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    ClaySlider(
+                        value = targetLufs,
+                        onValueChange = { onTargetLufsChange?.invoke(it) },
+                        valueRange = -30f..0f,
+                        enabled = onTargetLufsChange != null,
+                        accentColor = accent
+                    )
+                }
+            },
+            {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "ISO 226 Dynamic Loudness",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Low-level equal-loudness bass (<100 Hz) & air (>4 kHz) compensation.",
+                            color = Color(0xFFA6A3B4),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    ClayToggleSwitch(
+                        checked = dynamicLoudnessEnabled,
+                        onCheckedChange = { onDynamicLoudnessChange?.invoke(it) },
+                        contentDescription = "Toggle ISO 226 dynamic loudness"
+                    )
+                }
+            },
+            {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Dynamic EQ Band (3 kHz)",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Dynamically tames harsh upper-mid peaks above -18 dBFS.",
+                            color = Color(0xFFA6A3B4),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    ClayToggleSwitch(
+                        checked = dynamicEqEnabled,
+                        onCheckedChange = { onDynamicEqChange?.invoke(it) },
+                        contentDescription = "Toggle dynamic EQ band"
+                    )
+                }
+            },
+            {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Formant-Preserving WSOLA",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Changes tempo (0.5x–2.0x) without altering vocal pitch (no chipmunk effect).",
+                            color = Color(0xFFA6A3B4),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    ClayToggleSwitch(
+                        checked = wsolaVarispeedEnabled,
+                        onCheckedChange = { onWsolaVarispeedChange?.invoke(it) },
+                        contentDescription = "Toggle WSOLA formant-preserving varispeed"
                     )
                 }
             }

@@ -306,3 +306,28 @@ add_executable(test_sensor_age_prediction
 )
 target_include_directories(test_sensor_age_prediction PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
 add_test(NAME test_sensor_age_prediction COMMAND test_sensor_age_prediction)
+
+# Q7 Stage 4: True-peak lookahead limiter, ITU-R BS.1770-4 LUFS, ISO 226 dynamic loudness/EQ, WSOLA stretch
+add_executable(test_true_peak_limiter
+    test_true_peak_limiter.cpp
+)
+target_include_directories(test_true_peak_limiter PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/dynamics")
+add_test(NAME test_true_peak_limiter COMMAND test_true_peak_limiter)
+
+add_executable(test_lufs_measurement
+    test_lufs_measurement.cpp
+)
+target_include_directories(test_lufs_measurement PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/dynamics")
+add_test(NAME test_lufs_measurement COMMAND test_lufs_measurement)
+
+add_executable(test_dynamic_loudness
+    test_dynamic_loudness.cpp
+)
+target_include_directories(test_dynamic_loudness PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq")
+add_test(NAME test_dynamic_loudness COMMAND test_dynamic_loudness)
+
+add_executable(test_wsola_stretch
+    test_wsola_stretch.cpp
+)
+target_include_directories(test_wsola_stretch PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp")
+add_test(NAME test_wsola_stretch COMMAND test_wsola_stretch)

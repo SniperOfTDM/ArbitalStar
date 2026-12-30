@@ -106,7 +106,12 @@ interface SpatialEngine {
     fun setMagnetometerDriftCorrectionEnabled(enabled: Boolean) = Unit
     fun submitMagnetometerQuaternion(qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) = Unit
     fun setSensorAgeHorizonCapEnabled(enabled: Boolean) = Unit
-    fun getDspTelemetry(): FloatArray = FloatArray(23)
+    fun setTargetLufs(targetLufs: Float) = Unit
+    fun setDynamicLoudnessEnabled(enabled: Boolean) = Unit
+    fun setDynamicEqEnabled(enabled: Boolean) = Unit
+    fun setDynamicEqParams(freqHz: Float, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float, q: Float) = Unit
+    fun setVarispeedMode(mode: Int) = Unit
+    fun getDspTelemetry(): FloatArray = FloatArray(26)
 
     fun startAlgorithmicPath(path: SpatialPath)
     fun stopAlgorithmicPath()

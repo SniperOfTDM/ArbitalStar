@@ -695,7 +695,7 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getVisualizationMetr
 JNIEXPORT jfloatArray JNICALL
 Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getDspTelemetry(JNIEnv* env, jobject) {
     JNI_TRY
-    constexpr jsize kTelemetryLen = 23;
+    constexpr jsize kTelemetryLen = 26;
     jfloatArray result = env->NewFloatArray(kTelemetryLen);
     if (clearPendingJniException(env) || !result) {
         return nullptr;
@@ -727,6 +727,9 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_getDspTelemetry(JNIE
         out[20] = t.headPredictionHorizonMs;
         out[21] = t.headPredictionActive ? 1.0f : 0.0f;
         out[22] = t.headMagnetometerCorrectionDeg;
+        out[23] = t.loudnessIntegratedLufs;
+        out[24] = t.loudnessTruePeakDbtp;
+        out[25] = t.loudnessLraLu;
     }
     env->SetFloatArrayRegion(result, 0, kTelemetryLen, out);
     if (clearPendingJniException(env)) {
@@ -822,6 +825,44 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setSensorAgeHorizonC
         player->getSpatializerNode()->setSensorAgeHorizonCapEnabled(enabled == JNI_TRUE);
     }
     JNI_CATCH_VOID("setSensorAgeHorizonCapEnabled")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setTargetLufs(JNIEnv*, jobject, jfloat targetLufs) {
+    JNI_TRY
+    if (auto player = acquirePlayer()) player->setTargetLufs(targetLufs);
+    JNI_CATCH_VOID("setTargetLufs")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setDynamicLoudnessEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    if (auto player = acquirePlayer()) player->setDynamicLoudnessEnabled(enabled == JNI_TRUE);
+    JNI_CATCH_VOID("setDynamicLoudnessEnabled")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setDynamicEqEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    if (auto player = acquirePlayer()) player->setDynamicEqEnabled(enabled == JNI_TRUE);
+    JNI_CATCH_VOID("setDynamicEqEnabled")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setDynamicEqParams(
+        JNIEnv*, jobject, jfloat freqHz, jfloat thresholdDb, jfloat ratio, jfloat attackMs, jfloat releaseMs, jfloat q) {
+    JNI_TRY
+    if (auto player = acquirePlayer()) {
+        player->setDynamicEqParams(freqHz, thresholdDb, ratio, attackMs, releaseMs, q);
+    }
+    JNI_CATCH_VOID("setDynamicEqParams")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setVarispeedMode(JNIEnv*, jobject, jint mode) {
+    JNI_TRY
+    if (auto player = acquirePlayer()) player->setVarispeedMode(mode);
+    JNI_CATCH_VOID("setVarispeedMode")
 }
 
 } // extern "C"

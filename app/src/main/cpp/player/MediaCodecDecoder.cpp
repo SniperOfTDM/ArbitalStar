@@ -158,7 +158,11 @@ void MediaCodecDecoder::decodeLoop() {
 
     std::vector<float> stereoBuf;
     std::vector<float> resampledBuf;
+    std::vector<float> wsolaBuf;
     AudioResampler resampler;
+    WsolaTimeStretcher wsola;
+    wsola.configure(mTargetOutputSampleRate);
+    bool lastWsolaOn = false;
     int configuredSrcSr = mSampleRate.load(std::memory_order_acquire);
     resampler.configure(configuredSrcSr > 0 ? configuredSrcSr : 48000, mTargetOutputSampleRate);
     int consecutiveErrors = 0;
@@ -173,6 +177,7 @@ void MediaCodecDecoder::decodeLoop() {
             AMediaExtractor_seekTo(mExtractor, targetMs * 1000, AMEDIAEXTRACTOR_SEEK_CLOSEST_SYNC);
             AMediaCodec_flush(mCodec);
             resampler.reset();
+            wsola.reset();
             mOutputBuffer->clear();
             mSawInputEOS = false;
             mSawOutputEOS = false;
@@ -317,6 +322,19 @@ void MediaCodecDecoder::decodeLoop() {
                         resampler.process(stereoBuf.data(), static_cast<size_t>(numFrames), resampledBuf);
                         writePtr = resampledBuf.data();
                         framesToWrite = resampledBuf.size() / 2;
+                    }
+
+                    // Q7 Stage 4.4: Optional producer-thread formant-preserving WSOLA time-stretch
+                    const bool wsolaOn = mWsolaEnabled.load(std::memory_order_relaxed);
+                    const float wsolaTempo = mWsolaTempo.load(std::memory_order_relaxed);
+                    if (wsolaOn != lastWsolaOn) {
+                        wsola.reset();
+                        lastWsolaOn = wsolaOn;
+                    }
+                    if (wsolaOn && std::fabs(wsolaTempo - 1.0f) > 1e-3f && framesToWrite > 0) {
+                        wsola.pushAndProcessStereo(writePtr, static_cast<int>(framesToWrite), wsolaTempo, wsolaBuf);
+                        writePtr = wsolaBuf.data();
+                        framesToWrite = wsolaBuf.size() / 2;
                     }
 
                     size_t written = 0;

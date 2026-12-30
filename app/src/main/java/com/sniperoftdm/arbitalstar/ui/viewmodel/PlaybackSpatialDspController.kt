@@ -84,6 +84,10 @@ internal class PlaybackSpatialDspController(
         spatialEngine.setPinnaNotchEnabled(initialSettings.pinnaNotchEnabled)
         spatialEngine.setElevationEqEnabled(initialSettings.elevationEqEnabled)
         spatialEngine.setFrontBackEqEnabled(initialSettings.frontBackEqEnabled)
+        spatialEngine.setTargetLufs(initialSettings.targetLufs)
+        spatialEngine.setDynamicLoudnessEnabled(initialSettings.dynamicLoudnessEnabled)
+        spatialEngine.setDynamicEqEnabled(initialSettings.dynamicEqEnabled)
+        spatialEngine.setVarispeedMode(if (initialSettings.wsolaVarispeedEnabled) 1 else 0)
         spatialEngine.setBassAnchorEnabled(initialSettings.bassAnchorEnabled)
         spatialEngine.setEqEnabled(initialSettings.eqEnabled)
         initialSettings.eqBandGainsDb.forEachIndexed { idx, gain ->
@@ -254,6 +258,29 @@ internal class PlaybackSpatialDspController(
 
     fun auditExternalHrtfPack(path: String): FloatArray = spatialEngine.auditExternalHrtfPack(path)
     fun normalizeActiveHrtfDiffuseFieldEq(): Boolean = spatialEngine.normalizeActiveHrtfDiffuseFieldEq()
+
+    fun setTargetLufs(targetLufs: Float) {
+        val clamped = targetLufs.coerceIn(-30f, 0f)
+        settingsStore.setTargetLufs(clamped)
+        spatialEngine.setTargetLufs(clamped)
+    }
+
+    fun setDynamicLoudnessEnabled(enabled: Boolean) {
+        settingsStore.setDynamicLoudnessEnabled(enabled)
+        spatialEngine.setDynamicLoudnessEnabled(enabled)
+    }
+
+    fun setDynamicEqEnabled(enabled: Boolean) {
+        settingsStore.setDynamicEqEnabled(enabled)
+        spatialEngine.setDynamicEqEnabled(enabled)
+    }
+
+    fun setWsolaVarispeedEnabled(enabled: Boolean) {
+        settingsStore.setWsolaVarispeedEnabled(enabled)
+        spatialEngine.setVarispeedMode(if (enabled) 1 else 0)
+    }
+
+    fun getDspTelemetry(): FloatArray = spatialEngine.getDspTelemetry()
 
     fun setBassAnchorEnabled(enabled: Boolean) {
         settingsStore.setBassAnchorEnabled(enabled)

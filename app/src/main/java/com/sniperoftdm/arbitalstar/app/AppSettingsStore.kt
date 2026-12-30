@@ -185,6 +185,10 @@ data class AppSettings(
     val pinnaNotchEnabled: Boolean = false,
     val elevationEqEnabled: Boolean = false,
     val frontBackEqEnabled: Boolean = false,
+    val targetLufs: Float = -16f,
+    val dynamicLoudnessEnabled: Boolean = false,
+    val dynamicEqEnabled: Boolean = false,
+    val wsolaVarispeedEnabled: Boolean = false,
     val bassAnchorEnabled: Boolean = false,
     val eqEnabled: Boolean = false,
     val eqBandGainsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
@@ -574,6 +578,27 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(frontBackEqEnabled = enabled)
     }
 
+    fun setTargetLufs(targetLufs: Float) {
+        val clamped = targetLufs.coerceIn(-30f, 0f)
+        prefs.edit().putFloat(KEY_TARGET_LUFS, clamped).commitAtomic()
+        _settings.value = _settings.value.copy(targetLufs = clamped)
+    }
+
+    fun setDynamicLoudnessEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DYNAMIC_LOUDNESS, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(dynamicLoudnessEnabled = enabled)
+    }
+
+    fun setDynamicEqEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DYNAMIC_EQ, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(dynamicEqEnabled = enabled)
+    }
+
+    fun setWsolaVarispeedEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WSOLA_VARISPEED, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(wsolaVarispeedEnabled = enabled)
+    }
+
     fun setBassAnchorEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BASS_ANCHOR, enabled).commitAtomic()
         _settings.value = _settings.value.copy(bassAnchorEnabled = enabled)
@@ -807,6 +832,10 @@ class AppSettingsStore(context: Context) {
         val pinnaNotchEnabled = safeBoolean(KEY_PINNA_NOTCH, false)
         val elevationEqEnabled = safeBoolean(KEY_ELEVATION_EQ, false)
         val frontBackEqEnabled = safeBoolean(KEY_FRONT_BACK_EQ, false)
+        val targetLufs = safeFloat(KEY_TARGET_LUFS, -16f).coerceIn(-30f, 0f)
+        val dynamicLoudnessEnabled = safeBoolean(KEY_DYNAMIC_LOUDNESS, false)
+        val dynamicEqEnabled = safeBoolean(KEY_DYNAMIC_EQ, false)
+        val wsolaVarispeedEnabled = safeBoolean(KEY_WSOLA_VARISPEED, false)
         val bassAnchorEnabled = safeBoolean(KEY_BASS_ANCHOR, false)
         val eqEnabled = safeBoolean(KEY_EQ_ENABLED, false)
         val eqBandGainsDb = run {
@@ -885,6 +914,10 @@ class AppSettingsStore(context: Context) {
             pinnaNotchEnabled = pinnaNotchEnabled,
             elevationEqEnabled = elevationEqEnabled,
             frontBackEqEnabled = frontBackEqEnabled,
+            targetLufs = targetLufs,
+            dynamicLoudnessEnabled = dynamicLoudnessEnabled,
+            dynamicEqEnabled = dynamicEqEnabled,
+            wsolaVarispeedEnabled = wsolaVarispeedEnabled,
             bassAnchorEnabled = bassAnchorEnabled,
             eqEnabled = eqEnabled,
             eqBandGainsDb = eqBandGainsDb,
@@ -947,6 +980,10 @@ class AppSettingsStore(context: Context) {
         private const val KEY_PINNA_NOTCH = "spatial_pinna_notch_q7"
         private const val KEY_ELEVATION_EQ = "spatial_elevation_eq_q7"
         private const val KEY_FRONT_BACK_EQ = "spatial_front_back_eq_q7"
+        private const val KEY_TARGET_LUFS = "audio_target_lufs_q7"
+        private const val KEY_DYNAMIC_LOUDNESS = "audio_dynamic_loudness_q7"
+        private const val KEY_DYNAMIC_EQ = "audio_dynamic_eq_q7"
+        private const val KEY_WSOLA_VARISPEED = "audio_wsola_varispeed_q7"
         private const val KEY_BASS_ANCHOR = "spatial_bass_anchor"
         private const val KEY_EQ_ENABLED = "eq_enabled"
         private const val KEY_EQ_BAND_GAINS = "eq_band_gains_db"

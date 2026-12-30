@@ -114,6 +114,11 @@ class NativeSpatialEngine {
     external fun setMagnetometerDriftCorrectionEnabled(enabled: Boolean)
     external fun submitMagnetometerQuaternion(qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long)
     external fun setSensorAgeHorizonCapEnabled(enabled: Boolean)
+    external fun setTargetLufs(targetLufs: Float)
+    external fun setDynamicLoudnessEnabled(enabled: Boolean)
+    external fun setDynamicEqEnabled(enabled: Boolean)
+    external fun setDynamicEqParams(freqHz: Float, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float, q: Float)
+    external fun setVarispeedMode(mode: Int)
 }
 
 /**
@@ -191,6 +196,11 @@ interface SpatialBridge {
     fun setMagnetometerDriftCorrectionEnabled(enabled: Boolean) = Unit
     fun submitMagnetometerQuaternion(qx: Float, qy: Float, qz: Float, qw: Float, timestampNs: Long) = Unit
     fun setSensorAgeHorizonCapEnabled(enabled: Boolean) = Unit
+    fun setTargetLufs(targetLufs: Float) = Unit
+    fun setDynamicLoudnessEnabled(enabled: Boolean) = Unit
+    fun setDynamicEqEnabled(enabled: Boolean) = Unit
+    fun setDynamicEqParams(freqHz: Float, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float, q: Float) = Unit
+    fun setVarispeedMode(mode: Int) = Unit
 }
 
 class OboeNativeSpatialBridge(
@@ -294,7 +304,7 @@ class OboeNativeSpatialBridge(
     override fun getVisualizationMetrics(): FloatArray =
         callNative(floatArrayOf(0f, 0f, -1f, 0f, 0f)) { native.getVisualizationMetrics() }
     override fun getDspTelemetry(): FloatArray =
-        callNative(FloatArray(23)) { native.getDspTelemetry() }
+        callNative(FloatArray(26)) { native.getDspTelemetry() }
     override fun getOutputLatencyNs(): Long =
         callNative(0L) { native.getOutputLatencyNs() }
     override fun setNativeOutputSampleRate(sampleRate: Int) =
@@ -313,6 +323,16 @@ class OboeNativeSpatialBridge(
         runNative { native.submitMagnetometerQuaternion(qx, qy, qz, qw, timestampNs) }
     override fun setSensorAgeHorizonCapEnabled(enabled: Boolean) =
         runNative { native.setSensorAgeHorizonCapEnabled(enabled) }
+    override fun setTargetLufs(targetLufs: Float) =
+        runNative { native.setTargetLufs(targetLufs) }
+    override fun setDynamicLoudnessEnabled(enabled: Boolean) =
+        runNative { native.setDynamicLoudnessEnabled(enabled) }
+    override fun setDynamicEqEnabled(enabled: Boolean) =
+        runNative { native.setDynamicEqEnabled(enabled) }
+    override fun setDynamicEqParams(freqHz: Float, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float, q: Float) =
+        runNative { native.setDynamicEqParams(freqHz, thresholdDb, ratio, attackMs, releaseMs, q) }
+    override fun setVarispeedMode(mode: Int) =
+        runNative { native.setVarispeedMode(mode) }
 }
 
 class FakeSpatialBridge : SpatialBridge {
@@ -383,7 +403,7 @@ class FakeSpatialBridge : SpatialBridge {
         val p = position.get()
         return floatArrayOf(p[0], p[1], p[2], 0f, 0f)
     }
-    override fun getDspTelemetry(): FloatArray = FloatArray(23)
+    override fun getDspTelemetry(): FloatArray = FloatArray(26)
     override fun getOutputLatencyNs(): Long = 0L
     override fun setNativeOutputSampleRate(sampleRate: Int) = Unit
     override fun setHeadTrackingEnabled(enabled: Boolean) = Unit

@@ -228,6 +228,12 @@ OboeAudioPlayer::DspTelemetry OboeAudioPlayer::getDspTelemetry() const {
         t.headPredictionActive = ht.predictionEnabled;
         t.headMagnetometerCorrectionDeg = ht.magnetometerCorrectionDeg;
     }
+    if (mNormalizerNode) {
+        auto lt = mNormalizerNode->getLoudnessTelemetry();
+        t.loudnessIntegratedLufs = lt.integratedLufs;
+        t.loudnessTruePeakDbtp = lt.truePeakDbtp;
+        t.loudnessLraLu = lt.lraLu;
+    }
 
     const int64_t latNs = mOutputLatencyNs.load(std::memory_order_relaxed);
     t.outputLatencyNs = latNs;
@@ -253,6 +259,9 @@ OboeAudioPlayer::OboeAudioPlayer() {
     eqNode->setEnabled(false);
     mEqualizerNode = eqNode.get();
 
+    auto dynLoudNode = std::make_unique<DynamicLoudnessNode>();
+    mDynamicLoudnessNode = dynLoudNode.get();
+
     auto spatializerNode = std::make_unique<SpatializerNode>();
     mSpatializerNode = spatializerNode.get();
 
@@ -265,6 +274,7 @@ OboeAudioPlayer::OboeAudioPlayer() {
 
     mDspChain.addNode(std::move(gainNode));
     mDspChain.addNode(std::move(eqNode));
+    mDspChain.addNode(std::move(dynLoudNode));
     mDspChain.addNode(std::move(spatializerNode));
     mDspChain.addNode(std::move(normalizerNode));
     mDspChain.addNode(std::move(limiterNode));
@@ -441,6 +451,8 @@ bool OboeAudioPlayer::load(int fd, int64_t offset, int64_t length, int64_t start
     mGaplessSwitched.store(false, std::memory_order_release);
 
     auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mBuffers[0].get(), 48000);
+    decoder->setWsolaParams(mVarispeedMode.load(std::memory_order_relaxed) == 1,
+                            mPlaybackSpeed.load(std::memory_order_relaxed));
     if (!decoder->setupExtractorAndCodec(startPositionMs)) {
         return false;
     }
@@ -557,6 +569,8 @@ bool OboeAudioPlayer::preloadNext(int fd, int64_t offset, int64_t length) {
     mBuffers[standby]->reset();
 
     auto decoder = std::make_unique<MediaCodecDecoder>(fd, offset, length, mBuffers[standby].get(), 48000);
+    decoder->setWsolaParams(mVarispeedMode.load(std::memory_order_relaxed) == 1,
+                            mPlaybackSpeed.load(std::memory_order_relaxed));
     if (!decoder->setupExtractorAndCodec(0)) {
         mSlotState[standby].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
         return false;
@@ -782,11 +796,54 @@ void OboeAudioPlayer::setBalance(float balance) {
 void OboeAudioPlayer::setPlaybackSpeed(float speed) {
     float safe = std::isfinite(speed) ? std::clamp(speed, 0.5f, 2.0f) : 1.0f;
     mPlaybackSpeed.store(safe, std::memory_order_relaxed);
+    const bool wsolaOn = (mVarispeedMode.load(std::memory_order_relaxed) == 1);
+    for (int s = 0; s < 2; ++s) {
+        if (auto* dec = mLiveDecoders[s].load(std::memory_order_acquire)) {
+            dec->setWsolaParams(wsolaOn, safe);
+        }
+    }
+}
+
+void OboeAudioPlayer::setVarispeedMode(int mode) {
+    const int clamped = (mode == 1) ? 1 : 0;
+    mVarispeedMode.store(clamped, std::memory_order_relaxed);
+    const float spd = mPlaybackSpeed.load(std::memory_order_relaxed);
+    for (int s = 0; s < 2; ++s) {
+        if (auto* dec = mLiveDecoders[s].load(std::memory_order_acquire)) {
+            dec->setWsolaParams(clamped == 1, spd);
+        }
+    }
 }
 
 void OboeAudioPlayer::setNormalizationEnabled(bool enabled) {
     if (mNormalizerNode) {
         mNormalizerNode->setEnabled(enabled);
+    }
+}
+
+void OboeAudioPlayer::setTargetLufs(float targetLufs) {
+    if (mNormalizerNode) {
+        mNormalizerNode->setTargetLufs(targetLufs);
+    }
+}
+
+void OboeAudioPlayer::setDynamicLoudnessEnabled(bool enabled) {
+    if (mDynamicLoudnessNode) {
+        mDynamicLoudnessNode->setDynamicLoudnessEnabled(enabled);
+    }
+}
+
+void OboeAudioPlayer::setDynamicEqEnabled(bool enabled) {
+    if (mDynamicLoudnessNode) {
+        mDynamicLoudnessNode->setDynamicEqEnabled(enabled);
+    }
+}
+
+void OboeAudioPlayer::setDynamicEqParams(float freqHz, float thresholdDb, float ratio,
+                                         float attackMs, float releaseMs, float q) {
+    if (mDynamicLoudnessNode) {
+        DynamicLoudnessNode::DynamicEqParams p{freqHz, thresholdDb, ratio, attackMs, releaseMs, q};
+        mDynamicLoudnessNode->setDynamicEqParams(p);
     }
 }
 
@@ -935,7 +992,8 @@ void OboeAudioPlayer::renderAudioChunk(float* outData, int32_t numFrames, int32_
         mDecoderSampleRate.store(liveDecSr, std::memory_order_release);
     }
 
-    const float baseSpeed = std::clamp(mPlaybackSpeed.load(std::memory_order_relaxed), 0.5f, 2.0f);
+    const bool wsolaMode = (mVarispeedMode.load(std::memory_order_relaxed) == 1);
+    const float baseSpeed = wsolaMode ? 1.0f : std::clamp(mPlaybackSpeed.load(std::memory_order_relaxed), 0.5f, 2.0f);
     const float dopplerScale = mSpatializerNode ? mSpatializerNode->getDopplerScale() : 1.0f;
     const float speed = std::clamp(baseSpeed * dopplerScale, 0.5f, 2.0f);
     const int decSr = mDecoderSampleRate.load(std::memory_order_relaxed);

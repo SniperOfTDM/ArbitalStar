@@ -4,6 +4,7 @@
 #include "../dsp/dynamics/GainNode.h"
 #include "../dsp/dynamics/Limiter.h"
 #include "../dsp/dynamics/NormalizerNode.h"
+#include "../dsp/eq/DynamicLoudnessNode.h"
 #include "../dsp/eq/EqualizerNode.h"
 #include "../dsp/spatial/SpatializerNode.h"
 #include "MediaCodecDecoder.h"
@@ -34,7 +35,12 @@ public:
     void setVolume(float volume);
     void setBalance(float balance);
     void setPlaybackSpeed(float speed);
+    void setVarispeedMode(int mode); // 0 = simple_resample (default), 1 = wsola
     void setNormalizationEnabled(bool enabled);
+    void setTargetLufs(float targetLufs); // -30 .. 0 LUFS (default -16)
+    void setDynamicLoudnessEnabled(bool enabled);
+    void setDynamicEqEnabled(bool enabled);
+    void setDynamicEqParams(float freqHz, float thresholdDb, float ratio, float attackMs, float releaseMs, float q);
     void setAudioGlazeEnabled(bool enabled);
     void setEqEnabled(bool enabled);
     void setEqBandLevel(int bandIndex, float levelDb);
@@ -103,6 +109,9 @@ public:
         float headPredictionHorizonMs = 0.0f;
         bool headPredictionActive = false;
         float headMagnetometerCorrectionDeg = 0.0f;
+        float loudnessIntegratedLufs = -70.0f;
+        float loudnessTruePeakDbtp = -120.0f;
+        float loudnessLraLu = 0.0f;
     };
 
     DspTelemetry getDspTelemetry() const;
@@ -163,6 +172,7 @@ private:
     void closeAdpfSession();
     void updateStreamLatencyTelemetry();
     std::atomic<float> mPlaybackSpeed{1.0f};
+    std::atomic<int> mVarispeedMode{0}; // 0 = simple_resample, 1 = wsola
     std::atomic<bool> mResetResampler{false};
     std::atomic<bool> mResetDspState{false};
     std::atomic<bool> mGaplessEnabled{true};
@@ -188,6 +198,7 @@ private:
     DspChain mDspChain;
     GainNode* mGainNode = nullptr;
     EqualizerNode* mEqualizerNode = nullptr;
+    DynamicLoudnessNode* mDynamicLoudnessNode = nullptr;
     SpatializerNode* mSpatializerNode = nullptr;
     NormalizerNode* mNormalizerNode = nullptr;
     Limiter* mLimiterNode = nullptr;

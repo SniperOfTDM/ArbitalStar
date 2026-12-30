@@ -378,7 +378,16 @@ fun SettingsScreen(
                                 onAudioGlazeChange = { playbackViewModel.setAudioGlazeEnabled(it) },
                                 onGaplessPlaybackChange = { playbackViewModel.setGaplessPlaybackEnabled(it) },
                                 onApplySlowedAnd8D = { playbackViewModel.applySlowedAnd8D() },
-                                onReset = { playbackViewModel.resetSoundTuning() }
+                                onReset = { playbackViewModel.resetSoundTuning() },
+                                targetLufs = settings.targetLufs,
+                                dynamicLoudnessEnabled = settings.dynamicLoudnessEnabled,
+                                dynamicEqEnabled = settings.dynamicEqEnabled,
+                                wsolaVarispeedEnabled = settings.wsolaVarispeedEnabled,
+                                loudnessTelemetry = playbackViewModel.getDspTelemetry(),
+                                onTargetLufsChange = { playbackViewModel.setTargetLufs(it) },
+                                onDynamicLoudnessChange = { playbackViewModel.setDynamicLoudnessEnabled(it) },
+                                onDynamicEqChange = { playbackViewModel.setDynamicEqEnabled(it) },
+                                onWsolaVarispeedChange = { playbackViewModel.setWsolaVarispeedEnabled(it) }
                             )
                         }
 
