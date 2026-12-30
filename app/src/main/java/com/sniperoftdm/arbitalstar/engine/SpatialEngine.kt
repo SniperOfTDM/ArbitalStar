@@ -111,6 +111,8 @@ interface SpatialEngine {
     fun setDynamicEqEnabled(enabled: Boolean) = Unit
     fun setDynamicEqParams(freqHz: Float, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float, q: Float) = Unit
     fun setVarispeedMode(mode: Int) = Unit
+    fun setGaplessCrossfadeMs(crossfadeMs: Float) = Unit
+    fun setDatasetCrossfadeLongEnabled(enabled: Boolean) = Unit
     fun getDspTelemetry(): FloatArray = FloatArray(26)
 
     fun startAlgorithmicPath(path: SpatialPath)

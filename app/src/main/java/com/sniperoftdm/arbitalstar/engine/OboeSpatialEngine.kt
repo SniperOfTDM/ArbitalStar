@@ -673,6 +673,14 @@ class OboeSpatialEngine(
         if (!released && initialized) bridge.setVarispeedMode(mode)
     }
 
+    override fun setGaplessCrossfadeMs(crossfadeMs: Float) {
+        if (!released && initialized) bridge.setGaplessCrossfadeMs(crossfadeMs)
+    }
+
+    override fun setDatasetCrossfadeLongEnabled(enabled: Boolean) {
+        if (!released && initialized) bridge.setDatasetCrossfadeLongEnabled(enabled)
+    }
+
     override fun getDspTelemetry(): FloatArray =
         if (released || !initialized) FloatArray(26) else bridge.getDspTelemetry()
 

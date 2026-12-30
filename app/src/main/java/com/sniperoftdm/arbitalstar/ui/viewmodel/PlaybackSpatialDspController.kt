@@ -88,6 +88,8 @@ internal class PlaybackSpatialDspController(
         spatialEngine.setDynamicLoudnessEnabled(initialSettings.dynamicLoudnessEnabled)
         spatialEngine.setDynamicEqEnabled(initialSettings.dynamicEqEnabled)
         spatialEngine.setVarispeedMode(if (initialSettings.wsolaVarispeedEnabled) 1 else 0)
+        spatialEngine.setGaplessCrossfadeMs(initialSettings.gaplessCrossfadeMs)
+        spatialEngine.setDatasetCrossfadeLongEnabled(initialSettings.hrtfLongCrossfadeEnabled)
         spatialEngine.setBassAnchorEnabled(initialSettings.bassAnchorEnabled)
         spatialEngine.setEqEnabled(initialSettings.eqEnabled)
         initialSettings.eqBandGainsDb.forEachIndexed { idx, gain ->
@@ -278,6 +280,17 @@ internal class PlaybackSpatialDspController(
     fun setWsolaVarispeedEnabled(enabled: Boolean) {
         settingsStore.setWsolaVarispeedEnabled(enabled)
         spatialEngine.setVarispeedMode(if (enabled) 1 else 0)
+    }
+
+    fun setGaplessCrossfadeMs(ms: Float) {
+        val clamped = ms.coerceIn(0f, 200f)
+        settingsStore.setGaplessCrossfadeMs(clamped)
+        spatialEngine.setGaplessCrossfadeMs(clamped)
+    }
+
+    fun setHrtfLongCrossfadeEnabled(enabled: Boolean) {
+        settingsStore.setHrtfLongCrossfadeEnabled(enabled)
+        spatialEngine.setDatasetCrossfadeLongEnabled(enabled)
     }
 
     fun getDspTelemetry(): FloatArray = spatialEngine.getDspTelemetry()

@@ -240,11 +240,17 @@ bool HrirRenderWorker::readLatestTarget(TargetParams& outParams, uint64_t& outGe
 
 void HrirRenderWorker::renderImmediateOffAudioThread(const TargetParams& params) {
     std::lock_guard<std::mutex> serLock(mRenderSerializeMutex);
+    // Advance mLastRenderedGen to current mTargetGen so any older queued target cannot overwrite
+    // this newer synchronous dataset/config render when workerLoop wakes.
+    const uint64_t curTargetGen = mTargetGen.load(std::memory_order_acquire);
     renderIntoSlot(params, mSlots[mWorkerSlot], false);
     if (params.updateHrir) {
-        mSlots[mWorkerSlot].gen = mLastRenderedGen.load(std::memory_order_acquire);
+        mSlots[mWorkerSlot].gen = curTargetGen;
         mWorkerSlot = mMailboxSlot.exchange(mWorkerSlot, std::memory_order_acq_rel);
         mMailboxFresh.store(true, std::memory_order_release);
+    }
+    if (curTargetGen > mLastRenderedGen.load(std::memory_order_acquire)) {
+        mLastRenderedGen.store(curTargetGen, std::memory_order_release);
     }
 }
 
@@ -431,6 +437,59 @@ void HrirRenderWorker::renderIntoSlot(const TargetParams& params, HrirRenderSlot
         }
     }
 
+    // Q7 Stage 5.2: Phase/ITD-align incoming pack's HRIR to outgoing pack on dataset hot-swap
+    // so the 24 ms / 120 ms crossfade never produces mid-fade comb filtering from onset/ITD mismatch,
+    // and retain the common onset shift for the active dataset generation so subsequent direction
+    // updates remain phase-continuous without snapping back to an unaligned onset.
+    if (mHasPrevRender) {
+        const int maxLen = static_cast<int>(kMaxIrLength);
+        const int curLen = static_cast<int>(effTaps);
+        auto shiftSlotByLags = [&](float lagL, float lagR) {
+            float curLL[kMaxIrLength]{}, curLR[kMaxIrLength]{};
+            float curRL[kMaxIrLength]{}, curRR[kMaxIrLength]{};
+            for (int k = 0; k < curLen; ++k) {
+                curLL[k] = slot.revLL[maxLen - 1 - k];
+                curLR[k] = slot.revLR[maxLen - 1 - k];
+                curRL[k] = slot.revRL[maxLen - 1 - k];
+                curRR[k] = slot.revRR[maxLen - 1 - k];
+            }
+            auto shiftReversed = [&](const float* fwdSrc, std::array<float, kMaxIrLength>& revDst, float lag) {
+                for (int k = 0; k < curLen; ++k) {
+                    revDst[maxLen - 1 - k] = HrirInterpolator::sampleSinc8(fwdSrc, curLen, static_cast<float>(k) + lag);
+                }
+            };
+            if (std::fabs(lagL) > 0.05f && std::fabs(lagL) <= 64.0f) {
+                shiftReversed(curLL, slot.revLL, lagL);
+                shiftReversed(curRL, slot.revRL, lagL);
+            }
+            if (std::fabs(lagR) > 0.05f && std::fabs(lagR) <= 64.0f) {
+                shiftReversed(curLR, slot.revLR, lagR);
+                shiftReversed(curRR, slot.revRR, lagR);
+            }
+        };
+
+        if (params.isDatasetSwap != 0 && params.datasetGen != mAlignedDatasetGen) {
+            float prevL[kMaxIrLength]{}, prevR[kMaxIrLength]{};
+            float curLL[kMaxIrLength]{}, curRR[kMaxIrLength]{};
+            for (int k = 0; k < maxLen; ++k) {
+                prevL[k] = mPrevRenderLL[maxLen - 1 - k];
+                prevR[k] = mPrevRenderRR[maxLen - 1 - k];
+            }
+            for (int k = 0; k < curLen; ++k) {
+                curLL[k] = slot.revLL[maxLen - 1 - k];
+                curRR[k] = slot.revRR[maxLen - 1 - k];
+            }
+            const int cmpLen = std::min(maxLen, std::max(curLen, 256));
+            const float lagL = estimateFractionalLag(prevL, curLL, cmpLen, 64);
+            const float lagR = estimateFractionalLag(prevR, curRR, cmpLen, 64);
+            mAlignedCommonLag = std::clamp(0.5f * (lagL + lagR), -64.0f, 64.0f);
+            mAlignedDatasetGen = params.datasetGen;
+            shiftSlotByLags(lagL, lagR);
+        } else if (params.datasetGen == mAlignedDatasetGen && std::fabs(mAlignedCommonLag) > 0.05f) {
+            shiftSlotByLags(mAlignedCommonLag, mAlignedCommonLag);
+        }
+    }
+
     // Q2.8: Detect large HRIR jumps (||new - old||_2 / ||old||_2 > threshold) for 12 ms smooth fade
     uint8_t largeJump = 0;
     if (mHasPrevRender) {
@@ -559,6 +618,61 @@ void HrirRenderWorker::resetStats() {
     mTotalRenders.store(0, std::memory_order_relaxed);
     mTotalHrirCalls.store(0, std::memory_order_relaxed);
     mMaxComputeUs.store(0, std::memory_order_relaxed);
+}
+
+float HrirRenderWorker::estimateFractionalLag(const float* refIr, const float* targetIr, int len, int maxLag) {
+    if (!refIr || !targetIr || len <= 4) return 0.0f;
+    const int clampedMax = std::clamp(maxLag, 1, std::min(64, len - 2));
+    double corrs[129]{};
+    int bestIdx = clampedMax;
+    double bestVal = -1e30;
+    for (int lag = -clampedMax; lag <= clampedMax; ++lag) {
+        double c = 0.0;
+        const int iStart = std::max(0, -lag);
+        const int iEnd = std::min(len, len - lag);
+        for (int i = iStart; i < iEnd; ++i) {
+            c += static_cast<double>(refIr[i]) * static_cast<double>(targetIr[i + lag]);
+        }
+        const int idx = lag + clampedMax;
+        corrs[idx] = c;
+        if (c > bestVal) {
+            bestVal = c;
+            bestIdx = idx;
+        }
+    }
+    double fracLag = static_cast<double>(bestIdx - clampedMax);
+    if (bestIdx > 0 && bestIdx < clampedMax * 2) {
+        const double y0 = corrs[bestIdx - 1];
+        const double y1 = corrs[bestIdx];
+        const double y2 = corrs[bestIdx + 1];
+        const double denom = y0 - 2.0 * y1 + y2;
+        if (std::abs(denom) > 1e-12) {
+            const double delta = 0.5 * (y0 - y2) / denom;
+            if (std::abs(delta) <= 1.0) fracLag += delta;
+        }
+    }
+    return static_cast<float>(fracLag);
+}
+
+void HrirRenderWorker::alignHrirPairToReference(const float* refL, const float* refR, int refLen,
+                                                float* inOutL, float* inOutR, int len,
+                                                float* outLagL, float* outLagR) {
+    if (!refL || !refR || !inOutL || !inOutR || len <= 4 || refLen <= 4) return;
+    const int n = std::min(len, static_cast<int>(kMaxIrLength));
+    const int cmpLen = std::min(refLen, n);
+    const float lagL = estimateFractionalLag(refL, inOutL, cmpLen, 64);
+    const float lagR = estimateFractionalLag(refR, inOutR, cmpLen, 64);
+    if (outLagL) *outLagL = lagL;
+    if (outLagR) *outLagR = lagR;
+
+    float tmpL[kMaxIrLength]{};
+    float tmpR[kMaxIrLength]{};
+    std::memcpy(tmpL, inOutL, static_cast<size_t>(n) * sizeof(float));
+    std::memcpy(tmpR, inOutR, static_cast<size_t>(n) * sizeof(float));
+    for (int i = 0; i < n; ++i) {
+        inOutL[i] = HrirInterpolator::sampleSinc8(tmpL, n, static_cast<float>(i) + lagL);
+        inOutR[i] = HrirInterpolator::sampleSinc8(tmpR, n, static_cast<float>(i) + lagR);
+    }
 }
 
 } // namespace arbiter

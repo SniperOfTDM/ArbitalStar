@@ -387,7 +387,11 @@ fun SettingsScreen(
                                 onTargetLufsChange = { playbackViewModel.setTargetLufs(it) },
                                 onDynamicLoudnessChange = { playbackViewModel.setDynamicLoudnessEnabled(it) },
                                 onDynamicEqChange = { playbackViewModel.setDynamicEqEnabled(it) },
-                                onWsolaVarispeedChange = { playbackViewModel.setWsolaVarispeedEnabled(it) }
+                                onWsolaVarispeedChange = { playbackViewModel.setWsolaVarispeedEnabled(it) },
+                                gaplessCrossfadeMs = settings.gaplessCrossfadeMs,
+                                hrtfLongCrossfadeEnabled = settings.hrtfLongCrossfadeEnabled,
+                                onGaplessCrossfadeMsChange = { playbackViewModel.setGaplessCrossfadeMs(it) },
+                                onHrtfLongCrossfadeChange = { playbackViewModel.setHrtfLongCrossfadeEnabled(it) }
                             )
                         }
 

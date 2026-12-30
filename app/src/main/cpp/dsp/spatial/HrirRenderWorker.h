@@ -129,6 +129,12 @@ public:
     WorkerStats getStats() const;
     void resetStats();
 
+    // Q7 Stage 5.2: Worker-side common ITD / onset phase alignment for comb-free HRTF pack crossfades
+    static float estimateFractionalLag(const float* refIr, const float* targetIr, int len, int maxLag = 64);
+    static void alignHrirPairToReference(const float* refL, const float* refR, int refLen,
+                                         float* inOutL, float* inOutR, int len,
+                                         float* outLagL = nullptr, float* outLagR = nullptr);
+
 private:
     void workerLoop();
     void renderIntoSlot(const TargetParams& params, HrirRenderSlot& slot, bool countAsWorker);
@@ -158,6 +164,8 @@ private:
     std::array<float, kMaxIrLength> mPrevRenderLL{};
     std::array<float, kMaxIrLength> mPrevRenderRR{};
     bool mHasPrevRender = false;
+    uint32_t mAlignedDatasetGen = 0;
+    float mAlignedCommonLag = 0.0f;
 
     // Worker compute-time histogram (10 us buckets, 0..2550+ us)
     static constexpr int kHistBuckets = 256;

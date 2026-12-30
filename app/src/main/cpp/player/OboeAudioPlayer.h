@@ -7,6 +7,7 @@
 #include "../dsp/eq/DynamicLoudnessNode.h"
 #include "../dsp/eq/EqualizerNode.h"
 #include "../dsp/spatial/SpatializerNode.h"
+#include "GaplessCrossfader.h"
 #include "MediaCodecDecoder.h"
 #include "RingAudioBuffer.h"
 #include <atomic>
@@ -27,6 +28,7 @@ public:
     bool preloadNext(int fd, int64_t offset, int64_t length);
     void clearPreloadedNext();
     void setGaplessEnabled(bool enabled);
+    void setGaplessCrossfadeMs(float crossfadeMs); // 0 .. 200 ms (default 5 ms; 0 = pure gapless)
     bool consumeGaplessTransition();
     void start();
     void pause();
@@ -194,6 +196,7 @@ private:
 
     std::unique_ptr<RingAudioBuffer> mBuffers[2];
     std::unique_ptr<MediaCodecDecoder> mDecoders[2];
+    GaplessCrossfader mGaplessCrossfader;
 
     DspChain mDspChain;
     GainNode* mGainNode = nullptr;

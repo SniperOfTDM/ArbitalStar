@@ -554,6 +554,8 @@ class PlaybackViewModel(
     fun setDynamicLoudnessEnabled(enabled: Boolean) = spatialDsp.setDynamicLoudnessEnabled(enabled)
     fun setDynamicEqEnabled(enabled: Boolean) = spatialDsp.setDynamicEqEnabled(enabled)
     fun setWsolaVarispeedEnabled(enabled: Boolean) = spatialDsp.setWsolaVarispeedEnabled(enabled)
+    fun setGaplessCrossfadeMs(ms: Float) = spatialDsp.setGaplessCrossfadeMs(ms)
+    fun setHrtfLongCrossfadeEnabled(enabled: Boolean) = spatialDsp.setHrtfLongCrossfadeEnabled(enabled)
     fun getDspTelemetry(): FloatArray = spatialDsp.getDspTelemetry()
     fun setBassAnchorEnabled(enabled: Boolean) = spatialDsp.setBassAnchorEnabled(enabled)
     fun activateExternalHrtf(path: String, displayName: String): Boolean = spatialDsp.activateExternalHrtf(path, displayName)

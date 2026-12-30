@@ -279,6 +279,11 @@ void SpatializerNode::initFadeRamps() {
         float s = std::sin(t * static_cast<float>(M_PI) * 0.5f);
         mDatasetFadeRamp[i] = s * s; // squared-sine / raised-cosine 24 ms ramp
     }
+    for (int i = 0; i < kDatasetLongFadeLen; ++i) {
+        float t = static_cast<float>(i + 1) / static_cast<float>(kDatasetLongFadeLen);
+        float s = std::sin(t * static_cast<float>(M_PI) * 0.5f);
+        mDatasetLongFadeRamp[i] = s * s; // 120 ms A/B pack crossfade ramp
+    }
     for (int i = 0; i < kBypassLutLen; ++i) {
         float t = static_cast<float>(i) / static_cast<float>(kBypassLutLen - 1);
         float angle = t * (static_cast<float>(M_PI) * 0.5f);
@@ -1229,9 +1234,16 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
             } else {
                 mActiveSlotPtr = nextSlot;
                 mActiveIrLength.store(static_cast<int>(nextSlot->taps), std::memory_order_relaxed);
+                mLastSlot = nextSlot->datasetSlot;
+                mLastGeneration = nextSlot->datasetGen;
                 if (nextSlot->isDatasetSwap) {
-                    mActiveFadeRamp = mDatasetFadeRamp.data();
-                    mFadeLen = kDatasetFadeLen;
+                    if (mDatasetCrossfadeLong.load(std::memory_order_relaxed)) {
+                        mActiveFadeRamp = mDatasetLongFadeRamp.data();
+                        mFadeLen = kDatasetLongFadeLen;
+                    } else {
+                        mActiveFadeRamp = mDatasetFadeRamp.data();
+                        mFadeLen = kDatasetFadeLen;
+                    }
                 } else if (nextSlot->isLargeJump) {
                     mActiveFadeRamp = mLongFadeRamp.data();
                     mFadeLen = kLongFadeLen;

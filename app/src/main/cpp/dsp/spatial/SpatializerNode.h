@@ -203,6 +203,14 @@ public:
     bool auditExternalHrtfPack(const char* path, HrtfPackAuditReport& outReport);
     bool normalizeActiveHrtfDiffuseFieldEq();
 
+    // Q7 Stage 5.2: Optional 120 ms A/B HRTF pack crossfade (default false = 24 ms)
+    void setDatasetCrossfadeLongEnabled(bool enabled) {
+        mDatasetCrossfadeLong.store(enabled, std::memory_order_relaxed);
+    }
+    bool isDatasetCrossfadeLongEnabled() const {
+        return mDatasetCrossfadeLong.load(std::memory_order_relaxed);
+    }
+
     // Q7 Stage 2: Physical 1/r distance rolloff (default OFF) + Doppler shift (default OFF)
     void setPhysicalDistanceRolloffEnabled(bool enabled);
     void setDistanceRolloffExponent(float exponent); // 0.5 .. 2.0 (1.0 = inverse distance law)
@@ -297,7 +305,8 @@ private:
     static constexpr int kMaxIrLength = HrirRenderWorker::kMaxIrLength; // 512 taps
     static constexpr int kMicroFadeLen = 256;    // 5.33 ms @ 48 kHz
     static constexpr int kLongFadeLen = 576;     // 12.0 ms @ 48 kHz (large HRIR jump)
-    static constexpr int kDatasetFadeLen = 1152; // 24.0 ms @ 48 kHz (dataset hot-swap)
+    static constexpr int kDatasetFadeLen = 1152; // 24.0 ms @ 48 kHz (dataset hot-swap, default)
+    static constexpr int kDatasetLongFadeLen = 5760; // 120.0 ms @ 48 kHz (optional A/B pack swap)
     static constexpr int kBypassLutLen = 256;
     static constexpr int kRoomDelaySize = 8192;     // power-of-two ring (~85 ms @ 96 kHz, ~170 ms @ 48 kHz)
     static constexpr int kShoulderDelaySize = 512;  // power-of-two ring for ~0.85 ms shoulder bounce up to 192 kHz
@@ -318,6 +327,8 @@ private:
     std::array<float, kMicroFadeLen> mMicroFadeRamp{};
     std::array<float, kLongFadeLen> mLongFadeRamp{};
     std::array<float, kDatasetFadeLen> mDatasetFadeRamp{};
+    std::array<float, kDatasetLongFadeLen> mDatasetLongFadeRamp{};
+    std::atomic<bool> mDatasetCrossfadeLong{false};
     std::array<float, kBypassLutLen> mBypassSinLut{};
     std::array<float, kBypassLutLen> mBypassCosLut{};
 

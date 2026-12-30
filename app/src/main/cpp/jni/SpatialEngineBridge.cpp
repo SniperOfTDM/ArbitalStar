@@ -865,4 +865,21 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setVarispeedMode(JNI
     JNI_CATCH_VOID("setVarispeedMode")
 }
 
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setGaplessCrossfadeMs(JNIEnv*, jobject, jfloat crossfadeMs) {
+    JNI_TRY
+    if (auto player = acquirePlayer()) player->setGaplessCrossfadeMs(crossfadeMs);
+    JNI_CATCH_VOID("setGaplessCrossfadeMs")
+}
+
+JNIEXPORT void JNICALL
+Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setDatasetCrossfadeLongEnabled(JNIEnv*, jobject, jboolean enabled) {
+    JNI_TRY
+    auto player = acquirePlayer();
+    if (player && player->getSpatializerNode()) {
+        player->getSpatializerNode()->setDatasetCrossfadeLongEnabled(enabled == JNI_TRUE);
+    }
+    JNI_CATCH_VOID("setDatasetCrossfadeLongEnabled")
+}
+
 } // extern "C"

@@ -60,7 +60,11 @@ fun SoundTuningCard(
     onTargetLufsChange: ((Float) -> Unit)? = null,
     onDynamicLoudnessChange: ((Boolean) -> Unit)? = null,
     onDynamicEqChange: ((Boolean) -> Unit)? = null,
-    onWsolaVarispeedChange: ((Boolean) -> Unit)? = null
+    onWsolaVarispeedChange: ((Boolean) -> Unit)? = null,
+    gaplessCrossfadeMs: Float = 5f,
+    hrtfLongCrossfadeEnabled: Boolean = false,
+    onGaplessCrossfadeMsChange: ((Float) -> Unit)? = null,
+    onHrtfLongCrossfadeChange: ((Boolean) -> Unit)? = null
 ) {
     val haptic = LocalHapticFeedback.current
     val isModified = abs(playbackSpeed - 1f) > 0.01f || abs(audioBalance) > 0.02f || normalizationEnabled
@@ -473,6 +477,68 @@ fun SoundTuningCard(
                         checked = wsolaVarispeedEnabled,
                         onCheckedChange = { onWsolaVarispeedChange?.invoke(it) },
                         contentDescription = "Toggle WSOLA formant-preserving varispeed"
+                    )
+                }
+            },
+            {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Gapless Boundary Crossfade",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (gaplessCrossfadeMs < 0.5f) "0 ms (Pure Gapless)" else "${gaplessCrossfadeMs.roundToInt()} ms",
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    ClaySlider(
+                        value = gaplessCrossfadeMs,
+                        onValueChange = { onGaplessCrossfadeMsChange?.invoke(it) },
+                        valueRange = 0f..200f,
+                        enabled = onGaplessCrossfadeMsChange != null,
+                        accentColor = accent
+                    )
+                }
+            },
+            {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Long HRTF Pack Crossfade (120 ms)",
+                            color = GlassClayTokens.TextPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Uses 120 ms ITD-aligned crossfade for A/B head swaps (OFF = 24 ms).",
+                            color = Color(0xFFA6A3B4),
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    ClayToggleSwitch(
+                        checked = hrtfLongCrossfadeEnabled,
+                        onCheckedChange = { onHrtfLongCrossfadeChange?.invoke(it) },
+                        contentDescription = "Toggle 120 ms HRTF pack crossfade"
                     )
                 }
             }

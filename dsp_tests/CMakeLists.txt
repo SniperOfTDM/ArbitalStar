@@ -331,3 +331,25 @@ add_executable(test_wsola_stretch
 )
 target_include_directories(test_wsola_stretch PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp")
 add_test(NAME test_wsola_stretch COMMAND test_wsola_stretch)
+
+# Q7 Stage 5: Sample-accurate gapless transition/crossfade & ITD-aligned HRTF pack crossfade
+add_executable(test_gapless_transition
+    test_gapless_transition.cpp
+    "${CPP_ROOT}/player/RingAudioBuffer.cpp"
+)
+target_include_directories(test_gapless_transition PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/player")
+add_test(NAME test_gapless_transition COMMAND test_gapless_transition)
+
+add_executable(test_hrtf_crossfade_alignment
+    test_hrtf_crossfade_alignment.cpp
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_hrtf_crossfade_alignment PRIVATE Threads::Threads)
+target_include_directories(test_hrtf_crossfade_alignment PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_hrtf_crossfade_alignment PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_hrtf_crossfade_alignment COMMAND test_hrtf_crossfade_alignment)

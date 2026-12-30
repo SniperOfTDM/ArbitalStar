@@ -119,6 +119,8 @@ class NativeSpatialEngine {
     external fun setDynamicEqEnabled(enabled: Boolean)
     external fun setDynamicEqParams(freqHz: Float, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float, q: Float)
     external fun setVarispeedMode(mode: Int)
+    external fun setGaplessCrossfadeMs(crossfadeMs: Float)
+    external fun setDatasetCrossfadeLongEnabled(enabled: Boolean)
 }
 
 /**
@@ -201,6 +203,8 @@ interface SpatialBridge {
     fun setDynamicEqEnabled(enabled: Boolean) = Unit
     fun setDynamicEqParams(freqHz: Float, thresholdDb: Float, ratio: Float, attackMs: Float, releaseMs: Float, q: Float) = Unit
     fun setVarispeedMode(mode: Int) = Unit
+    fun setGaplessCrossfadeMs(crossfadeMs: Float) = Unit
+    fun setDatasetCrossfadeLongEnabled(enabled: Boolean) = Unit
 }
 
 class OboeNativeSpatialBridge(
@@ -333,6 +337,10 @@ class OboeNativeSpatialBridge(
         runNative { native.setDynamicEqParams(freqHz, thresholdDb, ratio, attackMs, releaseMs, q) }
     override fun setVarispeedMode(mode: Int) =
         runNative { native.setVarispeedMode(mode) }
+    override fun setGaplessCrossfadeMs(crossfadeMs: Float) =
+        runNative { native.setGaplessCrossfadeMs(crossfadeMs) }
+    override fun setDatasetCrossfadeLongEnabled(enabled: Boolean) =
+        runNative { native.setDatasetCrossfadeLongEnabled(enabled) }
 }
 
 class FakeSpatialBridge : SpatialBridge {

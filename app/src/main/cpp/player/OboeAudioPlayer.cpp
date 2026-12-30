@@ -653,6 +653,10 @@ void OboeAudioPlayer::setGaplessEnabled(bool enabled) {
     }
 }
 
+void OboeAudioPlayer::setGaplessCrossfadeMs(float crossfadeMs) {
+    mGaplessCrossfader.setCrossfadeMs(crossfadeMs);
+}
+
 void OboeAudioPlayer::tuneBufferSizeIfNeeded() {
     updateStreamLatencyTelemetry();
     std::unique_lock<std::mutex> lock(mStreamMutex, std::try_to_lock);
@@ -957,6 +961,7 @@ void OboeAudioPlayer::renderAudioChunk(float* outData, int32_t numFrames, int32_
     }
     if (mResetDspState.exchange(false, std::memory_order_acq_rel)) {
         mDspChain.resetAll();
+        mGaplessCrossfader.reset();
     }
 
     int activeSlot = mActiveSlot.load(std::memory_order_acquire);
@@ -1011,7 +1016,11 @@ void OboeAudioPlayer::renderAudioChunk(float* outData, int32_t numFrames, int32_
     // Helper: try flipping atomically from finished active slot to preloaded standby slot
     auto tryGaplessFlip = [&]() -> bool {
         if (!activeDecoder || !activeBuf) return false;
-        if (!activeDecoder->isFinished() || activeBuf->getAvailableFrames() > 0) return false;
+        const int fadeFrames = mGaplessCrossfader.getCrossfadeFrames();
+        const size_t availFrames = activeBuf->getAvailableFrames();
+        const bool readyToTrigger = activeDecoder->isFinished() &&
+            (availFrames == 0 || (fadeFrames > 0 && availFrames <= static_cast<size_t>(fadeFrames)));
+        if (!readyToTrigger) return false;
         if (!mGaplessEnabled.load(std::memory_order_relaxed)) return false;
         if (mStopping.load(std::memory_order_acquire)) return false;
 
@@ -1027,6 +1036,12 @@ void OboeAudioPlayer::renderAudioChunk(float* outData, int32_t numFrames, int32_
         if (!nextDec) {
             mSlotState[nextSlot].store(static_cast<int>(SlotState::Empty), std::memory_order_release);
             return false;
+        }
+        // Capture remaining outgoing tail into GaplessCrossfader before switching buffers (0 ms = pure gapless)
+        if (fadeFrames > 0 && availFrames > 0) {
+            mGaplessCrossfader.armCrossfadeFromTail(activeBuf);
+        } else {
+            mGaplessCrossfader.reset();
         }
         mNextReady.store(false, std::memory_order_release);
         int oldSlot = activeSlot;
@@ -1057,12 +1072,22 @@ void OboeAudioPlayer::renderAudioChunk(float* outData, int32_t numFrames, int32_
 
     // Helper: read stereo frames from active ring buffer, seamlessly flipping to preloaded next track on exact EOS sample
     auto readGaplessAware = [&](float* dst, size_t count, int32_t ch, bool allowSameBlockFill) -> size_t {
+        // Trigger crossfade early when outgoing tail enters the configured crossfade window
+        if (ch == 2 && mGaplessCrossfader.getCrossfadeFrames() > 0 && !mGaplessCrossfader.isFading()) {
+            tryGaplessFlip();
+        }
         size_t got = activeBuf->read(dst, count, ch);
+        if (ch == 2 && got > 0 && mGaplessCrossfader.isFading()) {
+            mGaplessCrossfader.applyToIncomingStereo(dst, static_cast<int>(got));
+        }
         if (got < count && tryGaplessFlip()) {
             // Only stitch Track 2 samples directly into the same input buffer when sample rates match;
             // if rates differ (e.g. 44.1 kHz <-> 48 kHz or 96 kHz), caller renders the remainder at Track 2's exact ratio.
             if (allowSameBlockFill && activeBuf && !gaplessRateChanged) {
                 size_t more = activeBuf->read(dst + got * static_cast<size_t>(ch), count - got, ch);
+                if (ch == 2 && more > 0 && mGaplessCrossfader.isFading()) {
+                    mGaplessCrossfader.applyToIncomingStereo(dst + got * 2, static_cast<int>(more));
+                }
                 newTrackFramesRead = more;
                 got += more;
             }

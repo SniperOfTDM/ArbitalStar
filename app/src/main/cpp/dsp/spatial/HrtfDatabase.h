@@ -25,6 +25,50 @@ class HrtfDatabase {
 public:
     HrtfDatabase() = default;
     ~HrtfDatabase() = default;
+    HrtfDatabase(HrtfDatabase&& other) noexcept
+        : mEntries(std::move(other.mEntries)),
+          mRawViews(std::move(other.mRawViews)),
+          mInterpolator(std::move(other.mInterpolator)),
+          mLookupGrid(std::move(other.mLookupGrid)),
+          mIrLength(other.mIrLength),
+          mSampleRate(other.mSampleRate),
+          mTimeAligned(other.mTimeAligned) {
+        refreshRawViews();
+    }
+    HrtfDatabase& operator=(HrtfDatabase&& other) noexcept {
+        if (this != &other) {
+            mEntries = std::move(other.mEntries);
+            mRawViews = std::move(other.mRawViews);
+            mInterpolator = std::move(other.mInterpolator);
+            mLookupGrid = std::move(other.mLookupGrid);
+            mIrLength = other.mIrLength;
+            mSampleRate = other.mSampleRate;
+            mTimeAligned = other.mTimeAligned;
+            refreshRawViews();
+        }
+        return *this;
+    }
+    HrtfDatabase(const HrtfDatabase& other)
+        : mEntries(other.mEntries),
+          mInterpolator(other.mInterpolator),
+          mLookupGrid(other.mLookupGrid),
+          mIrLength(other.mIrLength),
+          mSampleRate(other.mSampleRate),
+          mTimeAligned(other.mTimeAligned) {
+        refreshRawViews();
+    }
+    HrtfDatabase& operator=(const HrtfDatabase& other) {
+        if (this != &other) {
+            mEntries = other.mEntries;
+            mInterpolator = other.mInterpolator;
+            mLookupGrid = other.mLookupGrid;
+            mIrLength = other.mIrLength;
+            mSampleRate = other.mSampleRate;
+            mTimeAligned = other.mTimeAligned;
+            refreshRawViews();
+        }
+        return *this;
+    }
 
 #ifdef __ANDROID__
     bool loadFromAsset(AAssetManager* mgr, const char* path);
@@ -80,6 +124,18 @@ private:
     bool mTimeAligned = false;
 
     bool parseBuffer(const uint8_t* ptr, size_t len);
+    void refreshRawViews() {
+        mRawViews.resize(mEntries.size());
+        for (size_t i = 0; i < mEntries.size(); ++i) {
+            mRawViews[i] = {
+                mEntries[i].ux,
+                mEntries[i].uy,
+                mEntries[i].uz,
+                mEntries[i].leftIr.data(),
+                mEntries[i].rightIr.data()
+            };
+        }
+    }
     void buildLookupGrid();
     void findNearestEntries(float azimuthDeg, float elevationDeg,
                             const HrirEntry* nearest[4], float weights[4]) const;

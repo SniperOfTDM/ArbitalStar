@@ -189,6 +189,8 @@ data class AppSettings(
     val dynamicLoudnessEnabled: Boolean = false,
     val dynamicEqEnabled: Boolean = false,
     val wsolaVarispeedEnabled: Boolean = false,
+    val gaplessCrossfadeMs: Float = 5f,
+    val hrtfLongCrossfadeEnabled: Boolean = false,
     val bassAnchorEnabled: Boolean = false,
     val eqEnabled: Boolean = false,
     val eqBandGainsDb: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
@@ -599,6 +601,17 @@ class AppSettingsStore(context: Context) {
         _settings.value = _settings.value.copy(wsolaVarispeedEnabled = enabled)
     }
 
+    fun setGaplessCrossfadeMs(ms: Float) {
+        val clamped = ms.coerceIn(0f, 200f)
+        prefs.edit().putFloat(KEY_GAPLESS_CROSSFADE_MS, clamped).commitAtomic()
+        _settings.value = _settings.value.copy(gaplessCrossfadeMs = clamped)
+    }
+
+    fun setHrtfLongCrossfadeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HRTF_LONG_CROSSFADE, enabled).commitAtomic()
+        _settings.value = _settings.value.copy(hrtfLongCrossfadeEnabled = enabled)
+    }
+
     fun setBassAnchorEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BASS_ANCHOR, enabled).commitAtomic()
         _settings.value = _settings.value.copy(bassAnchorEnabled = enabled)
@@ -836,6 +849,8 @@ class AppSettingsStore(context: Context) {
         val dynamicLoudnessEnabled = safeBoolean(KEY_DYNAMIC_LOUDNESS, false)
         val dynamicEqEnabled = safeBoolean(KEY_DYNAMIC_EQ, false)
         val wsolaVarispeedEnabled = safeBoolean(KEY_WSOLA_VARISPEED, false)
+        val gaplessCrossfadeMs = safeFloat(KEY_GAPLESS_CROSSFADE_MS, 5f).coerceIn(0f, 200f)
+        val hrtfLongCrossfadeEnabled = safeBoolean(KEY_HRTF_LONG_CROSSFADE, false)
         val bassAnchorEnabled = safeBoolean(KEY_BASS_ANCHOR, false)
         val eqEnabled = safeBoolean(KEY_EQ_ENABLED, false)
         val eqBandGainsDb = run {
@@ -918,6 +933,8 @@ class AppSettingsStore(context: Context) {
             dynamicLoudnessEnabled = dynamicLoudnessEnabled,
             dynamicEqEnabled = dynamicEqEnabled,
             wsolaVarispeedEnabled = wsolaVarispeedEnabled,
+            gaplessCrossfadeMs = gaplessCrossfadeMs,
+            hrtfLongCrossfadeEnabled = hrtfLongCrossfadeEnabled,
             bassAnchorEnabled = bassAnchorEnabled,
             eqEnabled = eqEnabled,
             eqBandGainsDb = eqBandGainsDb,
@@ -984,6 +1001,8 @@ class AppSettingsStore(context: Context) {
         private const val KEY_DYNAMIC_LOUDNESS = "audio_dynamic_loudness_q7"
         private const val KEY_DYNAMIC_EQ = "audio_dynamic_eq_q7"
         private const val KEY_WSOLA_VARISPEED = "audio_wsola_varispeed_q7"
+        private const val KEY_GAPLESS_CROSSFADE_MS = "audio_gapless_crossfade_ms_q7"
+        private const val KEY_HRTF_LONG_CROSSFADE = "spatial_hrtf_long_crossfade_q7"
         private const val KEY_BASS_ANCHOR = "spatial_bass_anchor"
         private const val KEY_EQ_ENABLED = "eq_enabled"
         private const val KEY_EQ_BAND_GAINS = "eq_band_gains_db"
