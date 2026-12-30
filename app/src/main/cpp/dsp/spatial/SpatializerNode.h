@@ -81,6 +81,59 @@ struct FixedLowpass {
     }
 };
 
+// 2nd-order Butterworth high-pass used with FixedLowpass to form a phase-coherent LR4 crossover
+struct FixedHighpass {
+    float b0 = 0.0f;
+    float b1 = 0.0f;
+    float b2 = 0.0f;
+    float a1 = 0.0f;
+    float a2 = 0.0f;
+    float z1 = 0.0f;
+    float z2 = 0.0f;
+
+    void configure(float cutoffHz, float sampleRate);
+    void reset() { z1 = 0.0f; z2 = 0.0f; }
+    inline float process(float x) {
+        if (!std::isfinite(x)) {
+            reset();
+            return 0.0f;
+        }
+        float y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        if (!std::isfinite(y) || !std::isfinite(z1) || !std::isfinite(z2)) {
+            reset();
+            return 0.0f;
+        }
+        if (std::fabs(z1) < 1e-18f) z1 = 0.0f;
+        if (std::fabs(z2) < 1e-18f) z2 = 0.0f;
+        return y;
+    }
+};
+
+// Phase-coherent 4th-order Linkwitz-Riley (LR4) crossover: |LP + HP| == 1.000 at all frequencies (zero notch)
+struct FixedLr4Crossover {
+    FixedLowpass lp1;
+    FixedLowpass lp2;
+    FixedHighpass hp1;
+    FixedHighpass hp2;
+
+    void configure(float cutoffHz, float sampleRate) {
+        lp1.configure(cutoffHz, sampleRate);
+        lp2.configure(cutoffHz, sampleRate);
+        hp1.configure(cutoffHz, sampleRate);
+        hp2.configure(cutoffHz, sampleRate);
+    }
+    void reset() {
+        lp1.reset(); lp2.reset();
+        hp1.reset(); hp2.reset();
+    }
+    inline void process(float x, float& outSub, float& outHigh) {
+        outSub = lp2.process(lp1.process(x));
+        outHigh = hp2.process(hp1.process(x));
+    }
+};
+
 class SpatializerNode : public AudioProcessorNode {
 public:
     SpatializerNode();
@@ -136,6 +189,15 @@ public:
     bool isHrtfLoaded() const;
     int getActiveIrLength() const { return mActiveIrLength.load(std::memory_order_relaxed); }
 
+    // Q6.1: Dataset-aware elevation/pinna cue classification (avoid double-counting pinna on measured 256-tap HRIRs)
+    enum class HrtfDatasetKind : int {
+        Kemar128 = 0,
+        Measured256 = 1,
+        ExternalMeasured128 = 2,
+        Synthetic = 3
+    };
+    HrtfDatasetKind getActiveDatasetKind() const;
+
     enum class HrirRefreshSource : int {
         None = 0,
         InitialLoad = 1,
@@ -173,10 +235,12 @@ private:
     void configureElevationFilters(int sampleRate);
     void resetFilterStates();
 
+    static HrtfDatasetKind classifyDataset(int slotIndex, const HrtfDatabase& db);
     // Slot 0 = built-in MIT KEMAR; Slots 1 & 2 = double-buffered external packs for race-free hot-swap
     static constexpr int kNumSlots = 3;
     HrtfDatabase mHrtfDbs[kNumSlots];
     std::atomic<bool> mSlotLoaded[kNumSlots] = {false, false, false};
+    std::atomic<int> mSlotDatasetKind[kNumSlots] = {0, 1, 1};
     std::mutex mExtLoadMutex; // Shared ONLY between loader thread and HrirRenderWorker (never audio thread)
     std::atomic<int> mLastExtSlot{1};
     std::atomic<uint32_t> mDatasetGeneration{0};
@@ -235,8 +299,8 @@ private:
     FixedBandpass mChestBandR;
     FixedBandpass mPinnaBandL;
     FixedBandpass mPinnaBandR;
-    FixedLowpass mSubLpL;
-    FixedLowpass mSubLpR;
+    FixedLr4Crossover mSubXoL;
+    FixedLr4Crossover mSubXoR;
 
     std::atomic<int> mActiveIrLength{128};
 
@@ -297,6 +361,8 @@ private:
     float mSmoothedRoomDamp = 0.34f;
     float mSmoothedSideMix = 0.0f;
     float mSmoothedKemarChar = 1.0f;
+    float mSmoothedPinnaEnhance = 0.25f;
+    float mSmoothedElevEnhance = 0.85f;
     float mSmoothedBassAnchor = 0.0f;
     float mSmoothedShoulderTap = 40.0f;
     float mSmoothedDistGain = 1.0f;

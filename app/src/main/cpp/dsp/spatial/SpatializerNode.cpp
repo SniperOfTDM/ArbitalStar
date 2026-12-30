@@ -219,6 +219,23 @@ void FixedLowpass::configure(float cutoffHz, float sampleRate) {
     a2 = (1.0f - alpha) * invA0;
 }
 
+void FixedHighpass::configure(float cutoffHz, float sampleRate) {
+    float sr = std::max(8000.0f, sampleRate);
+    float fc = std::clamp(cutoffHz, 20.0f, sr * 0.42f);
+    float w0 = 2.0f * static_cast<float>(M_PI) * (fc / sr);
+    float sinW = std::sin(w0);
+    float cosW = std::cos(w0);
+    // 2nd-order Butterworth Q = 1 / sqrt(2)
+    float alpha = sinW / 1.41421356f;
+    float invA0 = 1.0f / (1.0f + alpha);
+
+    b0 = ((1.0f + cosW) * 0.5f) * invA0;
+    b1 = -(1.0f + cosW) * invA0;
+    b2 = b0;
+    a1 = (-2.0f * cosW) * invA0;
+    a2 = (1.0f - alpha) * invA0;
+}
+
 SphericalCoord cartesianToSpherical(float x, float y, float z) {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
         return {0.0f, 0.0f, 1.0f};
@@ -303,8 +320,8 @@ void SpatializerNode::configureElevationFilters(int sampleRate) {
     mChestBandR.configure(260.0f, 0.90f, sr);
     mPinnaBandL.configure(4800.0f, 1.05f, sr);
     mPinnaBandR.configure(4800.0f, 1.05f, sr);
-    mSubLpL.configure(100.0f, sr);
-    mSubLpR.configure(100.0f, sr);
+    mSubXoL.configure(90.0f, sr);
+    mSubXoR.configure(90.0f, sr);
     mElevSmoothCoeff = 1.0f - std::exp(-1.0f / (0.028f * sr));
 }
 
@@ -324,8 +341,8 @@ void SpatializerNode::resetFilterStates() {
     mChestBandR.reset();
     mPinnaBandL.reset();
     mPinnaBandR.reset();
-    mSubLpL.reset();
-    mSubLpR.reset();
+    mSubXoL.reset();
+    mSubXoR.reset();
     mLowpassStateL = 0.0f;
     mLowpassStateR = 0.0f;
     mRoomLpL = 0.0f;
@@ -356,6 +373,27 @@ void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
     mHrtfLoaded.store(true, std::memory_order_release);
 }
 
+SpatializerNode::HrtfDatasetKind SpatializerNode::classifyDataset(int slotIndex, const HrtfDatabase& db) {
+    const uint32_t taps = db.getIrLength();
+    const size_t dirs = db.getDirectionCount();
+    if (dirs < 32) {
+        return HrtfDatasetKind::Synthetic;
+    }
+    if (slotIndex == 0 && taps <= 128) {
+        return HrtfDatasetKind::Kemar128;
+    }
+    if (taps >= 200) {
+        return HrtfDatasetKind::Measured256;
+    }
+    return HrtfDatasetKind::ExternalMeasured128;
+}
+
+SpatializerNode::HrtfDatasetKind SpatializerNode::getActiveDatasetKind() const {
+    int slot = mActiveSlot.load(std::memory_order_acquire);
+    if (slot < 0 || slot >= kNumSlots) slot = 0;
+    return static_cast<HrtfDatasetKind>(mSlotDatasetKind[slot].load(std::memory_order_relaxed));
+}
+
 #ifdef __ANDROID__
 bool SpatializerNode::init(AAssetManager* assetManager, int maxBlockSize, int sampleRate,
                            const char* assetPath, const char* secondaryAssetPath) {
@@ -366,6 +404,9 @@ bool SpatializerNode::init(AAssetManager* assetManager, int maxBlockSize, int sa
             return true;
         }
         ok0 = mHrtfDbs[0].loadFromAsset(assetManager, assetPath);
+        if (ok0) {
+            mSlotDatasetKind[0].store(static_cast<int>(classifyDataset(0, mHrtfDbs[0])), std::memory_order_relaxed);
+        }
         mSlotLoaded[0].store(ok0, std::memory_order_release);
         if (ok0) {
             LOGI("Loaded built-in HRTF database from assets: %s (%zu dirs, %u taps)",
@@ -375,6 +416,9 @@ bool SpatializerNode::init(AAssetManager* assetManager, int maxBlockSize, int sa
         }
         if (secondaryAssetPath) {
             bool ok1 = mHrtfDbs[1].loadFromAsset(assetManager, secondaryAssetPath);
+            if (ok1) {
+                mSlotDatasetKind[1].store(static_cast<int>(classifyDataset(1, mHrtfDbs[1])), std::memory_order_relaxed);
+            }
             mSlotLoaded[1].store(ok1, std::memory_order_release);
             if (ok1) {
                 mLastExtSlot.store(1, std::memory_order_release);
@@ -395,6 +439,9 @@ bool SpatializerNode::initFromFile(const char* path, int maxBlockSize, int sampl
     {
         std::lock_guard<std::mutex> lock(mExtLoadMutex);
         bool ok = mHrtfDbs[0].loadFromFile(path);
+        if (ok) {
+            mSlotDatasetKind[0].store(static_cast<int>(classifyDataset(0, mHrtfDbs[0])), std::memory_order_relaxed);
+        }
         mSlotLoaded[0].store(ok, std::memory_order_release);
         if (!ok) {
             return false;
@@ -429,6 +476,7 @@ bool SpatializerNode::loadExternalHrtfFile(const char* path) {
 
         mSlotLoaded[standby].store(false, std::memory_order_release);
         mHrtfDbs[standby] = std::move(candidate);
+        mSlotDatasetKind[standby].store(static_cast<int>(classifyDataset(standby, mHrtfDbs[standby])), std::memory_order_relaxed);
         mSlotLoaded[standby].store(true, std::memory_order_release);
         mLastExtSlot.store(standby, std::memory_order_release);
         mActiveSlot.store(standby, std::memory_order_release);
@@ -873,6 +921,30 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
     const float targetSideMix = (1.0f - wideFrac) *
         (kStereoSideBlend * std::clamp(1.1f - target.distance * 0.12f, 0.5f, 1.0f));
     const float targetKemarChar = (slot == 0) ? 1.0f : 0.0f;
+    // Q6.1: Dataset-aware pinna & elevation cue scaling (don't double-count pinna on measured 256-tap HRIRs)
+    const auto datasetKind = static_cast<HrtfDatasetKind>(
+        mSlotDatasetKind[(slot >= 0 && slot < kNumSlots) ? slot : 0].load(std::memory_order_relaxed));
+    float targetPinnaEnhance = 0.25f;
+    float targetElevEnhance = 0.85f;
+    switch (datasetKind) {
+        case HrtfDatasetKind::Measured256:
+            targetPinnaEnhance = 0.15f;
+            targetElevEnhance = 0.70f;
+            break;
+        case HrtfDatasetKind::ExternalMeasured128:
+            targetPinnaEnhance = 0.25f;
+            targetElevEnhance = 0.80f;
+            break;
+        case HrtfDatasetKind::Synthetic:
+            targetPinnaEnhance = 1.00f;
+            targetElevEnhance = 1.00f;
+            break;
+        case HrtfDatasetKind::Kemar128:
+        default:
+            targetPinnaEnhance = 0.28f;
+            targetElevEnhance = 0.85f;
+            break;
+    }
     const float targetBassAnchor = mBassAnchor.load(std::memory_order_relaxed) ? 1.0f : 0.0f;
 
     const int roomMode = mRoomMode.load(std::memory_order_relaxed);
@@ -912,16 +984,18 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         mSmoothedRoomDamp += smoothCoeff * (targetRoomDamp - mSmoothedRoomDamp);
         mSmoothedSideMix += smoothCoeff * (targetSideMix - mSmoothedSideMix);
         mSmoothedKemarChar += smoothCoeff * (targetKemarChar - mSmoothedKemarChar);
+        mSmoothedPinnaEnhance += smoothCoeff * (targetPinnaEnhance - mSmoothedPinnaEnhance);
+        mSmoothedElevEnhance += smoothCoeff * (targetElevEnhance - mSmoothedElevEnhance);
         mSmoothedBassAnchor += smoothCoeff * (targetBassAnchor - mSmoothedBassAnchor);
         mSmoothedDistGain += smoothCoeff * (distGain - mSmoothedDistGain);
 
         const float upFactor = std::max(0.0f, mSmoothedElevNorm);
         const float downFactor = std::max(0.0f, -mSmoothedElevNorm);
 
-        const float maxOverheadAdd = 0.190f + mSmoothedEnhMix * (0.380f - 0.190f);
-        const float maxChestAdd = 0.188f + mSmoothedEnhMix * (0.333f - 0.188f);
-        const float maxShoulderWet = 0.100f + mSmoothedEnhMix * (0.140f - 0.100f);
-        const float maxTorsoShadow = 0.26f + mSmoothedEnhMix * (0.40f - 0.26f);
+        const float maxOverheadAdd = (0.190f + mSmoothedEnhMix * (0.380f - 0.190f)) * mSmoothedElevEnhance;
+        const float maxChestAdd = (0.188f + mSmoothedEnhMix * (0.333f - 0.188f)) * mSmoothedElevEnhance;
+        const float maxShoulderWet = (0.100f + mSmoothedEnhMix * (0.140f - 0.100f)) * mSmoothedElevEnhance;
+        const float maxTorsoShadow = (0.26f + mSmoothedEnhMix * (0.40f - 0.26f)) * mSmoothedElevEnhance;
 
         const float overheadAdd = maxOverheadAdd * upFactor * std::sqrt(std::max(upFactor, 1e-6f));
         const float chestAdd = maxChestAdd * downFactor;
@@ -933,12 +1007,14 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         float dryL = std::isfinite(buffer[i * 2]) ? buffer[i * 2] : 0.0f;
         float dryR = std::isfinite(buffer[i * 2 + 1]) ? buffer[i * 2 + 1] : 0.0f;
 
-        // Optional < 100 Hz Bass Anchor (OFF by default): keeps deep sub-bass solid & centered in stereo
-        float subL = mSubLpL.process(dryL);
-        float subR = mSubLpR.process(dryR);
+        // Q6.3: Phase-coherent LR4 Bass Anchor crossover (90 Hz): |LP + HP| == 1.000 (zero crossover notch)
+        float subL = 0.0f, hiFeedL = dryL;
+        float subR = 0.0f, hiFeedR = dryR;
+        mSubXoL.process(dryL, subL, hiFeedL);
+        mSubXoR.process(dryR, subR, hiFeedR);
         float anchor = mSmoothedBassAnchor;
-        float feedL = dryL - subL * anchor;
-        float feedR = dryR - subR * anchor;
+        float feedL = dryL + anchor * (hiFeedL - dryL);
+        float feedR = dryR + anchor * (hiFeedR - dryR);
         float side = (feedL - feedR) * 0.5f;
 
         mHistIdx = (mHistIdx + 1) & (kMaxIrLength - 1);
@@ -993,7 +1069,7 @@ void SpatializerNode::processSubBlock(float* buffer, int32_t numFrames, bool act
         float loR = mChestBandR.process(outR);
         float pinL = mPinnaBandL.process(outL);
         float pinR = mPinnaBandR.process(outR);
-        float pinnaAdd = 0.18f * mSmoothedKemarChar;
+        float pinnaAdd = 0.18f * mSmoothedPinnaEnhance;
         outL += hiL * overheadAdd + loL * chestAdd + pinL * pinnaAdd;
         outR += hiR * overheadAdd + loR * chestAdd + pinR * pinnaAdd;
 
