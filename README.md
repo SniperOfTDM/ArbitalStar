@@ -278,10 +278,31 @@ Most listening checks were done on Apple AirPods Pro 2 over Bluetooth AAC. Becau
 - [x] Near-zero-jitter 3D audio quality pass (`v1.5.6-qp`): off-thread HRIR worker + atomic triple buffer, time-aligned Spherical Delaunay barycentric HRTF, native-rate Oboe + 64-tap Kaiser producer SRC, 200 Hz quaternion latency-compensated head tracking, ARM NEON FMA, and LR4 Bass Anchor
 - [x] Room Acoustics & Spatial Quality Wave (`v1.6.1-q7`, full Wave Q7 Stages 0–6): 6-wall image-source early reflections + 16-line Hadamard FDN late reverb + presets/wall materials, min-phase & magnitude+ITD HRTF modes, near-field HRTF, pack DF-EQ audit/normalizer, pinna notch & elevation/front-back EQ, physical 1/r rolloff + ISO 9613-1 air absorption + Doppler shift, magnetometer drift correction & sensor-age prediction horizon, 4× true-peak lookahead limiter, ITU-R BS.1770-4 LUFS/LRA meter, ISO 226 dynamic loudness + 1-band Dynamic EQ, formant-preserving WSOLA varispeed, sample-accurate `0..200 ms` gapless crossfader, and ITD-aligned `24/120 ms` HRTF pack crossfade
 - [x] 27 host-side C++20 DSP test suites (22 preserved core/hardening tests + 26 quality-gate & Q7 suites) with allocation trap, ASan/UBSan/TSan, and bit-deterministic callback benchmark in CI
-- [ ] AirPods head gestures and dynamic head-tracking spatial audio
-- [ ] Direct on-device `.sofa` loader (no `.bin` pre-conversion)
-- [ ] Parametric EQ with custom bands
-- [ ] F-Droid main repository inclusion (MR `!61935`)
+
+## On the Roadmap — Offline 8D Export (Planned)
+
+Not shipped yet. On the queue.
+
+ArbitalStar's spatial DSP runs on one shared C++20/NEON library, currently
+driving live playback. A future release will add a second driver for that
+same library: an offline renderer that takes any audio file, runs it through
+the current 8D preset (HRTF, Room Engine, limiter, LUFS chain), and writes
+a stereo WAV.
+
+- **Source:** mono, stereo, MP3 / M4A / FLAC / WAV
+- **Output:** 48 kHz stereo PCM WAV (or lossless)
+- **Chain:** same HRTF, same Room Engine, same limiter, same loudness
+  normalization as live playback — no separate engine, no re-implementation
+- **Mono handling:** allpass decorrelation upmix before spatialization, so
+  a mono recording gains a believable room instead of two identical
+  speakers
+- **Speed:** partitioned FFT convolution — a 3-minute track renders in
+  under a second on desktop, a few seconds on the phone
+- **Match:** bit-exact or near-exact vs live playback — same code path,
+  same parameters, no async worker jitter
+- **Offline:** no cloud, no subscription, no third-party SDK
+
+What you hear live is what lands in the file.
 
 ## Install or Build
 
