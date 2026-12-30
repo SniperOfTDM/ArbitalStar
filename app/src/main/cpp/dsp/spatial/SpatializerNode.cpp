@@ -2,7 +2,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <thread>
+#if defined(__aarch64__) || defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
 #ifdef __ANDROID__
 #include <time.h>
 #endif
@@ -33,6 +37,33 @@ inline float wrap360(float deg) {
 }
 
 inline float dot128(const float* __restrict a, const float* __restrict b) {
+#if defined(__aarch64__)
+    float32x4_t acc0 = vdupq_n_f32(0.0f);
+    float32x4_t acc1 = vdupq_n_f32(0.0f);
+    float32x4_t acc2 = vdupq_n_f32(0.0f);
+    float32x4_t acc3 = vdupq_n_f32(0.0f);
+    for (int k = 0; k < 128; k += 16) {
+        acc0 = vfmaq_f32(acc0, vld1q_f32(a + k),      vld1q_f32(b + k));
+        acc1 = vfmaq_f32(acc1, vld1q_f32(a + k + 4),  vld1q_f32(b + k + 4));
+        acc2 = vfmaq_f32(acc2, vld1q_f32(a + k + 8),  vld1q_f32(b + k + 8));
+        acc3 = vfmaq_f32(acc3, vld1q_f32(a + k + 12), vld1q_f32(b + k + 12));
+    }
+    return vaddvq_f32(vaddq_f32(vaddq_f32(acc0, acc1), vaddq_f32(acc2, acc3)));
+#elif defined(__ARM_NEON)
+    float32x4_t acc0 = vdupq_n_f32(0.0f);
+    float32x4_t acc1 = vdupq_n_f32(0.0f);
+    float32x4_t acc2 = vdupq_n_f32(0.0f);
+    float32x4_t acc3 = vdupq_n_f32(0.0f);
+    for (int k = 0; k < 128; k += 16) {
+        acc0 = vmlaq_f32(acc0, vld1q_f32(a + k),      vld1q_f32(b + k));
+        acc1 = vmlaq_f32(acc1, vld1q_f32(a + k + 4),  vld1q_f32(b + k + 4));
+        acc2 = vmlaq_f32(acc2, vld1q_f32(a + k + 8),  vld1q_f32(b + k + 8));
+        acc3 = vmlaq_f32(acc3, vld1q_f32(a + k + 12), vld1q_f32(b + k + 12));
+    }
+    float32x4_t sum4 = vaddq_f32(vaddq_f32(acc0, acc1), vaddq_f32(acc2, acc3));
+    float32x2_t sum2 = vadd_f32(vget_low_f32(sum4), vget_high_f32(sum4));
+    return vget_lane_f32(vpadd_f32(sum2, sum2), 0);
+#else
     float sum0 = 0.0f;
     float sum1 = 0.0f;
     float sum2 = 0.0f;
@@ -44,9 +75,37 @@ inline float dot128(const float* __restrict a, const float* __restrict b) {
         sum3 += a[k + 3] * b[k + 3];
     }
     return (sum0 + sum1) + (sum2 + sum3);
+#endif
 }
 
 inline float dot256(const float* __restrict a, const float* __restrict b) {
+#if defined(__aarch64__)
+    float32x4_t acc0 = vdupq_n_f32(0.0f);
+    float32x4_t acc1 = vdupq_n_f32(0.0f);
+    float32x4_t acc2 = vdupq_n_f32(0.0f);
+    float32x4_t acc3 = vdupq_n_f32(0.0f);
+    for (int k = 0; k < 256; k += 16) {
+        acc0 = vfmaq_f32(acc0, vld1q_f32(a + k),      vld1q_f32(b + k));
+        acc1 = vfmaq_f32(acc1, vld1q_f32(a + k + 4),  vld1q_f32(b + k + 4));
+        acc2 = vfmaq_f32(acc2, vld1q_f32(a + k + 8),  vld1q_f32(b + k + 8));
+        acc3 = vfmaq_f32(acc3, vld1q_f32(a + k + 12), vld1q_f32(b + k + 12));
+    }
+    return vaddvq_f32(vaddq_f32(vaddq_f32(acc0, acc1), vaddq_f32(acc2, acc3)));
+#elif defined(__ARM_NEON)
+    float32x4_t acc0 = vdupq_n_f32(0.0f);
+    float32x4_t acc1 = vdupq_n_f32(0.0f);
+    float32x4_t acc2 = vdupq_n_f32(0.0f);
+    float32x4_t acc3 = vdupq_n_f32(0.0f);
+    for (int k = 0; k < 256; k += 16) {
+        acc0 = vmlaq_f32(acc0, vld1q_f32(a + k),      vld1q_f32(b + k));
+        acc1 = vmlaq_f32(acc1, vld1q_f32(a + k + 4),  vld1q_f32(b + k + 4));
+        acc2 = vmlaq_f32(acc2, vld1q_f32(a + k + 8),  vld1q_f32(b + k + 8));
+        acc3 = vmlaq_f32(acc3, vld1q_f32(a + k + 12), vld1q_f32(b + k + 12));
+    }
+    float32x4_t sum4 = vaddq_f32(vaddq_f32(acc0, acc1), vaddq_f32(acc2, acc3));
+    float32x2_t sum2 = vadd_f32(vget_low_f32(sum4), vget_high_f32(sum4));
+    return vget_lane_f32(vpadd_f32(sum2, sum2), 0);
+#else
     float sum0 = 0.0f;
     float sum1 = 0.0f;
     float sum2 = 0.0f;
@@ -58,21 +117,43 @@ inline float dot256(const float* __restrict a, const float* __restrict b) {
         sum3 += a[k + 3] * b[k + 3];
     }
     return (sum0 + sum1) + (sum2 + sum3);
+#endif
 }
 
 inline float dotN(const float* __restrict a, const float* __restrict b, int len) {
+    int k = 0;
+    float total = 0.0f;
+#if defined(__aarch64__)
+    float32x4_t acc0 = vdupq_n_f32(0.0f);
+    float32x4_t acc1 = vdupq_n_f32(0.0f);
+    for (; k + 7 < len; k += 8) {
+        acc0 = vfmaq_f32(acc0, vld1q_f32(a + k),     vld1q_f32(b + k));
+        acc1 = vfmaq_f32(acc1, vld1q_f32(a + k + 4), vld1q_f32(b + k + 4));
+    }
+    total = vaddvq_f32(vaddq_f32(acc0, acc1));
+#elif defined(__ARM_NEON)
+    float32x4_t acc0 = vdupq_n_f32(0.0f);
+    float32x4_t acc1 = vdupq_n_f32(0.0f);
+    for (; k + 7 < len; k += 8) {
+        acc0 = vmlaq_f32(acc0, vld1q_f32(a + k),     vld1q_f32(b + k));
+        acc1 = vmlaq_f32(acc1, vld1q_f32(a + k + 4), vld1q_f32(b + k + 4));
+    }
+    float32x4_t sum4 = vaddq_f32(acc0, acc1);
+    float32x2_t sum2 = vadd_f32(vget_low_f32(sum4), vget_high_f32(sum4));
+    total = vget_lane_f32(vpadd_f32(sum2, sum2), 0);
+#else
     float sum0 = 0.0f;
     float sum1 = 0.0f;
     float sum2 = 0.0f;
     float sum3 = 0.0f;
-    int k = 0;
     for (; k + 3 < len; k += 4) {
         sum0 += a[k]     * b[k];
         sum1 += a[k + 1] * b[k + 1];
         sum2 += a[k + 2] * b[k + 2];
         sum3 += a[k + 3] * b[k + 3];
     }
-    float total = (sum0 + sum1) + (sum2 + sum3);
+    total = (sum0 + sum1) + (sum2 + sum3);
+#endif
     for (; k < len; ++k) {
         total += a[k] * b[k];
     }
@@ -144,8 +225,9 @@ SphericalCoord cartesianToSpherical(float x, float y, float z) {
     }
     float distance = std::sqrt(x * x + y * y + z * z);
     float azimuth = wrap360(std::atan2(x, -z) * (180.0f / static_cast<float>(M_PI)));
+    float horiz = std::sqrt(x * x + z * z);
     float elevation = (distance > 1e-6f)
-        ? std::asin(std::clamp(y / distance, -1.0f, 1.0f)) * (180.0f / static_cast<float>(M_PI))
+        ? std::atan2(y, horiz) * (180.0f / static_cast<float>(M_PI))
         : 0.0f;
     return {azimuth, elevation, distance};
 }
