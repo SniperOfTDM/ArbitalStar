@@ -416,3 +416,25 @@ if (NOT MSVC)
     target_compile_options(test_export_driver PRIVATE -O3 -fno-math-errno -fno-trapping-math -fno-signed-zeros)
 endif()
 add_test(NAME test_export_driver COMMAND test_export_driver)
+
+# Q8 Stage 3: Creative controls (Manual path SLERP + Pitch-Speed decoupling + Formant preserve)
+add_executable(test_creative_controls
+    test_creative_controls.cpp
+    "${CPP_ROOT}/export/OfflineExportEngine.cpp"
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_creative_controls PRIVATE Threads::Threads)
+target_include_directories(test_creative_controls PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial" "${CPP_ROOT}/player" "${CPP_ROOT}/export")
+target_compile_definitions(test_creative_controls PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+if (NOT MSVC)
+    target_compile_options(test_creative_controls PRIVATE -O3 -fno-math-errno -fno-trapping-math -fno-signed-zeros)
+endif()
+add_test(NAME test_creative_controls COMMAND test_creative_controls)
