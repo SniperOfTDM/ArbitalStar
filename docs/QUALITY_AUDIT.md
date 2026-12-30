@@ -39,21 +39,22 @@
 
 | Metric | Q0 Baseline | Q1 | Q2 | Q3 | Q4 | Q5 | Q6 Final |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Scenario A p50 (µs) | 122.90 | — | — | — | — | — | — |
-| Scenario A p95 (µs) | 424.10 | — | — | — | — | — | — |
-| Scenario A p99 (µs) | 2089.70 | — | — | — | — | — | — |
-| Scenario A p99.9 (µs) | 4898.80 | — | — | — | — | — | — |
-| Scenario A max (µs) | 6465.40 | — | — | — | — | — | — |
-| Scenario A overruns | 2 | — | — | — | — | — | — |
-| HRIR refreshes (/s) | 374.40 | — | — | — | — | — | — |
-| Audio-thread HRIR calls | 3744 | — | — | — | — | — | — |
-| Worker HRIR calls | 0 | — | — | — | — | — | — |
-| Crossfade active (%) | 99.89% | — | — | — | — | — | — |
-| Active IR length (taps) | 128 | — | — | — | — | — | — |
-| Scenario A max sample step | 0.04999 | — | — | — | — | — | — |
-| Scenario A FNV-1a hash | `0x9ec4035dd7770a81` | — | — | — | — | — | — |
-| Scenario B (50 Hz) RMS err (°) | 2.17 | — | — | — | — | — | — |
-| Scenario C (200 Hz) RMS err (°) | 2.02 | — | — | — | — | — | — |
+| Scenario A p50 (µs) | 122.90 | 72.90 | — | — | — | — | — |
+| Scenario A p95 (µs) | 424.10 | 98.50 | — | — | — | — | — |
+| Scenario A p99 (µs) | 2089.70 | 121.20 | — | — | — | — | — |
+| Scenario A p99.9 (µs) | 4898.80 | 222.90 | — | — | — | — | — |
+| Scenario A max (µs) | 6465.40 | 459.50 | — | — | — | — | — |
+| Scenario A overruns | 2 | 0 | — | — | — | — | — |
+| HRIR refreshes (/s) | 374.40 | 374.20 | — | — | — | — | — |
+| Audio-thread HRIR calls | 3744 | 0 | — | — | — | — | — |
+| Worker HRIR calls | 0 | 3742 | — | — | — | — | — |
+| Worker compute p99 (µs) | N/A | 5.00 | — | — | — | — | — |
+| Crossfade active (%) | 99.89% | 99.79% | — | — | — | — | — |
+| Active IR length (taps) | 128 | 128 | — | — | — | — | — |
+| Scenario A max sample step | 0.04999 | 0.02162 | — | — | — | — | — |
+| Scenario A FNV-1a hash | `0x9ec4035dd7770a81` | `0x11d6490bfbd710f7` | — | — | — | — | — |
+| Scenario B (50 Hz) RMS err (°) | 2.17 | 2.17 | — | — | — | — | — |
+| Scenario C (200 Hz) RMS err (°) | 2.02 | 2.02 | — | — | — | — | — |
 
 ### New Host Quality Gate Tests (Q0 Baseline — Expected Failures Measuring Bugs)
 
