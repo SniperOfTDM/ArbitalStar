@@ -220,14 +220,13 @@ public:
         }
 
         // Snapshot latest sensor pair via lock-free seqlock read
-        Quat q0{}, q1{};
-        int64_t t0 = 0, t1 = 0;
+        Quat q1{};
+        int64_t t1 = 0;
         uint64_t gen = 0;
         bool readOk = false;
         for (int attempt = 0; attempt < 4; ++attempt) {
             uint64_t s1 = mSeqLock.load(std::memory_order_acquire);
             if (s1 & 1ULL) continue;
-            q0 = mPrevQ; t0 = mPrevTsNs;
             q1 = mLatestQ; t1 = mLatestTsNs;
             gen = mSampleGen.load(std::memory_order_acquire);
             std::atomic_thread_fence(std::memory_order_acquire);
@@ -242,6 +241,7 @@ public:
         if (mRecenterRequested.exchange(false, std::memory_order_acq_rel) || !mHasAnchorQ) {
             mAnchorQ = q1;
             mHasAnchorQ = true;
+            mAnchorSettleCount = 0;
             mQSmooth = Quat::identity();
             mOmegaX = mOmegaY = mOmegaZ = 0.0;
             mLastFilterTsNs = t1;
@@ -262,6 +262,23 @@ public:
         } else if (gen != mLastConsumedGen) {
             const double dt = std::clamp(static_cast<double>(t1 - mLastFilterTsNs) * 1e-9, 0.001, 0.100);
 
+            // Settle initial anchor average over first 16 stationary samples so recentering never locks
+            // onto a single MEMS gyro noise outlier.
+            if (mAnchorSettleCount < 16) {
+                double rx = 0.0, ry = 0.0, rz = 0.0;
+                toRotVec(qRel, rx, ry, rz);
+                const double relDeg = std::sqrt(rx * rx + ry * ry + rz * rz) * kRadToDeg;
+                if (relDeg < 0.35) {
+                    ++mAnchorSettleCount;
+                    const double w = 1.0 / static_cast<double>(mAnchorSettleCount + 1);
+                    mAnchorQ = slerp(mAnchorQ, q1, w);
+                    qRel = q1 * mAnchorQ.conjugate();
+                    qRel.normalize();
+                } else {
+                    mAnchorSettleCount = 16; // User is moving immediately; lock anchor as-is
+                }
+            }
+
             // 1. Predict filter state forward to t1 using smoothed angular velocity
             Quat qPred = fromRotVec(mOmegaX * dt, mOmegaY * dt, mOmegaZ * dt) * mQSmooth;
             qPred.normalize();
@@ -274,11 +291,11 @@ public:
             const double errDeg = std::sqrt(ex * ex + ey * ey + ez * ez) * kRadToDeg;
             const double speedDegPerSec = std::sqrt(mOmegaX * mOmegaX + mOmegaY * mOmegaY + mOmegaZ * mOmegaZ) * kRadToDeg;
 
-            // Adaptive noise floor: under stationary rest (<0.12 deg innovation & <1.5 deg/s), tighten
+            // Adaptive noise floor: under stationary rest (<0.30 deg innovation & <3.0 deg/s), tighten
             // alpha-beta gain so resting MEMS jitter stays well below 0.05 deg RMS; full responsiveness on motion.
-            const bool isRestNoise = (errDeg < 0.12 && speedDegPerSec < 1.5);
-            const double effAlpha = isRestNoise ? 0.12 : kDefaultAlpha;
-            const double effBeta = isRestNoise ? 0.008 : kDefaultBeta;
+            const bool isRestNoise = (errDeg < 0.30 && speedDegPerSec < 3.0);
+            const double effAlpha = isRestNoise ? 0.06 : kDefaultAlpha;
+            const double effBeta = isRestNoise ? 0.002 : kDefaultBeta;
 
             // 3. Alpha-beta update on SO(3)
             mQSmooth = slerp(qPred, qRel, effAlpha);
@@ -288,9 +305,9 @@ public:
             mOmegaZ += betaOverDt * ez;
             if (isRestNoise) {
                 // Gently bleed residual velocity bias when stationary
-                mOmegaX *= 0.85;
-                mOmegaY *= 0.85;
-                mOmegaZ *= 0.85;
+                mOmegaX *= 0.80;
+                mOmegaY *= 0.80;
+                mOmegaZ *= 0.80;
             }
 
             mLastFilterTsNs = t1;
@@ -370,6 +387,7 @@ private:
     // Audio-thread-only filter state
     bool mHasAnchorQ = false;
     bool mFilterInitialized = false;
+    int mAnchorSettleCount = 0;
     Quat mAnchorQ{};
     Quat mQSmooth{};
     double mOmegaX = 0.0;

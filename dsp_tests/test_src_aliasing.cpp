@@ -12,6 +12,16 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kThdTargetDb = -90.0;
 
+double besselI0(double x) {
+    double sum = 1.0, term = 1.0;
+    const double h = x * 0.5;
+    for (int k = 1; k <= 28; ++k) {
+        term *= (h / static_cast<double>(k));
+        sum += term * term;
+    }
+    return sum;
+}
+
 // Exact radix-2 Cooley-Tukey FFT
 void fft(std::vector<std::complex<double>>& a) {
     const size_t n = a.size();
@@ -68,10 +78,12 @@ double measureThdPlusNDb(int srcRate, int dstRate, double toneHz) {
     const size_t startFrame = (outFrames > kFftSize + 4096) ? 4096 : 0;
     std::vector<std::complex<double>> spec(kFftSize);
 
-    // 4-term Blackman-Harris window (>92 dB sidelobe suppression for accurate -90 dB THD+N)
+    // Kaiser window (beta = 14.0 -> -126 dB sidelobes, avoids window floor masking true < -100 dB SRC THD+N)
+    constexpr double kBeta = 14.0;
+    const double invI0 = 1.0 / besselI0(kBeta);
     for (size_t i = 0; i < kFftSize; ++i) {
-        double p = 2.0 * kPi * static_cast<double>(i) / static_cast<double>(kFftSize);
-        double w = 0.35875 - 0.48829 * std::cos(p) + 0.14128 * std::cos(2.0 * p) - 0.01168 * std::cos(3.0 * p);
+        double u = 2.0 * static_cast<double>(i) / static_cast<double>(kFftSize - 1) - 1.0;
+        double w = besselI0(kBeta * std::sqrt(std::max(0.0, 1.0 - u * u))) * invI0;
         double sample = (startFrame + i < outFrames) ? static_cast<double>(allOut[(startFrame + i) * 2]) : 0.0;
         spec[i] = std::complex<double>(sample * w, 0.0);
     }

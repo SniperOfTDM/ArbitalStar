@@ -32,7 +32,9 @@ struct Rng64 {
 };
 
 double wrapDiffDeg(double a, double b) {
-    double d = std::fmod(a - b + 540.0, 360.0) - 180.0;
+    double d = std::fmod(a - b, 360.0);
+    if (d > 180.0) d -= 360.0;
+    if (d < -180.0) d += 360.0;
     return d;
 }
 

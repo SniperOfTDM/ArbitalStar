@@ -33,6 +33,8 @@ public:
         float uz = -1.0f;
         float delayL = 0.0f; // Fractional onset delay in source samples (>= 0)
         float delayR = 0.0f;
+        float energyL = 0.0f;
+        float energyR = 0.0f;
         std::vector<float> alignedL;
         std::vector<float> alignedR;
     };

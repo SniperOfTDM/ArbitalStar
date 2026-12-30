@@ -12,8 +12,6 @@ namespace arbiter {
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
-constexpr float kPiF = 3.14159265358979323846f;
-constexpr float kDegToRadF = kPiF / 180.0f;
 constexpr float kInt16Scale = 1.0f / 32768.0f;
 
 // Modified Bessel function I0(x) for Kaiser window
@@ -72,27 +70,47 @@ const Sinc8Table& getSinc8Table() {
     return kTable;
 }
 
-double crossCorrLagParabolic(const float* a, const float* b, int n, int maxLag) {
-    int bestLag = 0;
+// Zero-phase ~2.5 kHz low-pass filter (forward + backward 1-pole) to extract smooth direct-wavefront
+// onset free from high-frequency pinna notches & polarity flips (Kulkarni & Colburn 1998).
+void zeroPhaseLowpass(const float* in, float* out, int n, double sampleRate) {
+    const double fc = 2500.0;
+    const double alpha = 1.0 - std::exp(-2.0 * kPi * fc / std::max(8000.0, sampleRate));
+    double s = 0.0;
+    for (int i = 0; i < n; ++i) {
+        s += alpha * (static_cast<double>(in[i]) - s);
+        out[i] = static_cast<float>(s);
+    }
+    s = 0.0;
+    for (int i = n - 1; i >= 0; --i) {
+        s += alpha * (static_cast<double>(out[i]) - s);
+        out[i] = static_cast<float>(s);
+    }
+}
+
+// Constrained cross-correlation around expected Woodworth acoustic delay to prevent secondary-lobe jumps
+double crossCorrLagWindowed(const float* a, const float* b, int n, int centerLag, int halfWindow, int absMaxLag) {
+    const int lo = std::max(-absMaxLag, centerLag - halfWindow);
+    const int hi = std::min(absMaxLag, centerLag + halfWindow);
+    const int span = hi - lo + 1;
+    std::vector<double> corrs(static_cast<size_t>(span), 0.0);
+    int bestIdx = 0;
     double bestVal = -1e30;
-    std::vector<double> corrs(static_cast<size_t>(maxLag * 2 + 1), 0.0);
-    for (int lag = -maxLag; lag <= maxLag; ++lag) {
+    for (int lag = lo; lag <= hi; ++lag) {
         double c = 0.0;
         const int iStart = std::max(0, -lag);
         const int iEnd = std::min(n, n - lag);
         for (int i = iStart; i < iEnd; ++i) {
             c += static_cast<double>(a[i]) * static_cast<double>(b[i + lag]);
         }
-        const int idx = lag + maxLag;
+        const int idx = lag - lo;
         corrs[static_cast<size_t>(idx)] = c;
         if (c > bestVal) {
             bestVal = c;
-            bestLag = lag;
+            bestIdx = idx;
         }
     }
-    double fracLag = static_cast<double>(bestLag);
-    const int bestIdx = bestLag + maxLag;
-    if (bestIdx > 0 && bestIdx < maxLag * 2) {
+    double fracLag = static_cast<double>(lo + bestIdx);
+    if (bestIdx > 0 && bestIdx + 1 < span) {
         const double y0 = corrs[static_cast<size_t>(bestIdx - 1)];
         const double y1 = corrs[static_cast<size_t>(bestIdx)];
         const double y2 = corrs[static_cast<size_t>(bestIdx + 1)];
@@ -105,6 +123,98 @@ double crossCorrLagParabolic(const float* a, const float* b, int n, int maxLag) 
         }
     }
     return fracLag;
+}
+
+// Radix-2 complex FFT (in-place) used strictly off-thread at dataset load for minimum-phase cepstrum
+void radix2Fft(std::vector<double>& re, std::vector<double>& im, bool inverse) {
+    const size_t n = re.size();
+    for (size_t i = 1, j = 0; i < n; ++i) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+            std::swap(re[i], re[j]);
+            std::swap(im[i], im[j]);
+        }
+    }
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const double ang = (inverse ? 2.0 : -2.0) * kPi / static_cast<double>(len);
+        const double wRe = std::cos(ang);
+        const double wIm = std::sin(ang);
+        for (size_t i = 0; i < n; i += len) {
+            double cRe = 1.0, cIm = 0.0;
+            for (size_t j = 0; j < len / 2; ++j) {
+                const size_t uIdx = i + j;
+                const size_t vIdx = uIdx + len / 2;
+                const double uRe = re[uIdx], uIm = im[uIdx];
+                const double vRe = re[vIdx] * cRe - im[vIdx] * cIm;
+                const double vIm = re[vIdx] * cIm + im[vIdx] * cRe;
+                re[uIdx] = uRe + vRe;
+                im[uIdx] = uIm + vIm;
+                re[vIdx] = uRe - vRe;
+                im[vIdx] = uIm - vIm;
+                const double nextRe = cRe * wRe - cIm * wIm;
+                cIm = cRe * wIm + cIm * wRe;
+                cRe = nextRe;
+            }
+        }
+    }
+    if (inverse) {
+        const double invN = 1.0 / static_cast<double>(n);
+        for (size_t i = 0; i < n; ++i) {
+            re[i] *= invN;
+            im[i] *= invN;
+        }
+    }
+}
+
+// Minimum-phase cepstral reconstruction (Kulkarni, Isabelle & Colburn 1999):
+// Preserves |H(f)| identically across all frequencies while collapsing excess phase so every
+// HRIR starts coherently at sample 0 with matched phase slope (eliminates comb filtering!).
+void computeMinimumPhase(const float* in, float* out, int n) {
+    size_t fftLen = 1;
+    while (fftLen < static_cast<size_t>(n) * 4) fftLen <<= 1;
+
+    std::vector<double> re(fftLen, 0.0), im(fftLen, 0.0);
+    for (int i = 0; i < n; ++i) {
+        re[static_cast<size_t>(i)] = static_cast<double>(in[i]);
+    }
+    radix2Fft(re, im, false);
+
+    // Log-magnitude spectrum (with -100 dB floor to prevent log(0))
+    for (size_t k = 0; k < fftLen; ++k) {
+        const double mag = std::sqrt(re[k] * re[k] + im[k] * im[k]);
+        re[k] = std::log(std::max(mag, 1e-6));
+        im[k] = 0.0;
+    }
+    // Real cepstrum via IFFT
+    radix2Fft(re, im, true);
+
+    // Causal minimum-phase cepstral folding: c[0], 2*c[1..N/2-1], c[N/2], 0 for k > N/2
+    for (size_t k = 1; k < fftLen / 2; ++k) {
+        re[k] *= 2.0;
+        im[k] = 0.0;
+    }
+    im[0] = 0.0;
+    im[fftLen / 2] = 0.0;
+    for (size_t k = fftLen / 2 + 1; k < fftLen; ++k) {
+        re[k] = 0.0;
+        im[k] = 0.0;
+    }
+
+    // Back to complex log-spectrum -> exp() -> IFFT to minimum-phase time-domain impulse
+    radix2Fft(re, im, false);
+    for (size_t k = 0; k < fftLen; ++k) {
+        const double mag = std::exp(re[k]);
+        const double ph = im[k];
+        re[k] = mag * std::cos(ph);
+        im[k] = mag * std::sin(ph);
+    }
+    radix2Fft(re, im, true);
+
+    for (int i = 0; i < n; ++i) {
+        out[i] = static_cast<float>(re[static_cast<size_t>(i)]);
+    }
 }
 
 double findPeakSampleParabolic(const float* ir, int n) {
@@ -220,12 +330,16 @@ bool HrirInterpolator::build(const std::vector<RawEntryView>& entries, uint32_t 
     }
     const double refPeak = findPeakSampleParabolic(refIr.data(), n);
 
-    // 2. Estimate sub-sample delays (delayL, delayR) for every entry
+    // 2. Estimate smooth, outlier-free sub-sample delays (delayL, delayR) via low-pass wavefront alignment
+    //    guided by Woodworth acoustic head radius (~8.75 cm -> ~35 samples @ 48 kHz max ITD)
     const int maxLag = std::min(48, std::max(8, n / 2 - 2));
+    const double maxEarShiftSamples = 0.00038 * static_cast<double>(mSampleRate); // ~18.2 samples per ear @ 48 kHz
     std::vector<double> rawDelayL(nEntries, 0.0);
     std::vector<double> rawDelayR(nEntries, 0.0);
     std::vector<float> tmpL(static_cast<size_t>(n));
     std::vector<float> tmpR(static_cast<size_t>(n));
+    std::vector<float> lpL(static_cast<size_t>(n));
+    std::vector<float> lpR(static_cast<size_t>(n));
 
     double minRawDelay = 1e9;
     for (size_t i = 0; i < nEntries; ++i) {
@@ -233,28 +347,40 @@ bool HrirInterpolator::build(const std::vector<RawEntryView>& entries, uint32_t 
             tmpL[static_cast<size_t>(k)] = static_cast<float>(entries[i].leftIr[k]) * kInt16Scale;
             tmpR[static_cast<size_t>(k)] = static_cast<float>(entries[i].rightIr[k]) * kInt16Scale;
         }
+        zeroPhaseLowpass(tmpL.data(), lpL.data(), n, static_cast<double>(mSampleRate));
+        zeroPhaseLowpass(tmpR.data(), lpR.data(), n, static_cast<double>(mSampleRate));
 
-        const double lagL = crossCorrLagParabolic(refIr.data(), tmpL.data(), n, maxLag);
-        const double lagR = crossCorrLagParabolic(refIr.data(), tmpR.data(), n, maxLag);
-        const double rawItd = crossCorrLagParabolic(tmpL.data(), tmpR.data(), n, maxLag);
+        // Expected Woodworth ear offset from lateral component ux (+1 right -> L delayed, R leads)
+        const double ux = std::clamp(static_cast<double>(entries[i].ux), -1.0, 1.0);
+        const int expItd = static_cast<int>(std::llround(-2.0 * ux * maxEarShiftSamples));
 
-        double dL = refPeak + lagL;
-        double dR = refPeak + lagR;
+        const double lpItd = crossCorrLagWindowed(lpL.data(), lpR.data(), n, expItd, 10, maxLag);
+        // Refine full-band ITD strictly within +/- 2 samples of low-pass wavefront ITD
+        const double rawItd = crossCorrLagWindowed(tmpL.data(), tmpR.data(), n,
+                                                   static_cast<int>(std::llround(lpItd)), 2, maxLag);
 
-        // Enforce exact interaural delay coherence (dR - dL == rawItd) around common propagation midpoint
-        const double mid = 0.5 * (dL + dR);
-        dL = mid - 0.5 * rawItd;
-        dR = mid + 0.5 * rawItd;
+        // Constant common-mode propagation anchor removes MIT KEMAR boom-arm distance jitter
+        // across elevation rings while preserving exact physical ITD (dR - dL == rawItd).
+        const double mid = refPeak;
+        double dL = mid - 0.5 * rawItd;
+        double dR = mid + 0.5 * rawItd;
 
         rawDelayL[i] = dL;
         rawDelayR[i] = dR;
         minRawDelay = std::min(minRawDelay, std::min(dL, dR));
     }
 
-    // Choose common anchor leaving pre-ringing headroom while guaranteeing delayL/R >= 0 for all entries
-    const double anchor = std::clamp(std::floor(minRawDelay - 1.0), 0.0, 12.0);
+    // Choose common anchor: minimum-phase cepstrum aligns onset at sample kMinPhasePad for dense measured
+    // datasets (>= 32 directions), while sparse synthetic packs keep time-shift alignment to preserve reflection taps.
+    const bool useMinPhase = (nEntries >= 32);
+    constexpr double kMinPhasePad = 4.0;
+    const double anchor = useMinPhase
+        ? std::min(kMinPhasePad, std::max(0.0, std::floor(minRawDelay)))
+        : std::clamp(std::floor(minRawDelay - 1.0), 0.0, 12.0);
     mAnchorSample = static_cast<float>(anchor);
 
+    std::vector<float> minL(static_cast<size_t>(n));
+    std::vector<float> minR(static_cast<size_t>(n));
     mAligned.resize(nEntries);
     for (size_t i = 0; i < nEntries; ++i) {
         for (int k = 0; k < n; ++k) {
@@ -274,10 +400,29 @@ bool HrirInterpolator::build(const std::vector<RawEntryView>& entries, uint32_t 
         ae.alignedL.resize(static_cast<size_t>(n));
         ae.alignedR.resize(static_cast<size_t>(n));
 
-        for (int k = 0; k < n; ++k) {
-            ae.alignedL[static_cast<size_t>(k)] = sampleSinc8(tmpL.data(), n, static_cast<float>(k) + delL);
-            ae.alignedR[static_cast<size_t>(k)] = sampleSinc8(tmpR.data(), n, static_cast<float>(k) + delR);
+        if (useMinPhase) {
+            computeMinimumPhase(tmpL.data(), minL.data(), n);
+            computeMinimumPhase(tmpR.data(), minR.data(), n);
+            // Sub-sample align minR's onset peak to minL (removes ~1-2 sample contralateral group-delay offset)
+            const float resLag = static_cast<float>(crossCorrLagWindowed(minL.data(), minR.data(), n, 0, 6, 8));
+            const float padF = static_cast<float>(anchor);
+            for (int k = 0; k < n; ++k) {
+                ae.alignedL[static_cast<size_t>(k)] = sampleSinc8(minL.data(), n, static_cast<float>(k) - padF);
+                ae.alignedR[static_cast<size_t>(k)] = sampleSinc8(minR.data(), n, static_cast<float>(k) - padF + resLag);
+            }
+        } else {
+            for (int k = 0; k < n; ++k) {
+                ae.alignedL[static_cast<size_t>(k)] = sampleSinc8(tmpL.data(), n, static_cast<float>(k) + delL);
+                ae.alignedR[static_cast<size_t>(k)] = sampleSinc8(tmpR.data(), n, static_cast<float>(k) + delR);
+            }
         }
+        double eL = 0.0, eR = 0.0;
+        for (int k = 0; k < n; ++k) {
+            eL += static_cast<double>(ae.alignedL[static_cast<size_t>(k)]) * ae.alignedL[static_cast<size_t>(k)];
+            eR += static_cast<double>(ae.alignedR[static_cast<size_t>(k)]) * ae.alignedR[static_cast<size_t>(k)];
+        }
+        ae.energyL = static_cast<float>(eL);
+        ae.energyR = static_cast<float>(eR);
     }
 
     // 3. Build Spherical Delaunay Triangulation (3D Convex Hull on unit sphere) & O(1) lookup grid
@@ -717,7 +862,7 @@ void HrirInterpolator::synthesize(float azimuthDeg, float elevationDeg,
     // Exact measured vertex fast-path (preserves 0.0 error at measured points when rates match)
     int exactSlot = -1;
     for (int j = 0; j < count; ++j) {
-        if (weights[j] > 0.9999f) {
+        if (weights[j] > 0.99999f) {
             exactSlot = static_cast<int>(indices[j]);
             break;
         }
@@ -746,12 +891,18 @@ void HrirInterpolator::synthesize(float azimuthDeg, float elevationDeg,
 
     float interpDelayL = 0.0f;
     float interpDelayR = 0.0f;
+    float targetEnergyL = 0.0f;
+    float targetEnergyR = 0.0f;
     for (int j = 0; j < count; ++j) {
         interpDelayL += mAligned[indices[j]].delayL * weights[j];
         interpDelayR += mAligned[indices[j]].delayR * weights[j];
+        targetEnergyL += mAligned[indices[j]].energyL * weights[j];
+        targetEnergyR += mAligned[indices[j]].energyR * weights[j];
     }
 
     // 1. Blend time-aligned HRIRs (all vertices arrive in phase at mAnchorSample -> zero comb filtering!)
+    float blendedEnergyL = 0.0f;
+    float blendedEnergyR = 0.0f;
     for (int k = 0; k < safeSrcLen; ++k) {
         float lSum = 0.0f;
         float rSum = 0.0f;
@@ -762,7 +913,17 @@ void HrirInterpolator::synthesize(float azimuthDeg, float elevationDeg,
         }
         blendedL[k] = lSum;
         blendedR[k] = rSum;
+        blendedEnergyL += lSum * lSum;
+        blendedEnergyR += rSum * rSum;
     }
+
+    // Energy-preserving broadband normalization eliminates residual phase-difference ILD sag inside triangles
+    const float eqGainL = (blendedEnergyL > 1e-10f && targetEnergyL > 1e-10f)
+        ? std::clamp(std::sqrt(targetEnergyL / blendedEnergyL), 0.75f, 1.35f)
+        : 1.0f;
+    const float eqGainR = (blendedEnergyR > 1e-10f && targetEnergyR > 1e-10f)
+        ? std::clamp(std::sqrt(targetEnergyR / blendedEnergyR), 0.75f, 1.35f)
+        : 1.0f;
 
     // 2. Re-apply fractional ear delays + sample-rate / pinna-scale resampling via 8-tap Kaiser sinc.
     // Exact valid tap count: ceil(srcLen / rateRatio), never truncating upsampled tails or zero-padding prematurely.
@@ -774,10 +935,12 @@ void HrirInterpolator::synthesize(float azimuthDeg, float elevationDeg,
         ? 1.0f
         : (srRatio * std::sqrt(clampedPinna));
 
+    const float scaleL = gainNorm * eqGainL;
+    const float scaleR = gainNorm * eqGainR;
     for (int i = 0; i < validOutTaps; ++i) {
         const float srcT = static_cast<float>(i) * rateRatio;
-        outLeftIr[i] = sampleSinc8(blendedL, safeSrcLen, srcT - interpDelayL) * gainNorm;
-        outRightIr[i] = sampleSinc8(blendedR, safeSrcLen, srcT - interpDelayR) * gainNorm;
+        outLeftIr[i] = sampleSinc8(blendedL, safeSrcLen, srcT - interpDelayL) * scaleL;
+        outRightIr[i] = sampleSinc8(blendedR, safeSrcLen, srcT - interpDelayR) * scaleR;
     }
     if (validOutTaps < outIrLength) {
         std::memset(outLeftIr + validOutTaps, 0, static_cast<size_t>(outIrLength - validOutTaps) * sizeof(float));
