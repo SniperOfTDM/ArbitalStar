@@ -27,6 +27,7 @@ object ArbitalRoutes {
     const val SPATIAL = "spatial"
     const val SETTINGS = "settings"
     const val TRACK_DETAILS = "track_details"
+    const val EXPORT_RENDER = "export_render"
 }
 
 /**
@@ -60,7 +61,8 @@ fun ArbitalNavGraph(
     equalizerContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
     spatialContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
     settingsContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
-    trackDetailsContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit) -> Unit,
+    trackDetailsContent: @Composable (onNavigateBack: () -> Unit, onOpenPlayer: () -> Unit, onOpenExportRender: () -> Unit) -> Unit,
+    exportRenderContent: @Composable (onNavigateBack: () -> Unit) -> Unit = {},
     navController: NavHostController = rememberNavController()
 ) {
     var pendingArtistId by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
@@ -176,7 +178,15 @@ fun ArbitalNavGraph(
         }
 
         composable(ArbitalRoutes.TRACK_DETAILS) {
-            trackDetailsContent(safePopBack, returnToPlayer)
+            trackDetailsContent(
+                safePopBack,
+                returnToPlayer,
+                { navigateSingleTop(ArbitalRoutes.EXPORT_RENDER) }
+            )
+        }
+
+        composable(ArbitalRoutes.EXPORT_RENDER) {
+            exportRenderContent(safePopBack)
         }
     }
 }

@@ -46,6 +46,7 @@ import com.sniperoftdm.arbitalstar.ui.common.FirstRunGuideOverlay
 import com.sniperoftdm.arbitalstar.ui.common.UpdateStatusBanner
 import com.sniperoftdm.arbitalstar.ui.details.TrackDetailsScreen
 import com.sniperoftdm.arbitalstar.ui.equalizer.EqualizerScreen
+import com.sniperoftdm.arbitalstar.ui.export.ExportRenderScreen
 import com.sniperoftdm.arbitalstar.ui.library.LibraryScreen
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalNavGraph
 import com.sniperoftdm.arbitalstar.ui.navigation.ArbitalRoutes
@@ -270,11 +271,20 @@ class MainActivity : ComponentActivity() {
                                 onOpenPlayer = onOpenPlayer
                             )
                         },
-                        trackDetailsContent = { onBack, onOpenPlayer ->
+                        trackDetailsContent = { onBack, onOpenPlayer, onOpenExportRender ->
                             TrackDetailsScreen(
                                 playbackViewModel = playbackViewModel,
+                                exportService = appContainer.offlineExportService,
                                 onNavigateBack = onBack,
-                                onOpenPlayer = onOpenPlayer
+                                onOpenPlayer = onOpenPlayer,
+                                onOpenCustomExport = onOpenExportRender
+                            )
+                        },
+                        exportRenderContent = { onBack ->
+                            ExportRenderScreen(
+                                playbackViewModel = playbackViewModel,
+                                exportService = appContainer.offlineExportService,
+                                onNavigateBack = onBack
                             )
                         }
                     )

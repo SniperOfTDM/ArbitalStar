@@ -8,6 +8,7 @@ import android.util.Log
 import com.sniperoftdm.arbitalstar.engine.OboeSpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialEngine
 import com.sniperoftdm.arbitalstar.engine.SpatialSensorTracker
+import com.sniperoftdm.arbitalstar.export.OfflineExportService
 import com.sniperoftdm.arbitalstar.extractors.AudioQualityExtractor
 import com.sniperoftdm.arbitalstar.extractors.BackgroundWaveformParser
 import com.sniperoftdm.arbitalstar.extractors.WaveformExtractor
@@ -75,6 +76,7 @@ class AppContainer(context: Context) {
         waveformExtractor = waveformExtractor
     )
     val mediaSessionController: MediaSessionController = MediaSessionController(appContext)
+    val offlineExportService: OfflineExportService = OfflineExportService(appContext)
 
     // Keeps background queue-advance, gapless handoff, and notification sync alive even if Activity is destroyed.
     private var backgroundPlaybackJob: Job? = null

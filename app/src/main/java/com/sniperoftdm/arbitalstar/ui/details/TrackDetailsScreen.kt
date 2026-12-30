@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.sniperoftdm.arbitalstar.export.ExportRenderConfig
+import com.sniperoftdm.arbitalstar.export.ExportUiState
+import com.sniperoftdm.arbitalstar.export.OfflineExportService
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
@@ -61,6 +65,7 @@ import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class TrackDetailsTab {
     OVERVIEW,
@@ -76,17 +81,23 @@ enum class TrackDetailsTab {
 @Composable
 fun TrackDetailsScreen(
     playbackViewModel: PlaybackViewModel,
+    exportService: OfflineExportService? = null,
     onNavigateBack: () -> Unit,
-    onOpenPlayer: () -> Unit
+    onOpenPlayer: () -> Unit,
+    onOpenCustomExport: () -> Unit = {}
 ) {
     val currentItem by playbackViewModel.currentItem.collectAsStateWithLifecycle()
     val isPlaying by playbackViewModel.isPlaying.collectAsStateWithLifecycle()
     val currentQuality by playbackViewModel.currentQuality.collectAsStateWithLifecycle()
     val currentLyrics by playbackViewModel.currentLyrics.collectAsStateWithLifecycle()
+    val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
+    val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
     val accent = LocalArtworkPalette.current.accent
+    val scope = rememberCoroutineScope()
 
     var activeTab by remember { mutableStateOf(TrackDetailsTab.OVERVIEW) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var quickExportState by remember { mutableStateOf<ExportUiState>(ExportUiState.Idle) }
 
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
@@ -278,6 +289,90 @@ fun TrackDetailsScreen(
                                                     text = "Tag Editor",
                                                     color = GlassClayTokens.TextPrimary,
                                                     fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Offline Export 8D Card: Quick Export (one tap) + Custom Render (full 7-section UI)
+                                GlassCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    cornerRadius = 22.dp,
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = "EXPORT 8D…",
+                                            color = GlassClayTokens.TextMuted,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.9.sp
+                                        )
+                                        Text(
+                                            text = "Render this track offline with the exact same 8D sound engine.",
+                                            color = GlassClayTokens.TextSecondary,
+                                            fontSize = 12.sp
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            val isQuickBusy = quickExportState is ExportUiState.Rendering
+                                            ClayButton(
+                                                onClick = {
+                                                    if (exportService == null || isQuickBusy) return@ClayButton
+                                                    val snap = ExportRenderConfig.fromLiveSnapshot(
+                                                        settings = appSettings,
+                                                        trackTitle = track.title,
+                                                        isHrtfEnabled = isHrtfEnabled
+                                                    )
+                                                    quickExportState = ExportUiState.Rendering(0f, "Quick Export…")
+                                                    scope.launch {
+                                                        val res = exportService.exportTrack(
+                                                            sourceUri = track.contentUri,
+                                                            sourceFilePath = track.filePath,
+                                                            config = snap,
+                                                            onProgress = { p, msg ->
+                                                                quickExportState = ExportUiState.Rendering(p, msg)
+                                                            }
+                                                        )
+                                                        quickExportState = res
+                                                        toastMessage = when (res) {
+                                                            is ExportUiState.Completed -> "Saved: ${res.displayLocation}"
+                                                            is ExportUiState.Failed -> res.message
+                                                            else -> null
+                                                        }
+                                                    }
+                                                },
+                                                isAccent = true,
+                                                cornerRadius = 15.dp,
+                                                contentPadding = PaddingValues(vertical = 12.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                val btnLabel = when (val s = quickExportState) {
+                                                    is ExportUiState.Rendering -> "Exporting ${(s.progress * 100).toInt()}%"
+                                                    else -> "Quick Export"
+                                                }
+                                                Text(
+                                                    text = btnLabel,
+                                                    color = GlassClayTokens.TextOnAccent,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            ClayButton(
+                                                onClick = onOpenCustomExport,
+                                                isHighlighted = true,
+                                                cornerRadius = 15.dp,
+                                                contentPadding = PaddingValues(vertical = 12.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    text = "Custom Render",
+                                                    color = GlassClayTokens.TextPrimary,
+                                                    fontSize = 13.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
