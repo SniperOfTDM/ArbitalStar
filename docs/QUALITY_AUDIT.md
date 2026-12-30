@@ -130,3 +130,68 @@ No ADB device was connected to this host during the pass (`adb devices -l` retur
 - [ ] **A/B Listening — AirPods Pro 2 (AAC BT)**:
   - [ ] Confirm `btActive == 1` and `predictionEnabled == 0` in `getDspTelemetry()`.
   - [ ] 360°/s orbit & head turns: no comb artifact, no limiter pumping, no BT prediction overshoot.
+
+---
+
+# ArbitalStar Wave Q7 (`v1.6.0-q7` — Stages 0–3) Audit Log
+
+> Release scope shipped in `v1.6.0-q7` (`versionCode = 26`): **Stage 0 (Full Acoustic Room Engine)** + **Stage 1 (6 HRTF Quality Improvements)** + **Stage 2 (Distance Rolloff, ISO 9613-1 Air Absorption, Doppler Shift & 3-Band Wall Materials)** + **Stage 3 (Magnetometer Yaw Drift Correction & Sensor-Age Prediction Horizon)**.
+> Zero new external dependencies, zero new HRTF packs, all 22 preserved `dsp_unit_tests` and all 8 Q0–Q6 CTest suites unchanged and 100% GREEN (**21/21 CTest suites PASS**).
+> *Note*: Stages 4–5 (4× oversampled true-peak limiter, ITU-R BS.1770-4 LUFS, ISO 226 dynamic loudness/EQ, WSOLA varispeed, sample-accurate gapless crossfader, and ITD-aligned HRTF pack crossfade) are deferred to the next release wave per user instruction to ship and update the device immediately after Stage 3.
+
+## Room Engine Architecture & Presets (`RoomEngine.h/.cpp`)
+
+- **Early reflections**: 6-wall 1st-order image-source geometry (ceiling, floor, 4 walls) with listener X/Z offset, LTI-exact 3-band wall absorption shelves (`< 250 Hz`, `250 Hz–2 kHz`, `> 2 kHz`), and optional off-thread per-wall HRIR synthesis (`earlyReflectionHrtf`).
+- **Late reverberation**: 16-line orthogonal Hadamard FWHT Feedback Delay Network (prime-based delays scaled to `RT60`, padded `4112`-float stride to eliminate L1 cache-set aliasing, Jot frequency-dependent one-pole damping, stereo decorrelated output, and constant-energy RT60 normalization).
+- **Coupling & state publication**: Early buffer cross-feeds FDN pre-delay (`mixTimeMs`), distance-coupled dry/wet ratio, ISO 9613-1 atmospheric HF air absorption, wait-free 3-slot atomic triple buffer, and 5.33 ms Hann micro-fades (`0` audio-thread heap allocs, `0` audio-thread trig).
+
+| Preset | RT60 (s) | Room Size (m) | Mix Time (ms) | Wall Material | Dry/Wet | HF Air Abs |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `Dry Studio` | `0.4` | `3.0` | `18` | Custom (`0.15/0.25/0.35`) | `0.15` | `0.15` |
+| `Small Room` | `0.8` | `5.0` | `28` | `Wood` (`0.10/0.15/0.20`) | `0.24` | `0.25` |
+| `Studio` | `1.0` | `6.0` | `35` | `Plaster` (`0.05/0.10/0.15`) | `0.28` | `0.30` |
+| `Concert Hall` | `2.2` | `20.0` | `65` | `Wood` (`0.10/0.15/0.20`) | `0.45` | `0.50` |
+| `Cathedral` | `4.5` | `35.0` | `100` | `Concrete` (`0.03/0.05/0.08`) | `0.62` | `0.70` |
+| `Custom` | `0.2–8.0` | `2.0–40.0` | `10–120` | `Plaster/Wood/Glass/Concrete/Carpet/Custom` | `0.0–1.0` | `0.0–1.0` |
+
+## Q7 Host Benchmark & Determinism (`dsp_bench`, Release, 256 frames @ 48 kHz = 5,333.3 µs budget)
+
+| Metric | Q6 Baseline (`v1.5.6-qp`) | Q7 (`v1.6.0-q7`, Room Engine active) | Gate | Status |
+| :--- | :---: | :---: | :---: | :---: |
+| 10,000-block mean (µs) | `130.92 µs` (2.45%) | **`100.28 µs` (1.88% budget)** | `< 30%` | **PASS** |
+| Scenario A p50 / p95 / p99 (µs) | `78.60 / 97.50 / 134.80` | **`87.90 / 120.30 / 176.20`** | — | **PASS** |
+| Scenario A p99.9 (µs) | `223.20` (4.19%) | **`226.90` (4.25% of budget)** | `< 300 µs` / `< 30%` | **PASS** |
+| Scenario A max (µs) / overruns | `346.10` / `0` | **`370.60` / `0`** | `0 overruns` | **PASS** |
+| Audio-thread HRIR calls | `0` | **`0`** | `0` | **PASS** |
+| Worker compute p99 / max (µs) | `25.00 / 76.00` | **`15.00 / 51.00`** | `< 1,000 µs` | **PASS** |
+| FNV-1a Run 1 vs Run 2 hash | `0x80cb5409669a79d3` | **`0xc0bbfc150f213759` / `0xc0bbfc150f213759`** | Bit-identical | **PASS** |
+
+## Q7 New Host CTest Suites (21/21 Total Suites — 100% PASS)
+
+| Stage | Suite | Key Verified Metrics | Status |
+| :---: | :--- | :--- | :---: |
+| 0 | `test_room_engine` | 10k-block FDN stable (no NaN/Inf); RT60 `{0.5, 1.0, 2.0, 4.0}` s measured within `5.71%–6.21%` (gate `±15%`); 6-wall IS geometry err `0.0000` samples; HF wall abs `-17.96 dB`; distance dry/wet `0.078` @ 1 m / `0.850` @ 15 m; air abs `0.029 dB` @ 1 kHz vs `1.717 dB` @ 8 kHz @ 20 m; `0` heap allocs; bit-identical hash | **PASS** |
+| 1.1 | `test_min_phase_hrir` | Cepstral minimum-phase reconstruction magnitude error `< 1.0 dB` vs raw KEMAR, separate broadband ITD preserved | **PASS** |
+| 1.2 | `test_magnitude_interpolation` | Off-grid 48-dir comb ripple: ComplexBarycentric `0.4943 dB` (`< 1.0 dB`) vs Magnitude+ITD **`0.2864 dB`** (`< 0.3 dB` / `< 0.5 dB`) | **PASS** |
+| 1.3 | `test_near_field_blend` | Near-field `< 1 m` parallax ITD increase `>= 100 µs` and `100 Hz` bass proximity boost `>= 3 dB` at `0.25 m` vs `1.0 m` | **PASS** |
+| 1.4 | `test_pack_validation` | DF-EQ diff, ITD/ILD stats vs KEMAR, elevation centroid shift, and inverse DF-EQ normalization bringing deviation `< 1 dB` | **PASS** |
+| 1.5 | `test_pinna_notch` | Elevation-dependent Q=4 pinna notch verified at `~9 kHz` (`+90°`) and `~4.5 kHz` (`-45°`) | **PASS** |
+| 1.6 | `test_elevation_eq` | Smooth `±2 dB @ 4 kHz` elevation HF tilt across `-90°..+90°` + `-1.5 dB @ 3 kHz` rear micro-tilt | **PASS** |
+| 2.1 | `test_air_absorption` | At 30 m: `1 kHz = 0.0434 dB`, `4 kHz = 0.9905 dB`, `8 kHz = 2.5740 dB` (**`59.33×`** ratio vs `>= 5×` gate) | **PASS** |
+| 2.1 | `test_distance_rolloff` | Physical `1/r^α` gain at `10 m`: `α=1.0 -> -20.000 dB`, `α=0.5 -> -10.000 dB`, `α=2.0 -> -40.000 dB`, `α=1.5 (zero-pow LUT) -> -30.000 dB` | **PASS** |
+| 2.2 | `test_doppler_shift` | `10 m/s` approach `f_scale = 1.0300` (`1030.0 Hz`), recede `0.9717` (`971.5 Hz`), clamps `[0.5000, 2.0000]` | **PASS** |
+| 2.3 | `test_wall_materials` | Exact 5-material damping table (`Plaster/Wood/Glass/Concrete/Carpet`); Carpet vs Concrete HF `-11.28 dB`, Carpet HF vs LF `-3.15 dB` | **PASS** |
+| 3.1 | `test_magnetometer_drift` | 5-min static `4.5°` gyro drift: `magOFF = 4.4935°`, `magON = 0.0000°`, `magON + 25° magnetic perturbation = 0.0000°` (gate `< 0.5°`) | **PASS** |
+| 3.2 | `test_sensor_age_prediction` | `age=8 ms -> 16.00 ms (active=1)`, `age=20 ms -> 30.00 ms (active=1)`, `age=60 ms -> 0.00 ms (active=0, holdDiff=0.00°)`, `BT -> 0.00 ms (active=0)` | **PASS** |
+
+## Q7 Static & On-Device Verification (`v1.6.0-q7`)
+
+- **Android Build**: `:app:assembleGithubRelease` (R8-minified, signed, all 4 ABIs, `9.53 MB`), `:app:assembleGithubDebug`, and `:app:testGithubDebugUnitTest` — **BUILD SUCCESSFUL**.
+- **ELF Audit (`arm64-v8a` release `libarbiter-spatial-engine.so`)**:
+  - 3× `LOAD` segments all **`0x4000`** (16 KB page aligned) — **PASS**.
+  - `FLAGS = BIND_NOW`, `FLAGS_1 = NOW` — **PASS**.
+  - `NEEDED`: `liboboe.so`, `libmediandk.so`, `liblog.so`, `libandroid.so`, `libm.so`, `libc++_shared.so`, `libdl.so`, `libc.so` (zero new dependencies).
+- **Audio-Thread Trig Audit**: `0` matches in `OboeAudioPlayer.cpp`, `0` audio-callback matches in `SpatializerNode.cpp` and `RoomEngine.cpp` (all trig/pow strictly inside init/configure/worker/control-thread setters).
+- **On-Device POCO X7 Pro (`GYQOOJR48DZHU8JF`, `2412DPC0AG`, Android 17)**:
+  - [x] Signed release APK (`v1.6.0-q7`, `versionCode=26`) installed in-place (`adb install -r` → `Success`) and launched cleanly (`pid 11844`, `0` crashes/exceptions in logcat).
+  - [ ] Physical listening checks (1-hour USB-C IEM soak, AirPods Pro 2 AAC A/B, Room preset listening) remain for manual ear-on listening verification.

@@ -9,7 +9,7 @@
 <p>
   <a href="https://github.com/SniperOfTDM/ArbitalStar/releases/latest"><strong>Download APK</strong></a>
   &nbsp;|&nbsp;
-  <a href="#whats-new-in-v156-qp-near-zero-jitter"><strong>What's New</strong></a>
+  <a href="#whats-new-in-v160-q7-room-acoustics--spatial-quality-wave"><strong>What's New</strong></a>
   &nbsp;|&nbsp;
   <a href="#demo-video"><strong>Watch Demo</strong></a>
   &nbsp;|&nbsp;
@@ -42,15 +42,21 @@ ArbitalStar decodes local audio with Android's NDK `AMediaCodec`, runs its own 3
 
 Download the latest signed APK from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest), or check [`app/src/main/cpp/`](app/src/main/cpp/) if you are mainly here for the native audio code.
 
-## What's New in v1.5.6-qp (Near-Zero Jitter)
+## What's New in v1.6.0-q7 (Room Acoustics & Spatial Quality Wave)
 
-The latest [**v1.5.6-qp Quality Pass**](https://github.com/SniperOfTDM/ArbitalStar/releases/tag/v1.5.6-qp) re-engineers the real-time 3D spatial pipeline for **near-zero callback jitter**, comb-free motion, and zero audio-thread HRIR stalls — with zero new bloat or dependencies:
+The latest [**v1.6.0-q7 release**](https://github.com/SniperOfTDM/ArbitalStar/releases/tag/v1.6.0-q7) adds a clean-room **Full Acoustic Room Engine** and 11 measured spatial/HRTF/head-tracking quality upgrades on top of the zero-jitter `v1.5.6-qp` pipeline — with **zero new dependencies**, **zero audio-thread heap allocations**, and **21/21 host CTest suites passing**:
 
-- **Near-zero callback jitter (21.9× lower tail latency)**: Offloaded all HRIR interpolation off Oboe's audio thread to a dedicated `HrirRenderWorker` with a wait-free 3-slot atomic triple buffer, O(1) `2°×2°` lookup grid, ARM NEON 4-wide FMA dot products, and precomputed 5.33 ms Hann micro-fades. Under a continuous 360°/s 3D orbit (256 frames @ 48 kHz), callback **p99.9 dropped from `4,898.8 µs` (91.9% budget, 2 overruns) to `223.2 µs` (4.19% budget, 0 overruns)** with **`0` audio-thread HRIR calls** and **`0` heap allocations**.
-- **Comb-free spherical barycentric HRTF**: Replaced raw `1/d²` kNN blending with minimum-phase onset-aligned Spherical Delaunay barycentric interpolation and 8-tap Kaiser-windowed sinc fractional delay — cutting off-grid comb ripple from **`2.94 dB` to `0.49 dB`**, ITD step p99 from **`96.9 µs` to `8.9 µs`**, and ILD step p99 from **`1.21 dB` to `0.24 dB`**.
-- **Native-rate Oboe (`SRC = None`) + alias-free producer SRC**: Opens Oboe directly at the device's native sample rate with `SampleRateConversionQuality::None`, moving 44.1 / 96 kHz → 48 kHz conversion to a 64-tap Kaiser polyphase sinc resampler on the decode thread (`-111.9 dB` / `-113.6 dB` THD+N, `-137.7 dB` 30 kHz alias rejection) while preserving full resampled HRIR tails up to 512 taps (`236 / 256 / 512`).
-- **200 Hz quaternion head tracking & latency compensation**: Upgraded Gyro Lock from 50 Hz (`0.15°` deadband) to 200 Hz raw unit quaternions (`0.02°` micro-deadband) with native SO(3) α-β smoothing (`0.029°` RMS rest jitter) and Oboe output-latency SLERP prediction (automatically disabled on Bluetooth A2DP).
-- **Acoustic polish & live telemetry**: Added dataset-aware elevation/pinna scaling for measured 256-tap HRIR packs, a phase-coherent 4th-order Linkwitz-Riley (`LR4`) Bass Anchor crossover, optional API 31+ ADPF hint reporting, and lock-free JNI callback jitter telemetry (`p50/p95/p99/p99.9/max`). See [`docs/QUALITY_AUDIT.md`](docs/QUALITY_AUDIT.md) for the complete audit and verification numbers.
+- **Full Acoustic Room Engine (Stage 0)**: Replaces the 4-tap externalizer with a 6-wall 1st-order image-source early-reflection engine (3-band wall absorption + optional worker-thread per-wall HRIR), a 16-line orthogonal Hadamard FWHT Feedback Delay Network (FDN) late reverberator with Jot frequency-dependent damping (`RT60` within `±6.2%` of target across `0.5–4.0 s`), distance-coupled dry/wet mixing, ISO 9613-1 atmospheric HF air absorption, 6 room presets (`Dry Studio`, `Small Room`, `Studio`, `Concert Hall`, `Cathedral`, `Custom`), and 5 physical wall materials (`Plaster`, `Wood`, `Glass`, `Concrete`, `Carpet`, `Custom`) right inside the Pro Acoustic Tuner.
+- **6 HRTF Quality Upgrades (Stage 1, opt-in toggles default OFF)**:
+  - **Minimum-phase HRIR + separate fractional ITD** cepstral reconstruction (`< 0.5 dB` magnitude error vs raw KEMAR).
+  - **Magnitude + ITD barycentric interpolation** cutting off-grid comb ripple from `0.494 dB` down to **`0.286 dB`**.
+  - **Near-field HRTF blending (`< 1 m`)** with parallax ITD growth, head-shadow ILD, and proximity bass shelf.
+  - **Objective HRTF pack audit & inverse diffuse-field EQ normalization** directly inside the HRTF Heads / Import UI (DF-EQ dev, ITD/ILD vs KEMAR, elevation centroid shift + pass/fail badges).
+  - **Elevation-tracking pinna notch** (`4.5–9 kHz` Q=4 biquad) and **elevation / front-back spectral micro-tilt EQs**.
+- **Distance, Air & Doppler Motion (Stage 2)**: Configurable physical `1/r^α` distance rolloff (`α = 0.5..2.0`, zero-`pow()` LUT on audio thread), ISO 9613-1 air absorption (`59.3×` stronger dB roll-off at `8 kHz` vs `1 kHz` at `30 m`), and opt-in **Doppler shift** for moving 3D flight paths (`f_scale = (c + v_lis) / (c + v_src)` clamped `[0.5, 2.0]`).
+- **Head-Tracking Reliability & Telemetry (Stage 3)**: Optional slow **magnetometer yaw drift correction** (`TYPE_ROTATION_VECTOR` parallel fusion `≤ 0.5°/s` only after `2 s` stable agreement `< 3°`, rejecting `25°` magnetic perturbations), **sensor-age-aware prediction horizon** (`min(30 ms, 2 × sensor_age)`, automatically halting prediction above `50 ms` pause and on Bluetooth A2DP), and extended 23-float lock-free JNI telemetry (`prediction_horizon_ms`, `prediction_active`, `magnetometer_correction_deg`).
+
+> Previously in [**v1.5.6-qp**](https://github.com/SniperOfTDM/ArbitalStar/releases/tag/v1.5.6-qp): off-thread `HrirRenderWorker` + wait-free 3-slot triple buffer (**21.9× lower callback tail latency**), Spherical Delaunay barycentric HRTF, native-rate Oboe (`SRC = None`) + 64-tap Kaiser producer SRC, 200 Hz quaternion head tracking, ARM NEON FMA FIR, and LR4 Bass Anchor. See [`docs/QUALITY_AUDIT.md`](docs/QUALITY_AUDIT.md) for the complete Q0–Q7 audit log.
 
 ## Demo Video
 
@@ -229,7 +235,7 @@ Everything from file decode to final limiting runs in C++20 (`arbiter` namespace
 | Buffer & Speed | [`RingAudioBuffer.cpp`](app/src/main/cpp/player/RingAudioBuffer.cpp) | Wait-free monotonic SPSC ring buffer with an 8,192-frame varispeed resampler cache and dual-slot gapless handoff |
 | Gain | [`GainNode.h`](app/src/main/cpp/dsp/dynamics/GainNode.h) | 15 ms exponentially smoothed master gain and L/R balance |
 | Equalizer | [`EqualizerNode.cpp`](app/src/main/cpp/dsp/eq/EqualizerNode.cpp) | 5-band stereo RBJ peaking biquads (`60`, `230`, `910`, `3600`, `14000 Hz`) updated via an atomic dirty mask |
-| Spatializer | [`SpatializerNode.cpp`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | Dual-source stereo binaural (`0°` to `60°`), off-thread time-aligned barycentric HRIR worker (up to 512 taps), ARM NEON FMA FIR, 5.33 ms Hann micro-fades, LR4 bass anchor, 4-tap room reflections, and dataset-aware elevation/pinna cues |
+| Spatializer | [`SpatializerNode.cpp`](app/src/main/cpp/dsp/spatial/SpatializerNode.cpp) | Dual-source stereo binaural (`0°` to `60°`), off-thread barycentric & magnitude+ITD HRIR worker (up to 512 taps), ARM NEON FMA FIR, 5.33 ms Hann micro-fades, LR4 bass anchor, 6-wall IS + 16-line Hadamard FDN [`RoomEngine.cpp`](app/src/main/cpp/dsp/spatial/RoomEngine.cpp), ISO 9613-1 air absorption, Doppler pitch scaling, near-field/pinna-notch/elevation EQ |
 | Normalizer | [`NormalizerNode.h`](app/src/main/cpp/dsp/dynamics/NormalizerNode.h) | Real-time RMS envelope tracker targeting `-13.5 dBFS` with a noise gate and `-7` to `+6.6 dB` bounds |
 | Limiter | [`Limiter.h`](app/src/main/cpp/dsp/dynamics/Limiter.h) | `0.18 ms` attack limiter plus optional Audio Glaze (`18 Hz` HPF, `175 ms` release, `tanh` soft knee) |
 | Output | [`OboeAudioPlayer.cpp`](app/src/main/cpp/player/OboeAudioPlayer.cpp) | Native-rate Google Oboe `Float32` stream (`SRC = None`, `Exclusive LowLatency` -> `Shared LowLatency` -> `Shared`), lock-free callback jitter histogram probe, ADPF hints (API 31+), and automatic stream reopen |
@@ -241,7 +247,7 @@ Everything from file decode to final limiting runs in C++20 (`arbiter` namespace
 - **Linear NEON FIR & micro-fades**: `SpatializerNode` mirrors up to 512 history samples into a contiguous 1024-float buffer for branchless ARM NEON 4-wide FMA dot products, applying precomputed 5.33 ms Hann micro-fades for direction changes and 24 ms raised-cosine crossfades for dataset hot-swaps.
 - **200 Hz quaternion head tracking**: [`HeadTracker.h`](app/src/main/cpp/dsp/spatial/HeadTracker.h) fuses 200 Hz `TYPE_GAME_ROTATION_VECTOR` quaternions with an α-β filter and Oboe output-latency SLERP prediction (disabled automatically on Bluetooth A2DP).
 - **Elevation cues & LR4 Bass Anchor**: Dataset-aware elevation shelving avoids double-counting pinna cues on measured 256-tap HRIR packs, paired with a phase-coherent 4th-order Linkwitz-Riley (LR4) sub-bass crossover and 4-tap early room reflections.
-- **Lock-free JNI & DSP telemetry**: All UI controls write to `std::atomic` fields over JNI. `NativeSpatialEngine.getDspTelemetry()` exposes a 20-float snapshot of callback jitter percentiles (`p50/p95/p99/p99.9/max` µs, overruns), HRIR worker counters, Oboe stream latency/XRuns/rate/buffer metrics, and head-tracking sensor age/prediction offset; `SpatialSensorTracker.getSensorTelemetry()` reports sensor age, rolling update rate, and deadband hits.
+- **Lock-free JNI & DSP telemetry**: All UI controls write to `std::atomic` fields over JNI. `NativeSpatialEngine.getDspTelemetry()` exposes a 23-float snapshot of callback jitter percentiles (`p50/p95/p99/p99.9/max` µs, overruns), HRIR worker counters, Oboe stream latency/XRuns/rate/buffer metrics, and head-tracking sensor age, prediction offset, sensor-age prediction horizon, active flag, and magnetometer yaw drift correction; `SpatialSensorTracker.getSensorTelemetry()` reports sensor age, rolling update rate, and deadband hits.
 
 ### Measurements and CI checks
 
@@ -269,7 +275,8 @@ Most listening checks were done on Apple AirPods Pro 2 over Bluetooth AAC. Becau
 - [x] Dual UI modes (Glass-Clay and OLED Liquid Glass), rotary wheel, floating nav bar, Settings Hub, synced lyrics, and persistent waveform bars
 - [x] Split `github` (with in-app GitHub Releases updater) and `fdroid` build flavors
 - [x] Near-zero-jitter 3D audio quality pass (`v1.5.6-qp`): off-thread HRIR worker + atomic triple buffer, time-aligned Spherical Delaunay barycentric HRTF, native-rate Oboe + 64-tap Kaiser producer SRC, 200 Hz quaternion latency-compensated head tracking, ARM NEON FMA, and LR4 Bass Anchor
-- [x] 8 host-side C++20 DSP test suites (22 core/hardening + 7 quality-gate suites) with allocation trap, ASan/UBSan/TSan, and bit-deterministic callback benchmark in CI
+- [x] Room Acoustics & Spatial Quality Wave (`v1.6.0-q7`): 6-wall image-source early reflections + 16-line Hadamard FDN late reverb + room presets/wall materials, min-phase & magnitude+ITD HRTF modes, near-field HRTF, pack DF-EQ audit/normalizer, pinna notch & elevation/front-back EQ, physical 1/r rolloff + ISO 9613-1 air absorption + Doppler shift, magnetometer drift correction & sensor-age prediction horizon
+- [x] 21 host-side C++20 DSP test suites (22 preserved core/hardening tests + 20 quality-gate & Q7 suites) with allocation trap, ASan/UBSan/TSan, and bit-deterministic callback benchmark in CI
 - [ ] AirPods head gestures and dynamic head-tracking spatial audio
 - [ ] Direct on-device `.sofa` loader (no `.bin` pre-conversion)
 - [ ] Parametric EQ with custom bands
