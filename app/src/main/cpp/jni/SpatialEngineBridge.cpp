@@ -908,6 +908,8 @@ Java_com_sniperoftdm_arbitalstar_engine_NativeSpatialEngine_setDatasetCrossfadeL
 
 // --- Q8 Stage 1 / v1.7.1: Offline 8D Spatial Export JNI Bridge (same C++20 DSP library as live) ---
 
+} // extern "C"
+
 namespace {
 
 bool decodeAudioFromFdNative(int fd,
@@ -1369,6 +1371,8 @@ arbiter::OfflineExportConfig unpackExportConfig(
 }
 
 } // namespace
+
+extern "C" {
 
 JNIEXPORT jfloat JNICALL
 Java_com_sniperoftdm_arbitalstar_export_NativeOfflineExporter_nativeGetProgress(JNIEnv*, jobject) {

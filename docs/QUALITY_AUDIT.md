@@ -294,3 +294,12 @@ No ADB device was connected to this host during the pass (`adb devices -l` retur
   - [ ] Interactive by-ear listening QA — Speed `1.5×` + Pitch `+3 st` verification by ear.
   - [ ] Interactive format check — WAV / FLAC / M4A (and MP3 WAV-fallback toast) in Export Render screen & attribution visible in file properties.
   - [ ] 2-hour continuous live playback soak check (`0` XRuns regression check).
+
+---
+
+## Wave Q8 Patch `v1.7.1-export` (`versionCode = 29`) — Export Stability & Guided UX
+
+- **Native FD MediaCodec Decoder (`66436f3`):** Moved Android offline audio decoding into C++ NDK `AMediaExtractor`/`AMediaCodec` (`nativeRenderFromFd`, zero new dependencies via existing `libmediandk.so`), eliminating JVM heap PCM allocation (`OutOfMemoryError` crashes) and adding post-EOS stall guards, 16/24/32-bit/float & multichannel decoding, instant cancellation, and smooth real-time `2% → 22% → 86% → 94% → 100%` phase progress (fixing the 6% stall).
+- **Zero-OOM Streaming M4A + Scoped Storage Play/Share (`66436f3`, `83d59d4`):** Replaced `wav16File.readBytes()` with 16 KB chunked AAC streaming, clamped M4A to Android's 48 kHz AAC ceiling with a plain-language notice, returned real `MediaStore` `content://` URIs for Play & Share (zero `FileUriExposedException`), preserved live `8D Orbit` motion in `fromLiveSnapshot`, and upgraded Quick Export with live progress bar, Cancel, Play, Share, and Retry controls.
+- **Plain-Language Explanations & Starter Path (`f041c7d`):** Added collapsible **How 8D Export Works** guide card, Reset-to-Live button, per-section & per-format plain-English descriptions, axis labels, and a one-tap **Figure-8** starter trajectory in Manual Path Editor, plus 3 new unit tests in `Stage2ExportUiStateTest`.
+- **Verification:** 30/30 host CTest suites PASS, `dsp_bench` FNV-1a determinism hash unchanged (`0xb8ae2f2159019f1d`), `:app:testGithubDebugUnitTest` PASS, signed R8-minified `:app:assembleGithubRelease` (`versionCode = 29`, `versionName = 1.7.1-export`) BUILD SUCCESSFUL, arm64-v8a ELF 16 KB alignment & zero new deps verified.
