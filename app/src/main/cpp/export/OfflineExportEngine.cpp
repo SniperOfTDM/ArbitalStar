@@ -466,6 +466,8 @@ OfflineExportResult OfflineExportEngine::renderBuffer(const DecodedAudioBuffer& 
         std::vector<float> tailOut;
         inSrc.process(padZeros.data(), padZeros.size() / 2, tailOut);
         dspAudio.insert(dspAudio.end(), tailOut.begin(), tailOut.end());
+        stereoSrc.clear();
+        stereoSrc.shrink_to_fit();
     } else if (srcRate != kDspSampleRate) {
         // Tiny clip (< 66 frames) linear fallback so 1-sample edge cases never return empty
         const size_t outF = std::max<size_t>(1, static_cast<size_t>(std::llround(static_cast<double>(trimmedFrames) * kDspSampleRate / srcRate)));
@@ -475,6 +477,8 @@ OfflineExportResult OfflineExportEngine::renderBuffer(const DecodedAudioBuffer& 
             dspAudio[i * 2] = stereoSrc[idx * 2];
             dspAudio[i * 2 + 1] = stereoSrc[idx * 2 + 1];
         }
+        stereoSrc.clear();
+        stereoSrc.shrink_to_fit();
     } else {
         dspAudio = std::move(stereoSrc);
     }
@@ -762,6 +766,8 @@ OfflineExportResult OfflineExportEngine::renderBuffer(const DecodedAudioBuffer& 
         std::vector<float> tailOut;
         outSrc.process(padZeros.data(), padZeros.size() / 2, tailOut);
         outStereoInterleaved.insert(outStereoInterleaved.end(), tailOut.begin(), tailOut.end());
+        dspAudio.clear();
+        dspAudio.shrink_to_fit();
     } else if (res.outputSampleRate != kDspSampleRate) {
         const size_t outF = std::max<size_t>(1, static_cast<size_t>(std::llround(static_cast<double>(totalDspFrames) * res.outputSampleRate / kDspSampleRate)));
         outStereoInterleaved.resize(outF * 2, 0.0f);
@@ -770,6 +776,8 @@ OfflineExportResult OfflineExportEngine::renderBuffer(const DecodedAudioBuffer& 
             outStereoInterleaved[i * 2] = dspAudio[idx * 2];
             outStereoInterleaved[i * 2 + 1] = dspAudio[idx * 2 + 1];
         }
+        dspAudio.clear();
+        dspAudio.shrink_to_fit();
     } else {
         outStereoInterleaved = std::move(dspAudio);
     }

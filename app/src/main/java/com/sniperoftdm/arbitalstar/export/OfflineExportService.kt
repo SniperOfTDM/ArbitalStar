@@ -8,12 +8,12 @@ import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
 import com.sniperoftdm.arbitalstar.BuildConfig
@@ -21,8 +21,11 @@ import com.sniperoftdm.arbitalstar.spatial.presets.PresetMotionMode
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -30,16 +33,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * On-device offline 8D audio export worker (Q8 Stage 1).
+ * On-device offline 8D audio export worker (Q8 / v1.7.1 hardened).
  *
- * Decodes local audio via Android [MediaExtractor] + [MediaCodec], runs the exact same
- * C++20 DSP library via [NativeOfflineExporter], and writes WAV / FLAC natively or
- * M4A (AAC) via on-device [MediaCodec] + [MediaMuxer] with customizable bitrate and
- * attribution metadata + reproducible sidecar `.json`.
+ * - Decodes directly in C++ via NDK `AMediaExtractor` + `AMediaCodec` from a file descriptor
+ *   (`0` bytes of JVM heap used for PCM audio — eliminates OutOfMemoryError crashes and 6% stalls).
+ * - Runs the exact same C++20 DSP chain as live playback via [NativeOfflineExporter].
+ * - Writes WAV / FLAC natively in C++, or streams WAV16 -> M4A (AAC) in 16 KB chunks via
+ *   [MediaCodec] + [MediaMuxer] with customizable bitrate and MediaStore `content://` publishing.
  */
 class OfflineExportService(private val context: Context) {
 
     private val appContext = context.applicationContext
+    private val localCancelFlag = AtomicBoolean(false)
+
+    private data class PublishedExport(
+        val displayLocation: String,
+        val contentUri: String?,
+        val directFilePath: String?
+    )
 
     fun isFormatAvailableOnDevice(format: ExportOutputFormat): Boolean = when (format) {
         ExportOutputFormat.WAV_16,
@@ -59,8 +70,9 @@ class OfflineExportService(private val context: Context) {
     }.getOrDefault(false)
 
     fun cancelActiveExport() {
+        localCancelFlag.set(true)
         if (NativeOfflineExporter.isAvailable) {
-            NativeOfflineExporter.nativeCancel()
+            runCatching { NativeOfflineExporter.nativeCancel() }
         }
     }
 
@@ -70,139 +82,268 @@ class OfflineExportService(private val context: Context) {
         config: ExportRenderConfig,
         onProgress: (Float, String) -> Unit
     ): ExportUiState = withContext(Dispatchers.IO) {
+        localCancelFlag.set(false)
         if (!NativeOfflineExporter.isAvailable) {
-            return@withContext ExportUiState.Failed("Native audio engine library is not loaded.")
+            return@withContext ExportUiState.Failed("Native 8D audio engine library is not loaded.")
         }
-
-        val startMs = System.currentTimeMillis()
-        onProgress(0.02f, "Preparing head model…")
-        val kemarFile = ensureKemarAssetExtracted()
-            ?: return@withContext ExportUiState.Failed("Built-in MIT KEMAR asset could not be prepared.")
-
-        onProgress(0.06f, "Decoding source audio…")
-        val decoded = decodeAudioToFloatPcm(sourceUri, sourceFilePath)
-            ?: return@withContext ExportUiState.Failed("Could not decode source audio track.")
-
-        var requestedFormat = config.outputFormat
-        var fallbackNotice: String? = null
-        if (!isFormatAvailableOnDevice(requestedFormat)) {
-            requestedFormat = ExportOutputFormat.WAV_16
-            fallbackNotice = "Your phone doesn't support this format — saving WAV."
-        }
-
-        val needsAacEncode = (requestedFormat == ExportOutputFormat.M4A)
-        val nativeFormat = if (needsAacEncode) ExportOutputFormat.WAV_16 else requestedFormat
-        val finalExt = requestedFormat.extension
-        val safeBaseName = config.fileName
-            .substringBeforeLast('.')
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-            .trim()
-            .ifBlank { "ArbitalStar_8D" }
 
         val workDir = File(appContext.cacheDir, "offline_export").apply { mkdirs() }
-        val nativeOutFile = File(workDir, "${safeBaseName}_tmp.${nativeFormat.extension}")
-        if (nativeOutFile.exists()) nativeOutFile.delete()
+        var nativeOutFile: File? = null
+        var m4aTempFile: File? = null
 
-        val progressPoller = launch {
-            while (isActive) {
-                val p = NativeOfflineExporter.nativeGetProgress().coerceIn(0f, 1f)
-                val scaled = 0.12f + p * (if (needsAacEncode) 0.70f else 0.82f)
-                onProgress(scaled, "Rendering 8D spatial DSP…")
-                delay(80L)
+        try {
+            val startMs = System.currentTimeMillis()
+            onProgress(0.02f, "Preparing head model…")
+            val kemarFile = ensureKemarAssetExtracted()
+                ?: return@withContext ExportUiState.Failed("Built-in MIT KEMAR head model could not be prepared.")
+
+            var requestedFormat = config.outputFormat
+            var fallbackNotice: String? = null
+            if (!isFormatAvailableOnDevice(requestedFormat)) {
+                requestedFormat = ExportOutputFormat.WAV_16
+                fallbackNotice = "Your phone doesn't support this format — saving WAV."
+            }
+
+            val needsAacEncode = (requestedFormat == ExportOutputFormat.M4A)
+            val effectiveSampleRate = if (needsAacEncode && config.outputSampleRate > 48000) {
+                fallbackNotice = fallbackNotice ?: "M4A (AAC) supports up to 48 kHz — rendered at 48 kHz."
+                48000
+            } else {
+                config.outputSampleRate
+            }
+            val nativeFormat = if (needsAacEncode) ExportOutputFormat.WAV_16 else requestedFormat
+            val safeBaseName = config.fileName
+                .substringBeforeLast('.')
+                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                .trim()
+                .ifBlank { "ArbitalStar_8D" }
+
+            val outTmp = File(workDir, "${safeBaseName}_${System.currentTimeMillis()}_tmp.${nativeFormat.extension}")
+            nativeOutFile = outTmp
+            if (outTmp.exists()) outTmp.delete()
+
+            val floatParams = packFloatParams(config)
+            val intParams = packIntParams(config, nativeFormat, effectiveSampleRate)
+            val manualFlat = if (config.motionMode == PresetMotionMode.MANUAL_DRAW && config.manualPathPoints.isNotEmpty()) {
+                FloatArray(config.manualPathPoints.size * 3).also { arr ->
+                    config.manualPathPoints.forEachIndexed { idx, pt ->
+                        arr[idx * 3] = pt.tNorm
+                        arr[idx * 3 + 1] = pt.azDeg
+                        arr[idx * 3 + 2] = pt.elDeg
+                    }
+                }
+            } else null
+
+            val progressScale = if (needsAacEncode) 0.82f else 0.94f
+            val progressPoller = launch {
+                while (isActive && !localCancelFlag.get()) {
+                    val rawP = NativeOfflineExporter.nativeGetProgress().coerceIn(0f, 1f)
+                    val phase = NativeOfflineExporter.nativeGetPhase()
+                    val label = when (phase) {
+                        1 -> "Decoding source audio…"
+                        2 -> "Rendering 8D spatial audio…"
+                        3 -> "Writing audio file…"
+                        else -> "Preparing 8D engine…"
+                    }
+                    onProgress((rawP * progressScale).coerceIn(0.02f, progressScale), label)
+                    delay(60L)
+                }
+            }
+
+            onProgress(0.03f, "Opening source audio…")
+            val nativeResult: FloatArray? = try {
+                runNativeRenderFromSource(
+                    sourceUri = sourceUri,
+                    sourceFilePath = sourceFilePath,
+                    kemarPath = kemarFile.absolutePath,
+                    outputPath = outTmp.absolutePath,
+                    config = config,
+                    floatParams = floatParams,
+                    intParams = intParams,
+                    manualFlat = manualFlat
+                )
+            } finally {
+                progressPoller.cancel()
+            }
+
+            if (localCancelFlag.get()) {
+                return@withContext ExportUiState.Failed("Export cancelled.")
+            }
+
+            val nativeErr = runCatching { NativeOfflineExporter.nativeGetLastError() }.getOrNull().orEmpty().trim()
+            if (nativeResult == null || nativeResult.size < 6) {
+                return@withContext ExportUiState.Failed(
+                    nativeErr.ifBlank { "Offline 8D render could not complete. Try trimming the track or choosing WAV 16-bit." }
+                )
+            }
+            if (nativeResult[0] < 0f) {
+                return@withContext ExportUiState.Failed("Export cancelled.")
+            }
+            if (nativeResult[0] <= 0f || !outTmp.isFile || outTmp.length() <= 44L) {
+                return@withContext ExportUiState.Failed(
+                    nativeErr.ifBlank { "Offline spatial engine could not render this track." }
+                )
+            }
+
+            val finalTempFile: File
+            if (needsAacEncode) {
+                onProgress(0.83f, "Encoding M4A (${config.bitrateKbps} kbps)…")
+                val m4aTmp = File(workDir, "${safeBaseName}_${System.currentTimeMillis()}_tmp.m4a")
+                m4aTempFile = m4aTmp
+                val encodedOk = encodeWav16ToM4aStreaming(
+                    wav16File = outTmp,
+                    outM4aFile = m4aTmp,
+                    sampleRate = effectiveSampleRate,
+                    bitrateKbps = config.bitrateKbps,
+                    onEncodeProgress = { frac ->
+                        onProgress(0.83f + 0.11f * frac.coerceIn(0f, 1f), "Encoding M4A (${config.bitrateKbps} kbps)…")
+                    }
+                )
+                if (localCancelFlag.get()) {
+                    return@withContext ExportUiState.Failed("Export cancelled.")
+                }
+                if (encodedOk && m4aTmp.isFile && m4aTmp.length() > 128L) {
+                    outTmp.delete()
+                    finalTempFile = m4aTmp
+                } else {
+                    m4aTmp.delete()
+                    fallbackNotice = "Your phone's AAC encoder declined this track — saved lossless WAV instead."
+                    requestedFormat = ExportOutputFormat.WAV_16
+                    finalTempFile = outTmp
+                }
+            } else {
+                finalTempFile = outTmp
+            }
+
+            onProgress(0.95f, "Saving to Music/ArbitalStar Exports…")
+            val finalFileName = "$safeBaseName.${requestedFormat.extension}"
+            val published = publishToExportsFolder(finalTempFile, finalFileName, requestedFormat)
+                ?: return@withContext ExportUiState.Failed("Could not save file to device storage. Check free storage space.")
+
+            val sidecarTemp = File(outTmp.absolutePath + ".json")
+            if (sidecarTemp.isFile) {
+                if (published.directFilePath != null) {
+                    runCatching {
+                        val sidecarDst = File(published.directFilePath + ".json")
+                        sidecarDst.parentFile?.mkdirs()
+                        sidecarTemp.copyTo(sidecarDst, overwrite = true)
+                    }
+                }
+                sidecarTemp.delete()
+            }
+
+            val sizeMb = finalTempFile.length() / (1024.0 * 1024.0)
+            finalTempFile.delete()
+            val elapsedSec = (System.currentTimeMillis() - startMs) / 1000.0
+            onProgress(1.0f, "Export complete")
+
+            ExportUiState.Completed(
+                outputFilePath = published.directFilePath ?: published.displayLocation,
+                displayLocation = published.displayLocation,
+                fileSizeMb = sizeMb,
+                elapsedSec = elapsedSec,
+                measuredLufs = nativeResult[3],
+                measuredTruePeakDbtp = nativeResult[4],
+                formatFallbackNotice = fallbackNotice,
+                contentUri = published.contentUri,
+                mimeType = requestedFormat.mimeType
+            )
+        } catch (ce: CancellationException) {
+            cancelActiveExport()
+            throw ce
+        } catch (oom: OutOfMemoryError) {
+            Log.e("OfflineExportService", "Out of memory during export", oom)
+            ExportUiState.Failed("Not enough free memory to export this track. Close background apps or trim the track range in Custom Render.")
+        } catch (t: Throwable) {
+            Log.e("OfflineExportService", "Unexpected export failure", t)
+            ExportUiState.Failed(t.message?.takeIf { it.isNotBlank() } ?: "Export failed unexpectedly. Please try again.")
+        } finally {
+            runCatching {
+                nativeOutFile?.let { f ->
+                    if (f.exists()) f.delete()
+                    File(f.absolutePath + ".json").takeIf { it.exists() }?.delete()
+                }
+                m4aTempFile?.takeIf { it.exists() }?.delete()
+            }
+        }
+    }
+
+    private fun runNativeRenderFromSource(
+        sourceUri: String,
+        sourceFilePath: String,
+        kemarPath: String,
+        outputPath: String,
+        config: ExportRenderConfig,
+        floatParams: FloatArray,
+        intParams: IntArray,
+        manualFlat: FloatArray?
+    ): FloatArray? {
+        val version = BuildConfig.VERSION_NAME.ifBlank { ExportMetadata.DEFAULT_VERSION }
+        val directFile = sourceFilePath.takeIf { it.isNotBlank() }?.let(::File)
+        if (directFile != null && directFile.isFile && directFile.canRead()) {
+            ParcelFileDescriptor.open(directFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                return NativeOfflineExporter.nativeRenderFromFd(
+                    fd = pfd.fd,
+                    offset = 0L,
+                    length = directFile.length(),
+                    kemarPath = kemarPath,
+                    hrtfPackPath = config.hrtfPackPath.orEmpty(),
+                    outputPath = outputPath,
+                    presetId = config.preset.id,
+                    presetName = config.preset.name,
+                    hrtfPackName = config.hrtfPackName,
+                    appVersion = version,
+                    author = ExportMetadata.DEFAULT_AUTHOR,
+                    floatParams = floatParams,
+                    intParams = intParams,
+                    manualPathFlat = manualFlat
+                )
             }
         }
 
-        val floatParams = packFloatParams(config)
-        val intParams = packIntParams(config, nativeFormat)
-        val manualFlat = if (config.motionMode == PresetMotionMode.MANUAL_DRAW && config.manualPathPoints.isNotEmpty()) {
-            FloatArray(config.manualPathPoints.size * 3).also { arr ->
-                config.manualPathPoints.forEachIndexed { idx, pt ->
-                    arr[idx * 3] = pt.tNorm
-                    arr[idx * 3 + 1] = pt.azDeg
-                    arr[idx * 3 + 2] = pt.elDeg
-                }
+        val parsedUri = Uri.parse(sourceUri)
+        val afd = appContext.contentResolver.openAssetFileDescriptor(parsedUri, "r")
+        if (afd != null) {
+            afd.use { descriptor ->
+                return NativeOfflineExporter.nativeRenderFromFd(
+                    fd = descriptor.parcelFileDescriptor.fd,
+                    offset = descriptor.startOffset,
+                    length = descriptor.declaredLength,
+                    kemarPath = kemarPath,
+                    hrtfPackPath = config.hrtfPackPath.orEmpty(),
+                    outputPath = outputPath,
+                    presetId = config.preset.id,
+                    presetName = config.preset.name,
+                    hrtfPackName = config.hrtfPackName,
+                    appVersion = version,
+                    author = ExportMetadata.DEFAULT_AUTHOR,
+                    floatParams = floatParams,
+                    intParams = intParams,
+                    manualPathFlat = manualFlat
+                )
             }
-        } else null
+        }
 
-        val nativeResult = try {
-            NativeOfflineExporter.nativeRenderToFile(
-                pcmInput = decoded.samples,
-                srcSampleRate = decoded.sampleRate,
-                srcChannels = decoded.channels,
-                kemarPath = kemarFile.absolutePath,
+        // Last-resort URI open via openFileDescriptor
+        appContext.contentResolver.openFileDescriptor(parsedUri, "r")?.use { pfd ->
+            return NativeOfflineExporter.nativeRenderFromFd(
+                fd = pfd.fd,
+                offset = 0L,
+                length = pfd.statSize,
+                kemarPath = kemarPath,
                 hrtfPackPath = config.hrtfPackPath.orEmpty(),
-                outputPath = nativeOutFile.absolutePath,
+                outputPath = outputPath,
                 presetId = config.preset.id,
                 presetName = config.preset.name,
                 hrtfPackName = config.hrtfPackName,
-                appVersion = BuildConfig.VERSION_NAME.ifBlank { ExportMetadata.DEFAULT_VERSION },
+                appVersion = version,
                 author = ExportMetadata.DEFAULT_AUTHOR,
                 floatParams = floatParams,
                 intParams = intParams,
                 manualPathFlat = manualFlat
             )
-        } finally {
-            progressPoller.cancel()
         }
-
-        if (nativeResult == null || nativeResult.size < 6) {
-            return@withContext ExportUiState.Failed("Offline spatial render failed.")
-        }
-        if (nativeResult[0] < 0f) {
-            nativeOutFile.delete()
-            return@withContext ExportUiState.Failed("Export cancelled.")
-        }
-        if (nativeResult[0] <= 0f || !nativeOutFile.isFile) {
-            return@withContext ExportUiState.Failed("Offline spatial engine returned an error.")
-        }
-
-        val finalTempFile: File
-        if (needsAacEncode) {
-            onProgress(0.84f, "Encoding M4A (${config.bitrateKbps} kbps)…")
-            val m4aTemp = File(workDir, "${safeBaseName}_tmp.m4a")
-            val encodedOk = encodeWav16ToM4a(
-                wav16File = nativeOutFile,
-                outM4aFile = m4aTemp,
-                sampleRate = config.outputSampleRate,
-                bitrateKbps = config.bitrateKbps
-            )
-            if (encodedOk && m4aTemp.isFile && m4aTemp.length() > 128L) {
-                nativeOutFile.delete()
-                finalTempFile = m4aTemp
-            } else {
-                fallbackNotice = "Your phone doesn't support this format — saving WAV."
-                requestedFormat = ExportOutputFormat.WAV_16
-                finalTempFile = nativeOutFile
-            }
-        } else {
-            finalTempFile = nativeOutFile
-        }
-
-        onProgress(0.95f, "Saving to Music/ArbitalStar Exports…")
-        val finalFileName = "$safeBaseName.${requestedFormat.extension}"
-        val savedInfo = publishToExportsFolder(finalTempFile, finalFileName, requestedFormat.mimeType)
-        val sidecarTemp = File(nativeOutFile.absolutePath + ".json")
-        if (sidecarTemp.isFile && savedInfo.second != null) {
-            runCatching {
-                sidecarTemp.copyTo(File(savedInfo.second + ".json"), overwrite = true)
-            }
-            sidecarTemp.delete()
-        }
-
-        val sizeMb = finalTempFile.length() / (1024.0 * 1024.0)
-        finalTempFile.delete()
-        val elapsedSec = (System.currentTimeMillis() - startMs) / 1000.0
-        onProgress(1.0f, "Export complete")
-
-        ExportUiState.Completed(
-            outputFilePath = savedInfo.second ?: savedInfo.first,
-            displayLocation = savedInfo.first,
-            fileSizeMb = sizeMb,
-            elapsedSec = elapsedSec,
-            measuredLufs = nativeResult[3],
-            measuredTruePeakDbtp = nativeResult[4],
-            formatFallbackNotice = fallbackNotice
-        )
+        return null
     }
 
     private fun ensureKemarAssetExtracted(): File? = runCatching {
@@ -214,148 +355,45 @@ class OfflineExportService(private val context: Context) {
         dst.takeIf { it.isFile && it.length() > 1024L }
     }.getOrNull()
 
-    private data class DecodedPcm(
-        val samples: FloatArray,
-        val sampleRate: Int,
-        val channels: Int
-    )
-
-    private fun decodeAudioToFloatPcm(sourceUri: String, sourceFilePath: String): DecodedPcm? {
-        val extractor = MediaExtractor()
-        var codec: MediaCodec? = null
-        return try {
-            val file = sourceFilePath.takeIf { it.isNotBlank() }?.let(::File)
-            if (file != null && file.isFile && file.canRead()) {
-                extractor.setDataSource(file.absolutePath)
-            } else {
-                extractor.setDataSource(appContext, Uri.parse(sourceUri), null)
-            }
-
-            var audioTrackIdx = -1
-            var trackFormat: MediaFormat? = null
-            for (i in 0 until extractor.trackCount) {
-                val fmt = extractor.getTrackFormat(i)
-                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
-                if (mime.startsWith("audio/")) {
-                    audioTrackIdx = i
-                    trackFormat = fmt
-                    break
-                }
-            }
-            if (audioTrackIdx < 0 || trackFormat == null) return null
-            extractor.selectTrack(audioTrackIdx)
-
-            val mime = trackFormat.getString(MediaFormat.KEY_MIME) ?: return null
-            var sampleRate = trackFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            var channels = trackFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
-            var pcmEncoding = 2 // AudioFormat.ENCODING_PCM_16BIT
-
-            codec = MediaCodec.createDecoderByType(mime)
-            codec.configure(trackFormat, null, null, 0)
-            codec.start()
-
-            val chunks = ArrayList<FloatArray>()
-            var totalSamples = 0
-            val info = MediaCodec.BufferInfo()
-            var inputDone = false
-            var outputDone = false
-
-            while (!outputDone) {
-                if (!inputDone) {
-                    val inIdx = codec.dequeueInputBuffer(10_000L)
-                    if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx)!!
-                        val read = extractor.readSampleData(inBuf, 0)
-                        if (read < 0) {
-                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            codec.queueInputBuffer(inIdx, 0, read, extractor.sampleTime, 0)
-                            extractor.advance()
-                        }
-                    }
-                }
-                val outIdx = codec.dequeueOutputBuffer(info, 10_000L)
-                when {
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val outFmt = codec.outputFormat
-                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                            sampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        }
-                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                            channels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 2)
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
-                            outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)
-                        ) {
-                            pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                        }
-                    }
-                    outIdx >= 0 -> {
-                        val outBuf = codec.getOutputBuffer(outIdx)
-                        if (outBuf != null && info.size > 0) {
-                            outBuf.position(info.offset)
-                            outBuf.limit(info.offset + info.size)
-                            val bb = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN)
-                            val floats = if (pcmEncoding == 4) { // ENCODING_PCM_FLOAT
-                                val count = info.size / 4
-                                FloatArray(count) { bb.float }
-                            } else {
-                                val count = info.size / 2
-                                FloatArray(count) { bb.short / 32768f }
-                            }
-                            chunks.add(floats)
-                            totalSamples += floats.size
-                        }
-                        codec.releaseOutputBuffer(outIdx, false)
-                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
-                        }
-                    }
-                }
-            }
-
-            val merged = FloatArray(totalSamples)
-            var pos = 0
-            for (c in chunks) {
-                System.arraycopy(c, 0, merged, pos, c.size)
-                pos += c.size
-            }
-            DecodedPcm(merged, sampleRate, channels)
-        } catch (e: Exception) {
-            Log.e("OfflineExportService", "Failed decoding source track", e)
-            null
-        } finally {
-            runCatching { codec?.stop() }
-            runCatching { codec?.release() }
-            runCatching { extractor.release() }
-        }
-    }
-
-    private fun encodeWav16ToM4a(
+    /**
+     * Streams WAV16 PCM into Android AAC MediaCodec + MediaMuxer using a tiny 16 KB buffer
+     * (zero full-file ByteArray allocation — eliminates OOM crashes on long tracks).
+     */
+    private fun encodeWav16ToM4aStreaming(
         wav16File: File,
         outM4aFile: File,
         sampleRate: Int,
-        bitrateKbps: Int
+        bitrateKbps: Int,
+        onEncodeProgress: (Float) -> Unit
     ): Boolean {
         var encoder: MediaCodec? = null
         var muxer: MediaMuxer? = null
+        var raf: RandomAccessFile? = null
         return try {
-            val rawBytes = wav16File.readBytes()
-            // Locate 'data' chunk in WAV
-            var dataOffset = 44
-            var dataLength = (rawBytes.size - 44).coerceAtLeast(0)
-            var scan = 12
-            while (scan + 8 <= rawBytes.size) {
-                val id = String(rawBytes, scan, 4)
-                val size = ByteBuffer.wrap(rawBytes, scan + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            raf = RandomAccessFile(wav16File, "r")
+            val fileLen = raf.length()
+            if (fileLen <= 44L) return false
+
+            // Scan WAV chunks safely without loading PCM into RAM
+            var dataOffset = 44L
+            var dataLength = (fileLen - 44L).coerceAtLeast(0L)
+            raf.seek(12L)
+            val hdr = ByteArray(8)
+            while (raf.filePointer + 8L <= fileLen) {
+                if (raf.read(hdr) != 8) break
+                val id = String(hdr, 0, 4, Charsets.US_ASCII)
+                val chunkSize = ByteBuffer.wrap(hdr, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
                 if (id == "data") {
-                    dataOffset = scan + 8
-                    dataLength = size.coerceAtMost(rawBytes.size - dataOffset)
+                    dataOffset = raf.filePointer
+                    dataLength = chunkSize.coerceAtMost((fileLen - dataOffset).coerceAtLeast(0L))
                     break
                 }
-                scan += 8 + size + (size and 1)
+                val nextPos = raf.filePointer + chunkSize + (chunkSize and 1L)
+                if (nextPos <= raf.filePointer || nextPos > fileLen) break
+                raf.seek(nextPos)
             }
+            if (dataLength <= 0L) return false
+            raf.seek(dataOffset)
 
             val fmt = MediaFormat.createAudioFormat("audio/mp4a-latm", sampleRate, 2).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
@@ -371,41 +409,74 @@ class OfflineExportService(private val context: Context) {
             var muxerStarted = false
 
             val info = MediaCodec.BufferInfo()
-            var readPos = 0
+            val chunkBuf = ByteArray(16 * 1024)
+            var bytesReadTotal = 0L
             var totalFramesFed = 0L
             var inputDone = false
             var outputDone = false
+            var postEosNoOutputCount = 0
+            var lastReportedPct = -1
 
             while (!outputDone) {
+                if (localCancelFlag.get()) return false
+
                 if (!inputDone) {
-                    val inIdx = encoder.dequeueInputBuffer(10_000L)
+                    val inIdx = encoder.dequeueInputBuffer(5_000L)
                     if (inIdx >= 0) {
                         val inBuf = encoder.getInputBuffer(inIdx)!!
                         inBuf.clear()
-                        val remaining = dataLength - readPos
-                        if (remaining <= 0) {
+                        val remaining = dataLength - bytesReadTotal
+                        if (remaining <= 0L) {
                             encoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            val toCopy = minOf(remaining, inBuf.capacity()) and 3.inv()
-                            inBuf.put(rawBytes, dataOffset + readPos, toCopy)
-                            val ptsUs = (totalFramesFed * 1_000_000L) / sampleRate
-                            encoder.queueInputBuffer(inIdx, 0, toCopy, ptsUs, 0)
-                            readPos += toCopy
-                            totalFramesFed += (toCopy / 4)
+                            val maxChunk = minOf(remaining, inBuf.capacity().toLong(), chunkBuf.size.toLong()).toInt() and 3.inv()
+                            if (maxChunk <= 0) {
+                                encoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                val actuallyRead = raf.read(chunkBuf, 0, maxChunk)
+                                if (actuallyRead <= 0) {
+                                    encoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                    inputDone = true
+                                } else {
+                                    val aligned = actuallyRead and 3.inv()
+                                    if (aligned > 0) {
+                                        inBuf.put(chunkBuf, 0, aligned)
+                                        val ptsUs = (totalFramesFed * 1_000_000L) / sampleRate
+                                        encoder.queueInputBuffer(inIdx, 0, aligned, ptsUs, 0)
+                                        bytesReadTotal += aligned
+                                        totalFramesFed += (aligned / 4)
+                                        val pct = ((bytesReadTotal * 100L) / dataLength).toInt()
+                                        if (pct != lastReportedPct) {
+                                            lastReportedPct = pct
+                                            onEncodeProgress(bytesReadTotal.toFloat() / dataLength.toFloat())
+                                        }
+                                    } else {
+                                        encoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                        inputDone = true
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                val outIdx = encoder.dequeueOutputBuffer(info, 10_000L)
+
+                val outIdx = encoder.dequeueOutputBuffer(info, 5_000L)
                 when {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        muxerTrack = muxer.addTrack(encoder.outputFormat)
-                        muxer.start()
-                        muxerStarted = true
+                        if (!muxerStarted) {
+                            muxerTrack = muxer.addTrack(encoder.outputFormat)
+                            muxer.start()
+                            muxerStarted = true
+                        }
                     }
                     outIdx >= 0 -> {
+                        postEosNoOutputCount = 0
                         val outBuf = encoder.getOutputBuffer(outIdx)
-                        if (outBuf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && muxerStarted) {
+                        if (outBuf != null && info.size > 0 &&
+                            (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && muxerStarted
+                        ) {
                             outBuf.position(info.offset)
                             outBuf.limit(info.offset + info.size)
                             muxer.writeSampleData(muxerTrack, outBuf, info)
@@ -415,13 +486,19 @@ class OfflineExportService(private val context: Context) {
                             outputDone = true
                         }
                     }
+                    outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                        if (inputDone && ++postEosNoOutputCount >= 120) {
+                            outputDone = true
+                        }
+                    }
                 }
             }
-            true
-        } catch (e: Exception) {
-            Log.e("OfflineExportService", "M4A encode failed, falling back to WAV", e)
+            muxerStarted
+        } catch (t: Throwable) {
+            Log.e("OfflineExportService", "Streaming M4A encode failed, falling back to WAV", t)
             false
         } finally {
+            runCatching { raf?.close() }
             runCatching { encoder?.stop() }
             runCatching { encoder?.release() }
             runCatching { muxer?.stop() }
@@ -430,40 +507,111 @@ class OfflineExportService(private val context: Context) {
     }
 
     /**
-     * Publishes rendered file into `Music/ArbitalStar Exports/` (MediaStore on Android 10+ or
-     * app-external fallback). Returns `(displayLocation, directFilePathOrNull)`.
+     * Publishes rendered file into `Music/ArbitalStar Exports/` via MediaStore on Android 10+,
+     * with fallback to `Downloads/ArbitalStar Exports/` and app-external Music directory.
+     * Returns a [PublishedExport] containing the real MediaStore `content://` URI so Play & Share
+     * work cleanly under Scoped Storage without `FileUriExposedException`.
      */
-    private fun publishToExportsFolder(srcFile: File, fileName: String, mimeType: String): Pair<String, String?> {
+    private fun publishToExportsFolder(
+        srcFile: File,
+        fileName: String,
+        format: ExportOutputFormat
+    ): PublishedExport? {
+        val mediaStoreMime = when (format) {
+            ExportOutputFormat.WAV_16,
+            ExportOutputFormat.WAV_24,
+            ExportOutputFormat.WAV_32F -> "audio/x-wav"
+            else -> format.mimeType
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching {
-                val values = ContentValues().apply {
-                    put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/ArbitalStar Exports")
-                    put(MediaStore.Audio.Media.IS_PENDING, 1)
-                }
-                val resolver = appContext.contentResolver
-                val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    resolver.openOutputStream(uri)?.use { out ->
-                        FileInputStream(srcFile).use { input -> input.copyTo(out) }
+            // 1. Primary: Music/ArbitalStar Exports via MediaStore.Audio
+            insertIntoMediaStore(
+                collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                relativeDir = "${Environment.DIRECTORY_MUSIC}/ArbitalStar Exports",
+                fileName = fileName,
+                mimeType = mediaStoreMime,
+                srcFile = srcFile,
+                displayPrefix = "Music/ArbitalStar Exports",
+                publicBaseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+            )?.let { return it }
+
+            // 2. Secondary: Downloads/ArbitalStar Exports (in case OEM ROM rejects a MIME in Audio table)
+            insertIntoMediaStore(
+                collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                relativeDir = "${Environment.DIRECTORY_DOWNLOADS}/ArbitalStar Exports",
+                fileName = fileName,
+                mimeType = mediaStoreMime,
+                srcFile = srcFile,
+                displayPrefix = "Downloads/ArbitalStar Exports",
+                publicBaseDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            )?.let { return it }
+        }
+
+        // 3. Fallback: app-specific external Music directory
+        return runCatching {
+            val fallbackDir = File(appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "ArbitalStar Exports")
+                .apply { mkdirs() }
+            val dst = File(fallbackDir, fileName)
+            srcFile.copyTo(dst, overwrite = true)
+            PublishedExport(
+                displayLocation = "App Music/ArbitalStar Exports/$fileName",
+                contentUri = null,
+                directFilePath = dst.absolutePath
+            )
+        }.onFailure {
+            Log.e("OfflineExportService", "All storage publish paths failed", it)
+        }.getOrNull()
+    }
+
+    private fun insertIntoMediaStore(
+        collection: Uri,
+        relativeDir: String,
+        fileName: String,
+        mimeType: String,
+        srcFile: File,
+        displayPrefix: String,
+        publicBaseDir: File
+    ): PublishedExport? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val resolver = appContext.contentResolver
+        var insertedUri: Uri? = null
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            insertedUri = resolver.insert(collection, values) ?: return null
+            val outStream = resolver.openOutputStream(insertedUri)
+                ?: throw IllegalStateException("Could not open MediaStore output stream")
+            outStream.use { out ->
+                FileInputStream(srcFile).use { input ->
+                    val buf = ByteArray(32 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
                     }
-                    values.clear()
-                    values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                    val publicDir = File(
-                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                        "ArbitalStar Exports"
-                    )
-                    return "Music/ArbitalStar Exports/$fileName" to File(publicDir, fileName).absolutePath
+                    out.flush()
                 }
             }
+            values.clear()
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(insertedUri, values, null, null)
+
+            val publicDir = File(publicBaseDir, "ArbitalStar Exports")
+            PublishedExport(
+                displayLocation = "$displayPrefix/$fileName",
+                contentUri = insertedUri.toString(),
+                directFilePath = File(publicDir, fileName).absolutePath
+            )
+        } catch (t: Throwable) {
+            Log.w("OfflineExportService", "MediaStore publish failed for $relativeDir: ${t.message}")
+            insertedUri?.let { runCatching { resolver.delete(it, null, null) } }
+            null
         }
-        val fallbackDir = File(appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC), "ArbitalStar Exports")
-            .apply { mkdirs() }
-        val dst = File(fallbackDir, fileName)
-        srcFile.copyTo(dst, overwrite = true)
-        return dst.absolutePath to dst.absolutePath
     }
 
     private fun packFloatParams(cfg: ExportRenderConfig): FloatArray = FloatArray(32).also { f ->
@@ -499,7 +647,11 @@ class OfflineExportService(private val context: Context) {
         }
     }
 
-    private fun packIntParams(cfg: ExportRenderConfig, nativeFormat: ExportOutputFormat): IntArray = IntArray(34).also { p ->
+    private fun packIntParams(
+        cfg: ExportRenderConfig,
+        nativeFormat: ExportOutputFormat,
+        effectiveSampleRate: Int
+    ): IntArray = IntArray(34).also { p ->
         p[0] = if (cfg.spatializerEnabled) 1 else 0
         p[1] = if (cfg.enhancedElevationEnabled) 1 else 0
         p[2] = if (cfg.bassAnchorEnabled) 1 else 0
@@ -527,7 +679,7 @@ class OfflineExportService(private val context: Context) {
         p[24] = if (cfg.pitchLockedWsola) 1 else 0
         p[25] = if (cfg.formantPreserve) 1 else 0
         p[26] = if (cfg.monoTo3dEnabled) 1 else 0
-        p[27] = cfg.outputSampleRate
+        p[27] = effectiveSampleRate
         p[28] = nativeFormat.nativeCode
         p[29] = cfg.bitrateKbps
         p[30] = cfg.trimStartMs

@@ -16,7 +16,26 @@ object NativeOfflineExporter {
         get() = NativeSpatialEngine.isLibraryLoaded
 
     external fun nativeGetProgress(): Float
+    external fun nativeGetPhase(): Int
+    external fun nativeGetLastError(): String?
     external fun nativeCancel()
+
+    external fun nativeRenderFromFd(
+        fd: Int,
+        offset: Long,
+        length: Long,
+        kemarPath: String,
+        hrtfPackPath: String,
+        outputPath: String,
+        presetId: String,
+        presetName: String,
+        hrtfPackName: String,
+        appVersion: String,
+        author: String,
+        floatParams: FloatArray,
+        intParams: IntArray,
+        manualPathFlat: FloatArray?
+    ): FloatArray?
 
     external fun nativeRenderToFile(
         pcmInput: FloatArray,

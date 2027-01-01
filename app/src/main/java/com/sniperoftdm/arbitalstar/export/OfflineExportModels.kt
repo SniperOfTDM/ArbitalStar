@@ -155,6 +155,25 @@ object ManualPathMath {
     }
 
     /**
+     * Generates a smooth Figure-8 starter trajectory (0° -> 90°/+25° -> 180°/0° -> 270°/-25° -> 360°/0°)
+     * resampled at [intervalMs] so users can test & preview Manual Path in one tap.
+     */
+    fun buildFigure8Starter(durationSec: Float = 10f, intervalMs: Int = 100): List<PathPoint> {
+        val raw = listOf(
+            PathPoint(0.00f, 0f, 0f),
+            PathPoint(0.125f, 45f, 22f),
+            PathPoint(0.25f, 90f, 30f),
+            PathPoint(0.375f, 135f, 15f),
+            PathPoint(0.50f, 180f, 0f),
+            PathPoint(0.625f, 225f, -22f),
+            PathPoint(0.75f, 270f, -30f),
+            PathPoint(0.875f, 315f, -15f),
+            PathPoint(1.00f, 360f, 0f)
+        )
+        return resample(raw, durationSec = durationSec, intervalMs = intervalMs)
+    }
+
+    /**
      * Evaluates (azimuthDeg, elevationDeg) at [elapsedSec] using spherical SLERP.
      * Matches C++ [arbiter::OfflineExportEngine::evaluateManualPathSlerp].
      */
@@ -307,6 +326,12 @@ data class ExportRenderConfig(
     }
 
     /**
+     * Effective output sample rate — Android AAC encoders support up to 48 kHz cleanly.
+     */
+    val effectiveOutputSampleRate: Int
+        get() = if (outputFormat == ExportOutputFormat.M4A) min(outputSampleRate, 48000) else outputSampleRate
+
+    /**
      * Estimates final exported file size in megabytes (MB) based on duration, sample rate,
      * output format, and chosen bitrate (for M4A / MP3).
      */
@@ -316,15 +341,15 @@ data class ExportRenderConfig(
         val bytes = if (outputFormat.supportsBitrate) {
             totalSec * (bitrateKbps.coerceIn(64, 512) * 1000.0 / 8.0) + 16_384.0
         } else {
-            totalSec * outputSampleRate.toDouble() * outputFormat.bytesPerFrameStereo + 4_096.0
+            totalSec * effectiveOutputSampleRate.toDouble() * outputFormat.bytesPerFrameStereo + 4_096.0
         }
         return bytes / (1024.0 * 1024.0)
     }
 
     /**
-     * Estimates offline render wall-clock time in seconds on mobile ARM64 (NEON + Partitioned FFT ~55x realtime).
+     * Estimates offline render wall-clock time in seconds on mobile ARM64 (measured ~45x realtime on POCO X7 Pro).
      */
-    fun estimateRenderSeconds(trackDurationMs: Long, realtimeFactor: Double = 55.0): Double {
+    fun estimateRenderSeconds(trackDurationMs: Long, realtimeFactor: Double = 45.0): Double {
         val totalSec = effectiveOutputDurationSec(trackDurationMs)
         val base = totalSec / max(1.0, realtimeFactor)
         val twoPassFactor = if (effectiveLufsEnabled) 1.25 else 1.0
@@ -373,15 +398,22 @@ data class ExportRenderConfig(
             settings: AppSettings,
             trackTitle: String,
             isHrtfEnabled: Boolean,
-            activeMotionMode: PresetMotionMode = PresetMotionMode.OFF,
-            motionSpeedDegPerSec: Float = 30f
+            activeMotionMode: PresetMotionMode? = null,
+            motionSpeedDegPerSec: Float? = null
         ): ExportRenderConfig {
             val activePreset = SpatialPreset.byId(settings.activeSpatialPresetId, settings.customSpatialPresets)
+            val resolvedMotion = activeMotionMode ?: activePreset.motionMode
+            val resolvedSpeed = motionSpeedDegPerSec ?: if (activePreset.motionSpeedDegPerSec > 0f) {
+                activePreset.motionSpeedDegPerSec
+            } else {
+                30f
+            }
             val ext = ExportOutputFormat.WAV_16.extension
             return ExportRenderConfig(
                 preset = activePreset,
-                motionMode = activeMotionMode,
-                motionSpeedDegPerSec = motionSpeedDegPerSec,
+                motionMode = resolvedMotion,
+                motionSpeedDegPerSec = resolvedSpeed,
+                heightSway = if (resolvedMotion != PresetMotionMode.OFF) activePreset.heightSway else HeightSwayLevel.OFF,
                 playbackSpeed = settings.playbackSpeed,
                 pitchLockedWsola = settings.wsolaVarispeedEnabled,
                 spatializerEnabled = isHrtfEnabled || true, // 8D export defaults spatial ON
@@ -433,7 +465,9 @@ sealed interface ExportUiState {
         val elapsedSec: Double,
         val measuredLufs: Float,
         val measuredTruePeakDbtp: Float,
-        val formatFallbackNotice: String? = null
+        val formatFallbackNotice: String? = null,
+        val contentUri: String? = null,
+        val mimeType: String = "audio/wav"
     ) : ExportUiState
     data class Failed(val message: String) : ExportUiState
 }
