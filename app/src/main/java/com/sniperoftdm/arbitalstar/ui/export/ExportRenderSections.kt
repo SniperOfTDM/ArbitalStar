@@ -696,9 +696,9 @@ internal fun Section7RenderContent(
     accent: Color,
     onRender: () -> Unit,
     onCancel: () -> Unit,
-    onPlayExported: (String) -> Unit,
-    onShareExported: (String, String) -> Unit,
-    onOpenFolder: (String) -> Unit
+    onPlayExported: (ExportUiState.Completed) -> Unit,
+    onShareExported: (ExportUiState.Completed) -> Unit,
+    onOpenFolder: (ExportUiState.Completed) -> Unit
 ) {
     val estSec = config.estimateRenderSeconds(trackDurationMs)
     val estMb = config.estimateOutputSizeMb(trackDurationMs)
@@ -800,7 +800,7 @@ internal fun Section7RenderContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ClayButton(
-                        onClick = { onPlayExported(exportState.outputFilePath) },
+                        onClick = { onPlayExported(exportState) },
                         isAccent = true,
                         cornerRadius = 12.dp,
                         contentPadding = PaddingValues(vertical = 9.dp),
@@ -809,7 +809,7 @@ internal fun Section7RenderContent(
                         Text("Play", color = adaptiveOnAccentColor(accent), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     ClayButton(
-                        onClick = { onShareExported(exportState.outputFilePath, config.outputFormat.mimeType) },
+                        onClick = { onShareExported(exportState) },
                         isHighlighted = true,
                         cornerRadius = 12.dp,
                         contentPadding = PaddingValues(vertical = 9.dp),
@@ -818,7 +818,7 @@ internal fun Section7RenderContent(
                         Text("Share", color = GlassClayTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     ClayButton(
-                        onClick = { onOpenFolder(exportState.outputFilePath) },
+                        onClick = { onOpenFolder(exportState) },
                         cornerRadius = 12.dp,
                         contentPadding = PaddingValues(vertical = 9.dp),
                         modifier = Modifier.weight(1f)

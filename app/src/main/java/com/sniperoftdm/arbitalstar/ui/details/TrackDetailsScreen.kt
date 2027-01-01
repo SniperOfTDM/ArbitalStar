@@ -3,6 +3,9 @@
 
 package com.sniperoftdm.arbitalstar.ui.details
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -32,8 +35,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +49,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sniperoftdm.arbitalstar.export.ExportRenderConfig
 import com.sniperoftdm.arbitalstar.export.ExportUiState
 import com.sniperoftdm.arbitalstar.export.OfflineExportService
+import com.sniperoftdm.arbitalstar.spatial.presets.SpatialPreset
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
 import com.sniperoftdm.arbitalstar.ui.common.ClayButton
@@ -64,6 +72,10 @@ import com.sniperoftdm.arbitalstar.ui.common.formatDurationMs
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
+import java.io.File
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -92,12 +104,23 @@ fun TrackDetailsScreen(
     val currentLyrics by playbackViewModel.currentLyrics.collectAsStateWithLifecycle()
     val appSettings by playbackViewModel.appSettings.collectAsStateWithLifecycle()
     val isHrtfEnabled by playbackViewModel.isHrtfEnabled.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val accent = LocalArtworkPalette.current.accent
     val scope = rememberCoroutineScope()
 
     var activeTab by remember { mutableStateOf(TrackDetailsTab.OVERVIEW) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var quickExportState by remember { mutableStateOf<ExportUiState>(ExportUiState.Idle) }
+    var quickExportJob by remember { mutableStateOf<Job?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (quickExportJob?.isActive == true) {
+                exportService?.cancelActiveExport()
+                quickExportJob?.cancel()
+            }
+        }
+    }
 
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
@@ -297,6 +320,46 @@ fun TrackDetailsScreen(
                                 }
 
                                 // Offline Export 8D Card: Quick Export (one tap) + Custom Render (full 7-section UI)
+                                val activePreset = SpatialPreset.byId(
+                                    appSettings.activeSpatialPresetId,
+                                    appSettings.customSpatialPresets
+                                )
+                                val startQuickExport = {
+                                    if (exportService != null && quickExportState !is ExportUiState.Rendering) {
+                                        val snap = ExportRenderConfig.fromLiveSnapshot(
+                                            settings = appSettings,
+                                            trackTitle = track.title,
+                                            isHrtfEnabled = isHrtfEnabled
+                                        )
+                                        quickExportJob?.cancel()
+                                        quickExportState = ExportUiState.Rendering(0.02f, "Opening source audio…")
+                                        quickExportJob = scope.launch {
+                                            val res = try {
+                                                exportService.exportTrack(
+                                                    sourceUri = track.contentUri,
+                                                    sourceFilePath = track.filePath,
+                                                    config = snap,
+                                                    onProgress = { p, msg ->
+                                                        quickExportState = ExportUiState.Rendering(p, msg)
+                                                    }
+                                                )
+                                            } catch (ce: CancellationException) {
+                                                throw ce
+                                            } catch (t: Throwable) {
+                                                ExportUiState.Failed(
+                                                    t.message?.takeIf { it.isNotBlank() } ?: "Quick Export failed."
+                                                )
+                                            }
+                                            quickExportState = res
+                                            toastMessage = when (res) {
+                                                is ExportUiState.Completed -> "Saved: ${res.displayLocation}"
+                                                is ExportUiState.Failed -> res.message
+                                                else -> null
+                                            }
+                                        }
+                                    }
+                                }
+
                                 GlassCard(
                                     modifier = Modifier.fillMaxWidth(),
                                     cornerRadius = 22.dp,
@@ -304,16 +367,23 @@ fun TrackDetailsScreen(
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(
-                                            text = "EXPORT 8D…",
+                                            text = "EXPORT 8D AUDIO",
                                             color = GlassClayTokens.TextMuted,
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             letterSpacing = 0.9.sp
                                         )
                                         Text(
-                                            text = "Render this track offline with the exact same 8D sound engine.",
+                                            text = "Save a stereo 8D version of this track to Music/ArbitalStar Exports so it sounds spatial on any headphones or player.",
                                             color = GlassClayTokens.TextSecondary,
-                                            fontSize = 12.sp
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.5.sp
+                                        )
+                                        Text(
+                                            text = "Quick Export uses your live ${activePreset.name} preset (WAV 16-bit). Custom Render lets you pick WAV/FLAC/M4A, blend two rooms, draw a motion path, or change speed & pitch.",
+                                            color = GlassClayTokens.TextMuted,
+                                            fontSize = 11.sp,
+                                            lineHeight = 15.sp
                                         )
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -321,38 +391,15 @@ fun TrackDetailsScreen(
                                         ) {
                                             val isQuickBusy = quickExportState is ExportUiState.Rendering
                                             ClayButton(
-                                                onClick = {
-                                                    if (exportService == null || isQuickBusy) return@ClayButton
-                                                    val snap = ExportRenderConfig.fromLiveSnapshot(
-                                                        settings = appSettings,
-                                                        trackTitle = track.title,
-                                                        isHrtfEnabled = isHrtfEnabled
-                                                    )
-                                                    quickExportState = ExportUiState.Rendering(0f, "Quick Export…")
-                                                    scope.launch {
-                                                        val res = exportService.exportTrack(
-                                                            sourceUri = track.contentUri,
-                                                            sourceFilePath = track.filePath,
-                                                            config = snap,
-                                                            onProgress = { p, msg ->
-                                                                quickExportState = ExportUiState.Rendering(p, msg)
-                                                            }
-                                                        )
-                                                        quickExportState = res
-                                                        toastMessage = when (res) {
-                                                            is ExportUiState.Completed -> "Saved: ${res.displayLocation}"
-                                                            is ExportUiState.Failed -> res.message
-                                                            else -> null
-                                                        }
-                                                    }
-                                                },
+                                                onClick = startQuickExport,
+                                                enabled = !isQuickBusy,
                                                 isAccent = true,
                                                 cornerRadius = 15.dp,
                                                 contentPadding = PaddingValues(vertical = 12.dp),
                                                 modifier = Modifier.weight(1f)
                                             ) {
                                                 val btnLabel = when (val s = quickExportState) {
-                                                    is ExportUiState.Rendering -> "Exporting ${(s.progress * 100).toInt()}%"
+                                                    is ExportUiState.Rendering -> "Exporting ${(s.progress * 100f).roundToInt()}%"
                                                     else -> "Quick Export"
                                                 }
                                                 Text(
@@ -376,6 +423,151 @@ fun TrackDetailsScreen(
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
+                                        }
+
+                                        when (val state = quickExportState) {
+                                            is ExportUiState.Rendering -> {
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = state.statusText,
+                                                            color = GlassClayTokens.TextSecondary,
+                                                            fontSize = 11.5.sp
+                                                        )
+                                                        Text(
+                                                            text = "${(state.progress * 100f).roundToInt()}%",
+                                                            color = accent,
+                                                            fontFamily = FontFamily.Monospace,
+                                                            fontSize = 11.5.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                    LinearProgressIndicator(
+                                                        progress = { state.progress.coerceIn(0f, 1f) },
+                                                        color = accent,
+                                                        trackColor = Color(0x28FFFFFF),
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(6.dp)
+                                                            .clip(RoundedCornerShape(999.dp))
+                                                    )
+                                                    ClayButton(
+                                                        onClick = {
+                                                            exportService?.cancelActiveExport()
+                                                            quickExportJob?.cancel()
+                                                            quickExportState = ExportUiState.Idle
+                                                        },
+                                                        cornerRadius = 12.dp,
+                                                        contentPadding = PaddingValues(vertical = 8.dp),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text(
+                                                            text = "Cancel Export",
+                                                            color = GlassClayTokens.Danger,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            is ExportUiState.Completed -> {
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    if (state.formatFallbackNotice != null) {
+                                                        Text(
+                                                            text = state.formatFallbackNotice,
+                                                            color = Color(0xFFF2CFA7),
+                                                            fontSize = 11.sp
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = "Saved: ${state.displayLocation}",
+                                                        color = Color(0xFF10F5A0),
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "%.2f MB · %.1f s · Peak %.1f dBTP".format(
+                                                            state.fileSizeMb,
+                                                            state.elapsedSec,
+                                                            state.measuredTruePeakDbtp
+                                                        ),
+                                                        color = GlassClayTokens.TextMuted,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 10.5.sp
+                                                    )
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        ClayButton(
+                                                            onClick = {
+                                                                val playUri = state.contentUri?.let(Uri::parse)
+                                                                    ?: File(state.outputFilePath).takeIf { it.isFile }?.let(Uri::fromFile)
+                                                                if (playUri != null) {
+                                                                    playbackViewModel.playPickedAudioUris(context, listOf(playUri))
+                                                                    onOpenPlayer()
+                                                                } else {
+                                                                    Toast.makeText(context, "Saved in ${state.displayLocation}", Toast.LENGTH_SHORT).show()
+                                                                }
+                                                            },
+                                                            isAccent = true,
+                                                            cornerRadius = 12.dp,
+                                                            contentPadding = PaddingValues(vertical = 8.dp),
+                                                            modifier = Modifier.weight(1f)
+                                                        ) {
+                                                            Text("Play 8D File", color = GlassClayTokens.TextOnAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                        }
+                                                        ClayButton(
+                                                            onClick = {
+                                                                val shareUri = state.contentUri?.let(Uri::parse)
+                                                                if (shareUri != null) {
+                                                                    runCatching {
+                                                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                                                            type = state.mimeType
+                                                                            putExtra(Intent.EXTRA_STREAM, shareUri)
+                                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                                        }
+                                                                        context.startActivity(Intent.createChooser(intent, "Share 8D Audio"))
+                                                                    }.onFailure {
+                                                                        Toast.makeText(context, "Saved in ${state.displayLocation}", Toast.LENGTH_LONG).show()
+                                                                    }
+                                                                } else {
+                                                                    Toast.makeText(context, "Saved in ${state.displayLocation}", Toast.LENGTH_LONG).show()
+                                                                }
+                                                            },
+                                                            isHighlighted = true,
+                                                            cornerRadius = 12.dp,
+                                                            contentPadding = PaddingValues(vertical = 8.dp),
+                                                            modifier = Modifier.weight(1f)
+                                                        ) {
+                                                            Text("Share", color = GlassClayTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            is ExportUiState.Failed -> {
+                                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(
+                                                        text = state.message,
+                                                        color = GlassClayTokens.Danger,
+                                                        fontSize = 11.5.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    ClayButton(
+                                                        onClick = startQuickExport,
+                                                        cornerRadius = 12.dp,
+                                                        contentPadding = PaddingValues(vertical = 8.dp),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    ) {
+                                                        Text("Retry Quick Export", color = GlassClayTokens.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+                                            ExportUiState.Idle -> Unit
                                         }
                                     }
                                 }

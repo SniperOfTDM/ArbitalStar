@@ -3,6 +3,7 @@
 
 package com.sniperoftdm.arbitalstar.ui.export
 
+import android.app.DownloadManager
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -45,6 +46,7 @@ import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -112,6 +114,10 @@ fun ExportRenderScreen(
         onDispose {
             previewJob?.cancel()
             playbackViewModel.stopAuditionSweep()
+            if (renderJob?.isActive == true) {
+                exportService.cancelActiveExport()
+                renderJob?.cancel()
+            }
         }
     }
 
@@ -342,16 +348,24 @@ fun ExportRenderScreen(
                             accent = accent,
                             onRender = {
                                 renderJob?.cancel()
-                                exportState = ExportUiState.Rendering(0f, "Starting export…")
+                                exportState = ExportUiState.Rendering(0.02f, "Opening source audio…")
                                 renderJob = scope.launch {
-                                    exportState = exportService.exportTrack(
-                                        sourceUri = track.contentUri,
-                                        sourceFilePath = track.filePath,
-                                        config = config,
-                                        onProgress = { p, msg ->
-                                            exportState = ExportUiState.Rendering(p, msg)
-                                        }
-                                    )
+                                    exportState = try {
+                                        exportService.exportTrack(
+                                            sourceUri = track.contentUri,
+                                            sourceFilePath = track.filePath,
+                                            config = config,
+                                            onProgress = { p, msg ->
+                                                exportState = ExportUiState.Rendering(p, msg)
+                                            }
+                                        )
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (t: Throwable) {
+                                        ExportUiState.Failed(
+                                            t.message?.takeIf { it.isNotBlank() } ?: "Render failed unexpectedly."
+                                        )
+                                    }
                                 }
                             },
                             onCancel = {
@@ -359,29 +373,40 @@ fun ExportRenderScreen(
                                 renderJob?.cancel()
                                 exportState = ExportUiState.Idle
                             },
-                            onPlayExported = { path ->
-                                val f = File(path)
-                                if (f.isFile) {
-                                    playbackViewModel.playPickedAudioUris(context, listOf(Uri.fromFile(f)))
+                            onPlayExported = { completed ->
+                                val playUri = completed.contentUri?.let(Uri::parse)
+                                    ?: File(completed.outputFilePath).takeIf { it.isFile }?.let(Uri::fromFile)
+                                if (playUri != null) {
+                                    playbackViewModel.playPickedAudioUris(context, listOf(playUri))
                                     onNavigateBack()
                                 } else {
-                                    Toast.makeText(context, "Saved in Music/ArbitalStar Exports", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Saved in ${completed.displayLocation}", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            onShareExported = { path, mime ->
-                                runCatching {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = mime
-                                        putExtra(Intent.EXTRA_STREAM, Uri.fromFile(File(path)))
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            onShareExported = { completed ->
+                                val shareUri = completed.contentUri?.let(Uri::parse)
+                                if (shareUri != null) {
+                                    runCatching {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = completed.mimeType
+                                            putExtra(Intent.EXTRA_STREAM, shareUri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share 8D Audio"))
+                                    }.onFailure {
+                                        Toast.makeText(context, "Saved in ${completed.displayLocation}", Toast.LENGTH_LONG).show()
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share 8D Audio"))
-                                }.onFailure {
-                                    Toast.makeText(context, "Saved to $path", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "Saved in ${completed.displayLocation}", Toast.LENGTH_LONG).show()
                                 }
                             },
-                            onOpenFolder = { path ->
-                                Toast.makeText(context, "Saved in Music/ArbitalStar Exports ($path)", Toast.LENGTH_LONG).show()
+                            onOpenFolder = { completed ->
+                                runCatching {
+                                    context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+                                }.onFailure {
+                                    Toast.makeText(context, "Saved in ${completed.displayLocation}", Toast.LENGTH_LONG).show()
+                                }
+                                Toast.makeText(context, "Saved in ${completed.displayLocation}", Toast.LENGTH_LONG).show()
                             }
                         )
                     }
