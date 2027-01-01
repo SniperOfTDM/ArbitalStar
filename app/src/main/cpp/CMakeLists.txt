@@ -26,6 +26,10 @@ find_library(mediandk-lib mediandk)
 find_library(log-lib log)
 find_library(android-lib android)
 
+# Explicit floating-point & denormal policy per ABI:
+# - Keep IEEE NaN/Inf semantics intact (no -ffast-math) so std::isfinite() guards remain exact.
+# - Hardware FTZ/DAZ is enforced on every audio callback and offline DSP loop via
+#   dsp/DenormalGuard.h (arm64 FPCR FZ|DN, armv7 VFP FPSCR FZ|DN, x86/x86_64 MXCSR FTZ|DAZ).
 target_compile_options(
         arbiter-spatial-engine
         PRIVATE
@@ -33,7 +37,14 @@ target_compile_options(
         -fno-math-errno
         -fno-trapping-math
         -fno-signed-zeros
+        -Wall
+        -Wextra
 )
+if(ANDROID_ABI STREQUAL "x86" OR ANDROID_ABI STREQUAL "x86_64")
+    target_compile_options(arbiter-spatial-engine PRIVATE -msse2 -mfpmath=sse)
+elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
+    target_compile_options(arbiter-spatial-engine PRIVATE -mfpu=neon)
+endif()
 
 target_link_options(
         arbiter-spatial-engine

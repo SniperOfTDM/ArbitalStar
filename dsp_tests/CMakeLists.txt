@@ -438,3 +438,40 @@ if (NOT MSVC)
     target_compile_options(test_creative_controls PRIVATE -O3 -fno-math-errno -fno-trapping-math -fno-signed-zeros)
 endif()
 add_test(NAME test_creative_controls COMMAND test_creative_controls)
+
+# Hardening #7/#9: Real-time audio callback audit (zero alloc, zero free, lock-free, RTSan-ready)
+add_executable(test_rt_callback_audit
+    test_rt_callback_audit.cpp
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+    "${CPP_ROOT}/player/RingAudioBuffer.cpp"
+)
+target_link_libraries(test_rt_callback_audit PRIVATE Threads::Threads)
+target_include_directories(test_rt_callback_audit PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial" "${CPP_ROOT}/player")
+target_compile_definitions(test_rt_callback_audit PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_rt_callback_audit COMMAND test_rt_callback_audit)
+
+# Hardening #8: Explicit hardware FTZ/DAZ denormal test across full DSP + RoomEngine FDN chain
+add_executable(test_denormals
+    test_denormals.cpp
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_denormals PRIVATE Threads::Threads)
+target_include_directories(test_denormals PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_denormals PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_denormals COMMAND test_denormals)

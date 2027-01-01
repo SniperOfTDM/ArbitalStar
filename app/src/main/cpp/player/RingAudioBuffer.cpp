@@ -7,10 +7,16 @@
 
 namespace arbiter {
 
+namespace {
+inline bool isAheadOf(RingAudioBuffer::RingIndex a, RingAudioBuffer::RingIndex b) noexcept {
+    return static_cast<int32_t>(a - b) > 0;
+}
+} // namespace
+
 size_t RingAudioBuffer::nextPowerOfTwo(size_t value) {
+    const size_t clamped = std::clamp<size_t>(value, 1, kMaxCapacityFrames);
     size_t p = 1;
-    size_t target = std::max<size_t>(1, value);
-    while (p < target && p <= (SIZE_MAX >> 1)) {
+    while (p < clamped && p < kMaxCapacityFrames) {
         p <<= 1;
     }
     return p;
@@ -23,16 +29,18 @@ RingAudioBuffer::RingAudioBuffer(size_t capacityFrames)
     mBuffer.assign(mCapacityFrames * static_cast<size_t>(mChannels), 0.0f);
 }
 
-size_t RingAudioBuffer::write(const float* data, size_t numFrames, int numChannels) {
-    if (numChannels != mChannels || numFrames == 0) return 0;
+size_t RingAudioBuffer::write(const float* data, size_t numFrames, int numChannels) ARBITER_NONBLOCKING {
+    if (numChannels != mChannels || numFrames == 0 || data == nullptr) return 0;
 
-    const uint64_t writePos = mWritePos.load(std::memory_order_relaxed);
-    const uint64_t readPos = mReadPos.load(std::memory_order_acquire);
-    const uint64_t used = (writePos > readPos) ? (writePos - readPos) : 0;
-    const uint64_t freeSpace = (used < mCapacityFrames) ? (mCapacityFrames - used) : 0;
+    const RingIndex writePos = mWritePos.load(std::memory_order_relaxed);
+    const RingIndex readPos = mReadPos.load(std::memory_order_acquire);
+    const RingIndex used = static_cast<RingIndex>(writePos - readPos);
+    const size_t freeSpace = (static_cast<size_t>(used) < mCapacityFrames)
+        ? (mCapacityFrames - static_cast<size_t>(used))
+        : 0;
     if (freeSpace == 0) return 0;
 
-    const size_t framesToWrite = static_cast<size_t>(std::min<uint64_t>(numFrames, freeSpace));
+    const size_t framesToWrite = std::min(numFrames, freeSpace);
     const size_t writeIdx = static_cast<size_t>(writePos) & mCapacityMask;
     const size_t ch = static_cast<size_t>(mChannels);
 
@@ -51,26 +59,26 @@ size_t RingAudioBuffer::write(const float* data, size_t numFrames, int numChanne
         );
     }
 
-    mWritePos.store(writePos + framesToWrite, std::memory_order_release);
+    mWritePos.store(static_cast<RingIndex>(writePos + static_cast<RingIndex>(framesToWrite)), std::memory_order_release);
     return framesToWrite;
 }
 
-size_t RingAudioBuffer::read(float* data, size_t numFrames, int numChannels) {
-    if (numChannels != mChannels || numFrames == 0) return 0;
+size_t RingAudioBuffer::read(float* data, size_t numFrames, int numChannels) ARBITER_NONBLOCKING {
+    if (numChannels != mChannels || numFrames == 0 || data == nullptr) return 0;
 
-    uint64_t readPos = mReadPos.load(std::memory_order_relaxed);
-    const uint64_t discardUpTo = mDiscardUpTo.load(std::memory_order_acquire);
-    if (readPos < discardUpTo) {
-        // Fast-forward cleanly past pre-seek discarded audio without any SPSC race
+    RingIndex readPos = mReadPos.load(std::memory_order_relaxed);
+    const RingIndex discardUpTo = mDiscardUpTo.load(std::memory_order_acquire);
+    if (isAheadOf(discardUpTo, readPos)) {
+        // Wrap-safe fast-forward cleanly past pre-seek discarded audio without any SPSC race
         readPos = discardUpTo;
         mReadPos.store(readPos, std::memory_order_release);
     }
 
-    const uint64_t writePos = mWritePos.load(std::memory_order_acquire);
-    const uint64_t available = (writePos > readPos) ? (writePos - readPos) : 0;
-    if (available == 0) return 0;
+    const RingIndex writePos = mWritePos.load(std::memory_order_acquire);
+    const RingIndex available = static_cast<RingIndex>(writePos - readPos);
+    if (available == 0 || static_cast<size_t>(available) > mCapacityFrames) return 0;
 
-    const size_t framesToRead = static_cast<size_t>(std::min<uint64_t>(numFrames, available));
+    const size_t framesToRead = std::min(numFrames, static_cast<size_t>(available));
     const size_t readIdx = static_cast<size_t>(readPos) & mCapacityMask;
     const size_t ch = static_cast<size_t>(mChannels);
 
@@ -89,13 +97,13 @@ size_t RingAudioBuffer::read(float* data, size_t numFrames, int numChannels) {
         );
     }
 
-    mReadPos.store(readPos + framesToRead, std::memory_order_release);
+    mReadPos.store(static_cast<RingIndex>(readPos + static_cast<RingIndex>(framesToRead)), std::memory_order_release);
     return framesToRead;
 }
 
-void RingAudioBuffer::clear() {
+void RingAudioBuffer::clear() ARBITER_NONBLOCKING {
     // Producer-only atomic discard mark: consumer advances mReadPos on its next read()
-    const uint64_t writePos = mWritePos.load(std::memory_order_relaxed);
+    const RingIndex writePos = mWritePos.load(std::memory_order_relaxed);
     mDiscardUpTo.store(writePos, std::memory_order_release);
 }
 
@@ -103,6 +111,12 @@ void RingAudioBuffer::reset() {
     mReadPos.store(0, std::memory_order_release);
     mWritePos.store(0, std::memory_order_release);
     mDiscardUpTo.store(0, std::memory_order_release);
+}
+
+void RingAudioBuffer::setPositionsForTest(RingIndex readPos, RingIndex writePos, RingIndex discardUpTo) {
+    mReadPos.store(readPos, std::memory_order_release);
+    mWritePos.store(writePos, std::memory_order_release);
+    mDiscardUpTo.store(discardUpTo, std::memory_order_release);
 }
 
 void RingAudioBuffer::reconfigure(size_t capacityFrames) {
@@ -113,19 +127,21 @@ void RingAudioBuffer::reconfigure(size_t capacityFrames) {
 }
 
 size_t RingAudioBuffer::getAvailableFrames() const {
-    const uint64_t writePos = mWritePos.load(std::memory_order_acquire);
-    const uint64_t readPos = std::max(
-        mReadPos.load(std::memory_order_acquire),
-        mDiscardUpTo.load(std::memory_order_acquire)
-    );
-    return (writePos > readPos) ? static_cast<size_t>(writePos - readPos) : 0;
+    const RingIndex writePos = mWritePos.load(std::memory_order_acquire);
+    RingIndex readPos = mReadPos.load(std::memory_order_acquire);
+    const RingIndex discardUpTo = mDiscardUpTo.load(std::memory_order_acquire);
+    if (isAheadOf(discardUpTo, readPos)) {
+        readPos = discardUpTo;
+    }
+    const RingIndex diff = static_cast<RingIndex>(writePos - readPos);
+    return (static_cast<size_t>(diff) <= mCapacityFrames) ? static_cast<size_t>(diff) : 0;
 }
 
 size_t RingAudioBuffer::getFreeFrames() const {
-    const uint64_t writePos = mWritePos.load(std::memory_order_acquire);
-    const uint64_t readPos = mReadPos.load(std::memory_order_acquire);
-    const uint64_t used = (writePos > readPos) ? (writePos - readPos) : 0;
-    return (used < mCapacityFrames) ? static_cast<size_t>(mCapacityFrames - used) : 0;
+    const RingIndex writePos = mWritePos.load(std::memory_order_acquire);
+    const RingIndex readPos = mReadPos.load(std::memory_order_acquire);
+    const RingIndex used = static_cast<RingIndex>(writePos - readPos);
+    return (static_cast<size_t>(used) < mCapacityFrames) ? (mCapacityFrames - static_cast<size_t>(used)) : 0;
 }
 
 size_t RingAudioBuffer::getCapacityFrames() const {

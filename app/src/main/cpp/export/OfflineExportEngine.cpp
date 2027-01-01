@@ -2,6 +2,7 @@
 // See LICENSE at the repository root.
 
 #include "OfflineExportEngine.h"
+#include "../dsp/DenormalGuard.h"
 #include "../dsp/DspChain.h"
 #include "../dsp/WsolaTimeStretcher.h"
 #include "../dsp/dynamics/GainNode.h"
@@ -634,7 +635,8 @@ OfflineExportResult OfflineExportEngine::renderBuffer(const DecodedAudioBuffer& 
     // Ensure initial HRIR/Room slot is freshly rendered and ready before block 0
     spatialPtr->waitForWorkerIdleForBench();
 
-    // 7. Synchronous 256-frame block loop (alloc-free DSP calls inside loop!)
+    // 7. Synchronous 256-frame block loop (alloc-free DSP calls + explicit hardware FTZ/DAZ guard)
+    ScopedFlushDenormals flushDenormals;
     const size_t totalBlocks = (totalDspFrames + kBlockFrames - 1) / kBlockFrames;
     float pass1MaxTp = 0.0f;
     for (size_t b = 0; b < totalBlocks; ++b) {
