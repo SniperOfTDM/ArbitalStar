@@ -199,9 +199,14 @@ internal fun Section1PresetHybridContent(
     }
 
     Text(
-        text = if (blendMode) SpatialPreset.BLEND_TOOLTIP else config.preset.tooltip,
+        text = if (blendMode) {
+            "Two rooms, one slider. Acoustic settings blend smoothly; movement and head model pick from A or B."
+        } else {
+            config.preset.tooltip
+        },
         color = GlassClayTokens.TextSecondary,
-        fontSize = 11.5.sp
+        fontSize = 11.5.sp,
+        lineHeight = 15.5.sp
     )
 
     if (blendMode) {
@@ -298,6 +303,12 @@ internal fun Section2MovementContent(
     onUpdateConfig: (ExportRenderConfig) -> Unit,
     onPreviewManualPath5s: () -> Unit
 ) {
+    Text(
+        text = "Choose how the sound moves around your head during the exported track (or leave Off for a steady room).",
+        color = GlassClayTokens.TextMuted,
+        fontSize = 11.sp,
+        lineHeight = 15.sp
+    )
     PlainSwitchTitleWithInfo(switchId = SwitchId.AZIMUTH_ORBIT, accent = accent)
     PillChoiceRow(
         label = null,
@@ -371,6 +382,12 @@ internal fun Section3SpeedPitchContent(
     accent: Color,
     onUpdateConfig: (ExportRenderConfig) -> Unit
 ) {
+    Text(
+        text = "Change playback speed and musical pitch independently. Turn Formant preserve on to keep voices sounding natural.",
+        color = GlassClayTokens.TextMuted,
+        fontSize = 11.sp,
+        lineHeight = 15.sp
+    )
     val speedSwitchId = if (config.pitchLockedWsola) SwitchId.WSOLA else SwitchId.VARISPEED
     PlainSwitchTitleWithInfo(
         switchId = speedSwitchId,
@@ -464,6 +481,12 @@ internal fun Section5HeadModelContent(
     accent: Color,
     onUpdateConfig: (ExportRenderConfig) -> Unit
 ) {
+    Text(
+        text = "Pick which ear/head measurement shapes the 3D sound. Tap any ⓘ icon for a plain-English explanation.",
+        color = GlassClayTokens.TextMuted,
+        fontSize = 11.sp,
+        lineHeight = 15.sp
+    )
     PlainSwitchTitleWithInfo(switchId = SwitchId.HRTF_DATASET, accent = accent, trailingValue = config.hrtfPackName)
     PillChoiceRow(
         label = null,
@@ -555,6 +578,30 @@ internal fun Section6OutputContent(
         }
     }
 
+    val formatExplain = when (config.outputFormat) {
+        ExportOutputFormat.WAV_16 -> "CD-quality uncompressed lossless audio — plays everywhere, larger file size."
+        ExportOutputFormat.WAV_24 -> "Studio-grade 24-bit uncompressed lossless audio — extra headroom for editing."
+        ExportOutputFormat.WAV_32F -> "32-bit floating-point master WAV — zero quantization, largest file size."
+        ExportOutputFormat.FLAC_16 -> "Bit-perfect 16-bit lossless audio — identical quality to WAV 16-bit, ~40% smaller."
+        ExportOutputFormat.FLAC_24 -> "Bit-perfect 24-bit lossless audio — studio dynamic range, ~35% smaller than WAV 24."
+        ExportOutputFormat.M4A -> "Compact AAC audio for easy sharing — customize bitrate below (up to 48 kHz on Android)."
+        ExportOutputFormat.MP3 -> "MP3 audio (falls back to lossless WAV automatically if your device lacks an MP3 encoder)."
+    }
+    Text(
+        text = formatExplain,
+        color = GlassClayTokens.TextMuted,
+        fontSize = 11.sp,
+        lineHeight = 15.sp
+    )
+    if (config.outputFormat == ExportOutputFormat.M4A && config.outputSampleRate > 48000) {
+        Text(
+            text = "Note: Android AAC encodes up to 48 kHz — M4A output will automatically render at 48 kHz.",
+            color = Color(0xFFF2CFA7),
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
+    }
+
     // Customizable bitrate for M4A / MP3 + live estimated MB size readout
     if (config.outputFormat.supportsBitrate) {
         PlainSwitchTitleWithInfo(
@@ -607,6 +654,11 @@ internal fun Section6OutputContent(
             fontSize = 11.5.sp
         )
     }
+    Text(
+        text = "Optional: export only a clip of this track (also keeps long tracks fast).",
+        color = GlassClayTokens.TextMuted,
+        fontSize = 10.5.sp
+    )
     ClaySlider(
         value = config.trimStartMs.toFloat(),
         onValueChange = { s ->
@@ -722,6 +774,11 @@ internal fun Section7RenderContent(
                 fontFamily = FontFamily.Monospace,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Saves to Music/ArbitalStar Exports",
+                color = GlassClayTokens.TextMuted,
+                fontSize = 10.5.sp
             )
         }
         Text(

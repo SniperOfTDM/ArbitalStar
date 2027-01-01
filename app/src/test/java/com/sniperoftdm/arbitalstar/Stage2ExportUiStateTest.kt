@@ -154,4 +154,39 @@ class Stage2ExportUiStateTest {
         assertEquals(0.24f, live.roomDryWetRatio, 1e-4f)
         assertNotEquals(overridden.stereoSpreadDeg, live.stereoSpreadDeg)
     }
+
+    @Test
+    fun quickExportInheritsActive8dOrbitPresetMotion() {
+        val live = AppSettings(
+            activeSpatialPresetId = SpatialPreset.ORBIT_8D.id,
+            roomRt60Sec = SpatialPreset.ORBIT_8D.rt60Seconds,
+            roomDryWetRatio = SpatialPreset.ORBIT_8D.dryWetRatio
+        )
+        val snap = ExportRenderConfig.fromLiveSnapshot(live, "Night Drive", isHrtfEnabled = true)
+        assertEquals(PresetMotionMode.ORBIT, snap.motionMode)
+        assertEquals(30f, snap.motionSpeedDegPerSec, 1e-4f)
+        assertEquals(SpatialPreset.ORBIT_8D.heightSway, snap.heightSway)
+    }
+
+    @Test
+    fun m4aSampleRateClampedTo48kHzForAndroidAac() {
+        val m4a96 = ExportRenderConfig(outputFormat = ExportOutputFormat.M4A, outputSampleRate = 96000)
+        val wav96 = ExportRenderConfig(outputFormat = ExportOutputFormat.WAV_24, outputSampleRate = 96000)
+        assertEquals(48000, m4a96.effectiveOutputSampleRate)
+        assertEquals(96000, wav96.effectiveOutputSampleRate)
+    }
+
+    @Test
+    fun manualPathFigure8StarterIsSmoothAndClosed() {
+        val fig8 = ManualPathMath.buildFigure8Starter(durationSec = 10f, intervalMs = 100)
+        assertTrue("Figure-8 should have >= 50 keyframes", fig8.size >= 50)
+        assertTrue("Should reach positive elevation lobe", fig8.any { it.elDeg > 18f })
+        assertTrue("Should reach negative elevation lobe", fig8.any { it.elDeg < -18f })
+        val (azBefore, elBefore) = ManualPathMath.evaluate(fig8, elapsedSec = 9.95f, durationSec = 10f, loop = true)
+        val (azAfter, elAfter) = ManualPathMath.evaluate(fig8, elapsedSec = 10.05f, durationSec = 10f, loop = true)
+        var dAz = kotlin.math.abs(azAfter - azBefore)
+        if (dAz > 180f) dAz = 360f - dAz
+        assertTrue("Figure-8 loop wrap should be smooth (dAz=$dAz)", dAz < 8f)
+        assertTrue("Figure-8 loop elevation wrap should be smooth", kotlin.math.abs(elAfter - elBefore) < 5f)
+    }
 }

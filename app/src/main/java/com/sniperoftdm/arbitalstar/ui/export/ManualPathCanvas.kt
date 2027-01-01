@@ -94,6 +94,12 @@ fun ManualPathEditorPanel(
                 fontWeight = FontWeight.Bold
             )
         }
+        Text(
+            text = "Left -> Right circles your head (Front -> Right -> Back -> Left). Top = above you, Middle = ear level, Bottom = below.",
+            color = GlassClayTokens.TextMuted,
+            fontSize = 10.5.sp,
+            lineHeight = 14.5.sp
+        )
 
         // 2D Azimuth (0..360°) x Elevation (-90°..+90°) interactive grid
         Box(
@@ -227,19 +233,25 @@ fun ManualPathEditorPanel(
 
             // Axis corner labels
             Text(
-                text = "+90°",
+                text = "+90° Above",
                 color = GlassClayTokens.TextMuted,
                 fontSize = 9.sp,
                 modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
             )
             Text(
-                text = "-90°",
+                text = "0° Ear level",
+                color = GlassClayTokens.TextMuted.copy(alpha = 0.75f),
+                fontSize = 9.sp,
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
+            )
+            Text(
+                text = "-90° Below",
                 color = GlassClayTokens.TextMuted,
                 fontSize = 9.sp,
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
             )
             Text(
-                text = "0° -> 180° -> 360°",
+                text = "Front -> Right -> Back -> Left",
                 color = GlassClayTokens.TextMuted,
                 fontSize = 9.sp,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
@@ -301,11 +313,31 @@ fun ManualPathEditorPanel(
             }
         }
 
-        // Preview 5 s + Reset buttons
+        // Figure-8 starter + Preview 5 s + Reset buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            ClayButton(
+                onClick = {
+                    onPointsChanged(
+                        ManualPathMath.buildFigure8Starter(
+                            durationSec = latestDuration,
+                            intervalMs = latestInterval
+                        )
+                    )
+                },
+                isHighlighted = true,
+                cornerRadius = 12.dp,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "Figure-8",
+                    color = accent,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             ClayButton(
                 onClick = onPreview5s,
                 isAccent = previewProgress != null,
@@ -323,7 +355,7 @@ fun ManualPathEditorPanel(
             ClayButton(
                 onClick = onReset,
                 cornerRadius = 12.dp,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = "Reset",

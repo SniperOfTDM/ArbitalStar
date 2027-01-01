@@ -7,9 +7,16 @@ import android.app.DownloadManager
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,7 +50,9 @@ import com.sniperoftdm.arbitalstar.export.ManualPathMath
 import com.sniperoftdm.arbitalstar.export.OfflineExportService
 import com.sniperoftdm.arbitalstar.ui.common.AmbientGradientBackground
 import com.sniperoftdm.arbitalstar.ui.common.AppIcons
+import com.sniperoftdm.arbitalstar.ui.common.ClayButton
 import com.sniperoftdm.arbitalstar.ui.common.ClayCircleButton
+import com.sniperoftdm.arbitalstar.ui.common.GlassCard
 import com.sniperoftdm.arbitalstar.ui.theme.GlassClayTokens
 import com.sniperoftdm.arbitalstar.ui.theme.LocalArtworkPalette
 import com.sniperoftdm.arbitalstar.ui.viewmodel.PlaybackViewModel
@@ -99,6 +110,7 @@ fun ExportRenderScreen(
     var renderJob by remember { mutableStateOf<Job?>(null) }
     var previewJob by remember { mutableStateOf<Job?>(null) }
     var previewProgress by remember { mutableStateOf<Float?>(null) }
+    var showExportGuide by remember { mutableStateOf(false) }
 
     val availablePacks = remember(playbackViewModel.extensionsManager) {
         buildList<Pair<String, String?>> {
@@ -197,6 +209,28 @@ fun ExportRenderScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                if (track != null) {
+                    ClayButton(
+                        onClick = {
+                            config = ExportRenderConfig.fromLiveSnapshot(
+                                settings = appSettings,
+                                trackTitle = track.title,
+                                isHrtfEnabled = isHrtfEnabled
+                            )
+                            Toast.makeText(context, "Reset to live playback settings", Toast.LENGTH_SHORT).show()
+                        },
+                        cornerRadius = 999.dp,
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Reset",
+                            color = GlassClayTokens.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
 
             if (track == null) {
@@ -215,6 +249,76 @@ fun ExportRenderScreen(
                         .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // Collapsible plain-language Export Guide
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 20.dp,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showExportGuide = !showExportGuide },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "How 8D Export Works",
+                                        color = GlassClayTokens.TextPrimary,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Creates a stereo file that sounds 8D on any headphones or music app.",
+                                        color = GlassClayTokens.TextMuted,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                Text(
+                                    text = if (showExportGuide) "Hide ▲" else "Guide ▼",
+                                    color = accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = showExportGuide,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically()
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "• Exact same engine as live playback — changes here only apply to this exported file, never your live settings.",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        text = "• Presets & Blend: Pick one of 5 rooms or tap ✦ Blend to mix any two rooms with one slider.",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        text = "• Formats: WAV is uncompressed lossless (largest). FLAC is lossless and ~40% smaller. M4A (AAC) is compact for sharing with selectable bitrate (up to 48 kHz).",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                    Text(
+                                        text = "• Saved to Music/ArbitalStar Exports along with a .json recipe file so any render can be reproduced later.",
+                                        color = GlassClayTokens.TextSecondary,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // 1. Preset & Hybrid
                     CollapsibleExportSectionCard(
                         section = ExportSection.PRESET_AND_HYBRID,
