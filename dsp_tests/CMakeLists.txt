@@ -5,6 +5,16 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Hardening #13: Opt-in strict warning gate (-Wall -Wextra -Wconversion -Werror) enabled in CI
+option(ARBITALSTAR_STRICT_WARNINGS "Enable strict -Wall -Wextra -Wconversion -Werror on host targets" OFF)
+if (ARBITALSTAR_STRICT_WARNINGS)
+    if (MSVC)
+        add_compile_options(/W4 /WX)
+    else()
+        add_compile_options(-Wall -Wextra -Wconversion -Wno-sign-conversion -Werror)
+    endif()
+endif()
+
 set(CPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/cpp")
 set(KEMAR_BIN "${CMAKE_CURRENT_SOURCE_DIR}/../app/src/main/assets/hrtf/kemar_full.bin")
 
@@ -475,3 +485,74 @@ target_include_directories(test_denormals PRIVATE
     "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial")
 target_compile_definitions(test_denormals PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
 add_test(NAME test_denormals COMMAND test_denormals)
+
+# Hardening #16: Property-based & UINT32_MAX wraparound + concurrent SPSC RingAudioBuffer tests
+add_executable(test_ring_buffer_property
+    test_ring_buffer_property.cpp
+    "${CPP_ROOT}/player/RingAudioBuffer.cpp"
+)
+target_link_libraries(test_ring_buffer_property PRIVATE Threads::Threads)
+target_include_directories(test_ring_buffer_property PRIVATE "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/player")
+add_test(NAME test_ring_buffer_property COMMAND test_ring_buffer_property)
+
+# Hardening #17: Pinned bit-identical live DSP determinism hash gate (0xb8ae2f2159019f1d)
+add_executable(test_determinism_hash
+    test_determinism_hash.cpp
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_determinism_hash PRIVATE Threads::Threads)
+target_include_directories(test_determinism_hash PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial")
+target_compile_definitions(test_determinism_hash PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+add_test(NAME test_determinism_hash COMMAND test_determinism_hash)
+
+# Hardening #18: PartitionedFftConvolver & OfflineExportEngine non-pow2 boundary & tap-length fuzz tests
+add_executable(test_fft_convolver_fuzz
+    test_fft_convolver_fuzz.cpp
+    "${CPP_ROOT}/export/OfflineExportEngine.cpp"
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_fft_convolver_fuzz PRIVATE Threads::Threads)
+target_include_directories(test_fft_convolver_fuzz PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial" "${CPP_ROOT}/player" "${CPP_ROOT}/export")
+target_compile_definitions(test_fft_convolver_fuzz PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+if (NOT MSVC)
+    target_compile_options(test_fft_convolver_fuzz PRIVATE -O3 -fno-math-errno -fno-trapping-math -fno-signed-zeros)
+endif()
+add_test(NAME test_fft_convolver_fuzz COMMAND test_fft_convolver_fuzz)
+
+# Hardening #12: Adversarial fuzz corpus regression test (HrtfDatabase, HrtfPackValidator, WAV decode, OfflineExport)
+add_executable(test_fuzz_corpus
+    test_fuzz_corpus.cpp
+    "${CPP_ROOT}/export/OfflineExportEngine.cpp"
+    "${CPP_ROOT}/dsp/eq/BiquadFilter.cpp"
+    "${CPP_ROOT}/dsp/eq/EqualizerNode.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfDatabase.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrtfPackValidator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirInterpolator.cpp"
+    "${CPP_ROOT}/dsp/spatial/HrirRenderWorker.cpp"
+    "${CPP_ROOT}/dsp/spatial/RoomEngine.cpp"
+    "${CPP_ROOT}/dsp/spatial/SpatializerNode.cpp"
+)
+target_link_libraries(test_fuzz_corpus PRIVATE Threads::Threads)
+target_include_directories(test_fuzz_corpus PRIVATE
+    "${CPP_ROOT}" "${CPP_ROOT}/dsp" "${CPP_ROOT}/dsp/eq" "${CPP_ROOT}/dsp/dynamics" "${CPP_ROOT}/dsp/spatial" "${CPP_ROOT}/player" "${CPP_ROOT}/export")
+target_compile_definitions(test_fuzz_corpus PRIVATE KEMAR_BIN_PATH="${KEMAR_BIN}")
+if (NOT MSVC)
+    target_compile_options(test_fuzz_corpus PRIVATE -O3 -fno-math-errno -fno-trapping-math -fno-signed-zeros)
+endif()
+add_test(NAME test_fuzz_corpus COMMAND test_fuzz_corpus)

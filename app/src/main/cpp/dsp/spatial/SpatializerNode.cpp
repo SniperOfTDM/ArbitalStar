@@ -434,7 +434,7 @@ void SpatializerNode::prepareBuffers(int maxBlockSize, int sampleRate) {
     mSmoothedShoulderTap = std::clamp(static_cast<float>(mSampleRate) * 0.00085f, 8.0f, static_cast<float>(kShoulderDelaySize - 4));
     resetFilterStates();
 
-    mBypassCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kBypassCrossfadeTimeMs / 1000.0f)));
+    mBypassCrossfadeFramesTotal = std::max(1, static_cast<int>(static_cast<float>(mSampleRate) * (kBypassCrossfadeTimeMs / 1000.0f)));
     mLastAzimuth = -1000.0f;
     mLastElevation = -1000.0f;
     mLastSlot = -1;
@@ -1039,7 +1039,7 @@ void SpatializerNode::configure(int32_t sampleRate, int32_t channels) {
             renderInitialSlotOffAudioThread(false);
         }
     }
-    mBypassCrossfadeFramesTotal = std::max(1, static_cast<int>(mSampleRate * (kBypassCrossfadeTimeMs / 1000.0f)));
+    mBypassCrossfadeFramesTotal = std::max(1, static_cast<int>(static_cast<float>(mSampleRate) * (kBypassCrossfadeTimeMs / 1000.0f)));
 }
 
 void SpatializerNode::rebuildDistanceRolloffLut(float exponent) {

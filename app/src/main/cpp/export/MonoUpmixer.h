@@ -96,7 +96,7 @@ public:
     void configure(int sampleRate) {
         mSampleRate = std::clamp(sampleRate, 8000, 192000);
         const float srScale = static_cast<float>(mSampleRate) / 48000.0f;
-        auto sc = [srScale](int d) { return std::max(3, static_cast<int>(std::lround(d * srScale))); };
+        auto sc = [srScale](int d) { return std::max(3, static_cast<int>(std::lround(static_cast<float>(d) * srScale))); };
 
         // 6 decorrelated allpass chains at +/-30, +/-80, +/-130 deg and distances 1.5 m, 3 m, 5 m
         mChains[0].configure(sc(37),  sc(113), sc(263), 0.56f, 0.64f, 0.71f,  30.0f, 1.5f);

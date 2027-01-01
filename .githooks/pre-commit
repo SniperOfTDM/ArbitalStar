@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# ArbitalStar local pre-commit hook (install via: git config core.hooksPath .githooks)
+set -euo pipefail
+
+# 1. Block accidental commits of signing keys or binary APKs
+forbidden=$(git diff --cached --name-only | grep -E '(\.apk$|\.aab$|\.jks$|\.keystore$|keystore\.properties$)' || true)
+if [[ -n "$forbidden" ]]; then
+  echo "[pre-commit] ERROR: Refusing to commit forbidden signing/binary files:"
+  echo "$forbidden"
+  exit 1
+fi
+
+# 2. Enforce clang-format on staged C++ files (if clang-format is installed)
+cpp_files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(app/src/main/cpp|dsp_tests|host)/.*\.(h|hpp|cpp)$' || true)
+if [[ -n "$cpp_files" ]]; then
+  if command -v clang-format >/dev/null 2>&1; then
+    echo "$cpp_files" | xargs clang-format --dry-run --Werror
+  else
+    echo "[pre-commit] WARN: clang-format not found on PATH; skipping C++ format check."
+  fi
+fi
+
+# 3. Guard against accidental std::cout / __android_log_print inside OboeAudioPlayer::onAudioReady
+if git diff --cached -- app/src/main/cpp/player/OboeAudioPlayer.cpp | grep -E '^\+.*(malloc|calloc|realloc|std::cout|LOG[IWE]\()' >/dev/null 2>&1; then
+  echo "[pre-commit] WARN: Check OboeAudioPlayer.cpp diff carefully — never allocate or log synchronously inside onAudioReady()."
+fi

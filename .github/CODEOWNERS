@@ -1,0 +1,12 @@
+# ArbitalStar CODEOWNERS
+# Real-time audio, DSP math, JNI bridge, offline export engine, and CI gates require
+# review from an owner familiar with wait-free/zero-allocation real-time audio constraints.
+
+/app/src/main/cpp/dsp/      @SniperOfTDM
+/app/src/main/cpp/player/   @SniperOfTDM
+/app/src/main/cpp/export/   @SniperOfTDM
+/app/src/main/cpp/jni/      @SniperOfTDM
+/app/src/main/cpp/CMakeLists.txt @SniperOfTDM
+/dsp_tests/                 @SniperOfTDM
+/.github/workflows/         @SniperOfTDM
+/SECURITY.md                @SniperOfTDM

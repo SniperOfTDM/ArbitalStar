@@ -254,13 +254,13 @@ bool HrtfDatabase::normalizeDiffuseFieldEq(const HrtfDatabase* referenceDb) {
         HrtfPackValidator::computeDiffuseFieldSpectrum(*referenceDb, fftLen, dfTarget);
     } else {
         // Normalize to flat diffuse-field energy anchored at 1 kHz bin
-        const size_t b1k = std::clamp<size_t>(static_cast<size_t>(std::llround(1000.0 * fftLen / std::max<uint32_t>(8000, mSampleRate))), 1, half - 1);
+        const size_t b1k = std::clamp<size_t>(static_cast<size_t>(std::llround(1000.0 * static_cast<double>(fftLen) / static_cast<double>(std::max<uint32_t>(8000, mSampleRate)))), 1, half - 1);
         const double refVal = std::max(dfSelf[b1k], 1e-6);
         std::fill(dfTarget.begin(), dfTarget.end(), refVal);
     }
 
     // Build minimum-phase inverse EQ filter H_eq(f) = clamp(dfTarget(f) / dfSelf(f), -18 dB .. +18 dB)
-    const size_t b1kSelf = std::clamp<size_t>(static_cast<size_t>(std::llround(1000.0 * fftLen / std::max<uint32_t>(8000, mSampleRate))), 1, half - 1);
+    const size_t b1kSelf = std::clamp<size_t>(static_cast<size_t>(std::llround(1000.0 * static_cast<double>(fftLen) / static_cast<double>(std::max<uint32_t>(8000, mSampleRate)))), 1, half - 1);
     const double scaleRatio = std::max(dfSelf[b1kSelf], 1e-6) / std::max(dfTarget[b1kSelf], 1e-6);
 
     std::vector<double> re(fftLen, 0.0), im(fftLen, 0.0);
