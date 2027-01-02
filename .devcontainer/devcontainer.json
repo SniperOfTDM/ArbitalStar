@@ -1,0 +1,27 @@
+{
+  "name": "ArbitalStar (C++20 DSP + Android NDK 28.2 / JDK 17)",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": ".."
+  },
+  "workspaceFolder": "/workspace",
+  "remoteEnv": {
+    "ANDROID_HOME": "/opt/android-sdk",
+    "ANDROID_SDK_ROOT": "/opt/android-sdk"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "llvm-vs-code-extensions.vscode-clangd",
+        "ms-vscode.cmake-tools",
+        "fwcd.kotlin",
+        "vscjava.vscode-gradle"
+      ],
+      "settings": {
+        "editor.formatOnSave": false,
+        "C_Cpp.clang_format_style": "file"
+      }
+    }
+  },
+  "postCreateCommand": "git config core.hooksPath .githooks"
+}

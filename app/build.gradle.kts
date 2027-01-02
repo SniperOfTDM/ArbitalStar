@@ -28,6 +28,7 @@ val hasReleaseSigning = !releaseStoreFile.isNullOrBlank() &&
 
 android {
     namespace = "com.sniperoftdm.arbitalstar"
+    ndkVersion = "28.2.13676358"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -117,6 +118,11 @@ kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
+}
+
+// Hardening #5: Lock Gradle dependency resolution across all configurations
+dependencyLocking {
+    lockAllConfigurations()
 }
 
 dependencies {

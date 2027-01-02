@@ -1,0 +1,200 @@
+name: ArbitalStar CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host-dsp-release:
+    name: Host C++20 DSP Tests + Strict Warnings + Determinism Hash
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure & Build (Release + Strict -Wall -Wextra -Wconversion -Werror)
+        run: |
+          cmake -S dsp_tests -B dsp_tests/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DARBITALSTAR_STRICT_WARNINGS=ON
+          cmake --build dsp_tests/build --parallel
+      - name: Run All 36 Host CTest Suites
+        run: ctest --test-dir dsp_tests/build --output-on-failure --verbose
+      - name: Verify Bit-Identical Live DSP Determinism Hash (dsp_bench Run 1 vs Run 2)
+        run: |
+          ./dsp_tests/build/dsp_bench | tee bench1.log
+          ./dsp_tests/build/dsp_bench | tee bench2.log
+          H1="$(grep -oE 'Deterministic output hash: 0x[0-9a-f]+' bench1.log | awk '{print $4}')"
+          H2="$(grep -oE 'Deterministic output hash: 0x[0-9a-f]+' bench2.log | awk '{print $4}')"
+          echo "Run 1 hash: $H1"
+          echo "Run 2 hash: $H2"
+          test -n "$H1"
+          test "$H1" = "$H2"
+          if [[ "$H1" != "0xb8ae2f2159019f1d" ]]; then
+            echo "ERROR: Determinism hash drifted from pinned 0xb8ae2f2159019f1d to $H1" >&2
+            exit 1
+          fi
+
+  host-dsp-asan-ubsan:
+    name: Host C++20 DSP (ASan + UBSan + Fuzz Corpus)
+    runs-on: ubuntu-24.04
+    env:
+      ASAN_OPTIONS: "detect_leaks=0:halt_on_error=1"
+      UBSAN_OPTIONS: "print_stacktrace=1:halt_on_error=1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure, Build & Run CTests under ASan + UBSan
+        run: |
+          cmake -S dsp_tests -B dsp_tests/build-asan \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build dsp_tests/build-asan --parallel
+          ctest --test-dir dsp_tests/build-asan --output-on-failure
+
+  host-dsp-tsan:
+    name: Host C++20 DSP (ThreadSanitizer)
+    runs-on: ubuntu-24.04
+    env:
+      TSAN_OPTIONS: "halt_on_error=1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure, Build & Run CTests under TSan
+        run: |
+          cmake -S dsp_tests -B dsp_tests/build-tsan \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+          cmake --build dsp_tests/build-tsan --parallel
+          setarch "$(uname -m)" -R ctest --test-dir dsp_tests/build-tsan --output-on-failure || \
+            ctest --test-dir dsp_tests/build-tsan --output-on-failure
+
+  host-dsp-rtsan:
+    name: Host C++20 Real-Time Audio Callback Audit (RTSan / Alloc Trap)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Clang
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang
+      - name: Build & Run RT Audio Callback Audit (with -fsanitize=realtime if supported by Clang)
+        run: |
+          RTSAN_FLAG=""
+          if echo 'int main(){return 0;}' | clang++ -x c++ -fsanitize=realtime - -o /tmp/rtsan_probe 2>/dev/null; then
+            echo "Clang RealtimeSanitizer (-fsanitize=realtime) enabled!"
+            RTSAN_FLAG="-fsanitize=realtime"
+          else
+            echo "Clang RealtimeSanitizer unavailable on runner Clang; enforcing thread-local new/delete RT trap."
+          fi
+          cmake -S dsp_tests -B dsp_tests/build-rt \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_CXX_FLAGS="${RTSAN_FLAG}" \
+            -DCMAKE_EXE_LINKER_FLAGS="${RTSAN_FLAG}"
+          cmake --build dsp_tests/build-rt --target test_rt_callback_audit test_zero_alloc_worker_path test_denormals --parallel
+          ctest --test-dir dsp_tests/build-rt -R "test_rt_callback_audit|test_zero_alloc_worker_path|test_denormals" --output-on-failure -V
+
+  static-analysis-and-format:
+    name: Static Analysis (cppcheck) & Format Check (clang-format)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install cppcheck & clang-format
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cppcheck clang-format
+      - name: Run cppcheck on Native C++ DSP & Export Engine
+        run: |
+          cppcheck --enable=warning,performance,portability \
+            --std=c++20 \
+            --suppress=missingIncludeSystem \
+            --suppress=unusedFunction \
+            --error-exitcode=1 \
+            --inline-suppr \
+            app/src/main/cpp/dsp/RtSafety.h \
+            app/src/main/cpp/dsp/DenormalGuard.h \
+            app/src/main/cpp/player/RingAudioBuffer.cpp \
+            app/src/main/cpp/export/PartitionedFftConvolver.h \
+            app/src/main/cpp/export/MonoUpmixer.h \
+            app/src/main/cpp/export/AudioFileWriter.h
+      - name: Check clang-format on Changed C++ Files (PRs)
+        if: github.event_name == 'pull_request'
+        run: |
+          CHANGED=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" | grep -E '^(app/src/main/cpp|dsp_tests|host)/.*\.(h|hpp|cpp)$' || true)
+          if [[ -n "$CHANGED" ]]; then
+            echo "$CHANGED" | xargs clang-format --dry-run --Werror
+          else
+            echo "No C++ files changed in this PR."
+          fi
+
+  sbom-and-asset-audit:
+    name: CycloneDX SBOM & Bundled Asset Provenance Audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate CycloneDX 1.5 SBOM & Verify kemar_full.bin SHA-256
+        run: python3 scripts/generate_sbom.py --verify-assets --output sbom-cyclonedx.json
+      - name: Upload CycloneDX SBOM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arbitalstar-sbom-cyclonedx
+          path: sbom-cyclonedx.json
+
+  android-build-and-tests:
+    name: Android Debug Build + JVM Unit Tests (JDK 17, NDK 28.2, CMake 3.22.1)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Pinned NDK 28.2.13676358 & CMake 3.22.1
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" "ndk;28.2.13676358"
+      - name: Run JVM Unit Tests & Assemble Debug APKs (github + fdroid)
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:testGithubDebugUnitTest :app:assembleGithubDebug :app:assembleFdroidDebug --no-daemon
+
+  release-signing-verify:
+    name: Release Signing Verification (apksigner)
+    if: startsWith(github.ref, 'refs/tags/v') && secrets.ARBITALSTAR_KEYSTORE_BASE64 != ''
+    runs-on: ubuntu-24.04
+    needs: [host-dsp-release, android-build-and-tests, sbom-and-asset-audit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Pinned NDK 28.2.13676358 & CMake 3.22.1
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1" "ndk;28.2.13676358"
+      - name: Decode Release Keystore (Masked — Never Echoed)
+        env:
+          KEYSTORE_B64: ${{ secrets.ARBITALSTAR_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Build Signed Release APK & Verify Non-Debug Signature
+        env:
+          ARBITALSTAR_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          ARBITALSTAR_KEYSTORE_PASSWORD: ${{ secrets.ARBITALSTAR_KEYSTORE_PASSWORD }}
+          ARBITALSTAR_KEY_ALIAS: ${{ secrets.ARBITALSTAR_KEY_ALIAS }}
+          ARBITALSTAR_KEY_PASSWORD: ${{ secrets.ARBITALSTAR_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew scripts/verify_release_apk.sh
+          ./gradlew :app:assembleGithubRelease --no-daemon
+          bash scripts/verify_release_apk.sh app/build/outputs/apk/github/release/app-github-release.apk
+      - name: Cleanup Temporary Keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
