@@ -9,7 +9,7 @@
 <p>
   <a href="https://github.com/SniperOfTDM/ArbitalStar/releases/latest"><strong>Download APK</strong></a>
   &nbsp;|&nbsp;
-  <a href="#whats-new-in-v170-export-offline-8d-export-5-presets--blend-manual-path-editor--plain-language-ui"><strong>What's New</strong></a>
+  <a href="CHANGELOG.md"><strong>Changelog</strong></a>
   &nbsp;|&nbsp;
   <a href="#demo-video"><strong>Watch Demo</strong></a>
   &nbsp;|&nbsp;
@@ -25,7 +25,7 @@
 </p>
 
 <p>
-  <a href="https://gitlab.com/botayewalyhan95/arbitalstar/-/pipelines"><img src="https://gitlab.com/botayewalyhan95/arbitalstar/badges/main/pipeline.svg?style=flat-square&key_text=CI" alt="CI" /></a>
+  <a href="https://github.com/SniperOfTDM/ArbitalStar/actions/workflows/ci.yml"><img src="https://github.com/SniperOfTDM/ArbitalStar/actions/workflows/ci.yml/badge.svg" alt="GitHub Actions CI" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
   <img src="https://img.shields.io/badge/UI-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/DSP-C%2B%2B20%20%2F%20Oboe-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++20 and Google Oboe" />
@@ -40,40 +40,20 @@
 
 ArbitalStar decodes local audio with Android's NDK `AMediaCodec`, runs its own 32-bit float DSP graph at 48 kHz in C++20, and outputs straight through Google Oboe. Headphones are recommended for the 3D binaural stage, though there is a speaker preview toggle if you just want to test the controls.
 
-> **Author & Attribution:** Created and maintained by **SniperOfTDM** ([`AUTHORS.md`](AUTHORS.md)). Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE). Every offline export embeds `SOFTWARE`, `COMMENT`, and `ENCODER` attribution metadata.
+> **Experimental / Active Development Status:** ArbitalStar is an experimental, rapidly iterating open-source spatial audio project (built heavily with AI-assisted workflows). Internal APIs, UI layouts, and documentation may shift between waves; core real-time DSP safety and determinism invariants are guarded by automated host CTests and GitHub Actions CI.
+>
+> **Author & Attribution:** Created and maintained by **SniperOfTDM** ([`AUTHORS.md`](AUTHORS.md)). Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [`LICENSE`](LICENSE). Security reports: [`SECURITY.md`](SECURITY.md). Every offline export embeds `SOFTWARE`, `COMMENT`, and `ENCODER` attribution metadata.
 
-Download the latest signed APK from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest), or check [`app/src/main/cpp/`](app/src/main/cpp/) if you are mainly here for the native audio code.
+Download the latest signed APK from [GitHub Releases](https://github.com/SniperOfTDM/ArbitalStar/releases/latest), read the full release history in [`CHANGELOG.md`](CHANGELOG.md), or check [`app/src/main/cpp/`](app/src/main/cpp/) if you are mainly here for the native audio code.
 
-## What's New in v1.7.0-export (Offline 8D Export, 5 Presets + Blend, Manual Path Editor & Plain-Language UI)
+## Latest Release (`v1.7.1-export`)
 
-The flagship [**Wave Q8 (`v1.7.0-export`) release**](https://github.com/SniperOfTDM/ArbitalStar/releases/tag/v1.7.0-export) makes ArbitalStar's spatial engine shareable offline—rendering any mono or stereo track to a stereo file through the **exact same C++20/NEON DSP library** that plays live, with **zero new external dependencies**, **30/30 host CTest suites passing**, and **bit-identical live determinism (`0xb8ae2f2159019f1d`)**:
+ArbitalStar's flagship Wave Q8 (`v1.7.0-export` / `v1.7.1-export`) adds **Offline 8D Audio Export** on top of the full Wave Q7 Room Engine & HRTF pipeline—rendering any local mono or stereo track to a stereo file through the **exact same C++20/NEON DSP library** that plays live, backed by **36 host C++20 CTest suites** and **pinned bit-identical live determinism (`0xb8ae2f2159019f1d`)**.
 
-- **Offline 8D Export Engine & Partitioned FFT HRTF**: Second host of `SpatializerNode`, `RoomEngine`, `NormalizerNode`, and `Limiter` (`host/export/spatial_export_cli.cpp` on desktop + `OfflineExportService.kt` on Android). Uniformly partitioned overlap-save FFT convolution renders a 3-minute 48 kHz track in **`1.65 s`** on desktop (`108.9×` realtime) with **`3.9×10⁻⁷` static / `5.4×10⁻⁷` moving parity** against live FIR (`≤ 10⁻⁴` gate).
-- **Mono → 8D Allpass Upmix**: STFT HPSS decomposition keeps percussive hits tight in the center (`0.000 dB` ILD) while spreading harmonic content across 6 magnitude-flat Schroeder allpass chains (`0.096 dB` max ripple, `12.62 dB` harmonic ILD, `0.006 dB` mono-sum flatness) with `<90 Hz` LR4 bass anchor.
-- **5 Sound Space Presets + ✦ Hybrid Blend**: `Reference`, `Studio` (first-launch default), `Club`, `Hall`, and `8D Orbit`, plus a 0–100% **Hybrid Blend** slider between any two rooms with custom preset saving (`My Club-Hall Mix`).
-- **Interactive Manual Path Editor**: Draw custom azimuth (`0–360°`) × elevation (`-90°..+90°`) curves, resample keyframes (`50/100/250 ms`), toggle **Loop / One-shot**, and **Preview 5 s** live via shared spherical SLERP evaluation.
-- **Independent Speed & Pitch + Formant Preservation**: Decoupled WSOLA tempo (`0.5×–2.0×`) + independent pitch shift (`-12..+12` semitones) with cepstral vocal-formant preservation.
-- **Plain-Language Switch Layer**: Central 3-tier `SwitchLabelRegistry` (`plainName` / `whatItDoes` / `ⓘ ifCurious` + "More" technical name) across live tuning and export controls.
-- **Attribution & Signed Metadata**: `AUTHORS.md`, GPL-3.0 `LICENSE`, source copyright headers, and embedded `SOFTWARE` / `COMMENT` / `ENCODER` tags + reproducible sidecar `.json` on every export.
+- **Offline 8D Export & Partitioned FFT HRTF:** Native NDK `AMediaCodec` FD decoding (`0` bytes JVM PCM heap), uniformly partitioned overlap-save FFT convolution (`1.65 s` desktop / `4.04 s` POCO X7 Pro for a 3-min 48 kHz track; `max |Δ| ≤ 5.4×10⁻⁷` vs live FIR), WAV / native FLAC / streaming M4A (AAC), and Scoped Storage `content://` Play & Share.
+- **5 Sound Space Presets + ✦ Blend, Manual Path Editor & Independent Speed/Pitch:** `Reference`, `Studio` (default), `Club`, `Hall`, `8D Orbit`, continuous 0–100% **Hybrid Blend**, 2D SLERP path drawing with one-tap **Figure-8** starter + 5 s live preview, Mono → 8D HPSS + allpass upmix, WSOLA + semitone pitch shift with formant preservation, and 3-tier plain-language switch labels.
 
-> See [`docs/EXPORT_GUIDE.md`](docs/EXPORT_GUIDE.md) for the user export guide and [`docs/QUALITY_AUDIT.md`](docs/QUALITY_AUDIT.md) for the complete Q0–Q8 verification matrix.
-
-### Previous Flagship Wave: v1.6.1-q7 (Full Room Acoustics & 15 Spatial / DSP Upgrades)
-
-The complete [**Wave Q7 (`v1.6.1-q7`) release**](https://github.com/SniperOfTDM/ArbitalStar/releases/tag/v1.6.1-q7) ships the clean-room **Full Acoustic Room Engine** plus all **15 measured quality improvements** across HRTF, distance/motion, head tracking, dynamics/loudness, varispeed, and gapless playback — with **zero new dependencies**, **zero audio-thread heap allocations**, and **27/27 host CTest suites passing**:
-
-- **Full Acoustic Room Engine (Stage 0)**: Replaces the 4-tap externalizer with a 6-wall 1st-order image-source early-reflection engine (3-band wall absorption + optional worker-thread per-wall HRIR), a 16-line orthogonal Hadamard FWHT Feedback Delay Network (FDN) late reverberator with Jot frequency-dependent damping (`RT60` within `±6.2%` of target across `0.5–4.0 s`), distance-coupled dry/wet mixing, ISO 9613-1 atmospheric HF air absorption, 6 room presets (`Dry Studio`, `Small Room`, `Studio`, `Concert Hall`, `Cathedral`, `Custom`), and 5 physical wall materials (`Plaster`, `Wood`, `Glass`, `Concrete`, `Carpet`, `Custom`) inside Pro Acoustic Tuner.
-- **6 HRTF Quality Upgrades (Stage 1, opt-in toggles default OFF)**: Minimum-phase HRIR + separate fractional ITD, magnitude+ITD barycentric interpolation (`0.286 dB` off-grid comb ripple vs `0.494 dB` complex), near-field HRTF (`< 1 m`), objective HRTF pack audit diff table + inverse Diffuse-Field EQ normalizer in HRTF Heads UI, elevation-tracking pinna notch (`4.5–9 kHz`), and elevation / front-back spectral micro-tilt EQs.
-- **Distance, Air & Doppler Motion (Stage 2)**: Configurable physical `1/r^α` rolloff (`α = 0.5..2.0`, zero-`pow()` LUT), ISO 9613-1 air absorption (`59.3×` stronger dB roll-off at `8 kHz` vs `1 kHz` at `30 m`), and opt-in **Doppler shift** on 3D flight paths (`f_scale = (c + v_lis) / (c + v_src)` clamped `[0.5, 2.0]`).
-- **Head Tracking & Telemetry (Stage 3)**: Optional slow **magnetometer yaw drift correction** (`TYPE_ROTATION_VECTOR` fusion `≤ 0.5°/s` after `2 s` stable `< 3°` agreement, rejecting magnetic perturbations), **sensor-age-aware prediction horizon** (`min(30 ms, 2 × sensor_age)`, halting `> 50 ms` and on BT A2DP), and extended 26-float lock-free JNI telemetry.
-- **Playback, Dynamics, LUFS & WSOLA (Stage 4)**:
-  - **4× oversampled true-peak lookahead limiter** (`32` samples @ 48 kHz, `-1.0 dBTP` brickwall ceiling, adaptive `20/200 ms` release, `-3 dB` soft knee, continuous `18 Hz` DC blocker).
-  - **ITU-R BS.1770-4 LUFS loudness meter & normalizer** (2-stage K-weighting, 400 ms / 75% overlap dual-gated Integrated LUFS, 3 s Short-Term & LRA, 4× True Peak hold, user target slider `0..-30 LUFS`).
-  - **ISO 226 dynamic loudness compensation** (`<100 Hz` bass & `>4 kHz` air boost at low listening levels, default OFF) + **1-band Dynamic EQ** (default OFF).
-  - **Formant-preserving WSOLA varispeed** (`40 ms` window, `20 ms` hop, `±5 ms` phase alignment on producer thread — `0.5×..2.0×` tempo without chipmunk pitch artifacts, default OFF).
-- **Sample-Accurate Gapless & Phase-Aligned Pack Crossfade (Stage 5)**: Configurable `0..200 ms` sample-level gapless crossfader (`0 ms` = pure zero-jump sample-accurate gapless, `5 ms` default) and worker-side **common ITD / onset phase alignment** for HRTF pack hot-swaps (`24 ms` default or `120 ms` A/B option — `0.000 dB` mid-fade comb drop vs `175 dB` unaligned), plus a Rule-of-5 `HrtfDatabase` fix eliminating stale `mRawViews` pointers on external pack swaps.
-
-> See [`docs/QUALITY_AUDIT.md`](docs/QUALITY_AUDIT.md) for the complete Q0–Q7 benchmark and test verification matrix.
+> For full version-by-version release notes (including Wave Q7 Room Acoustics and Q0–Q6), see [`CHANGELOG.md`](CHANGELOG.md). For export instructions, see [`docs/EXPORT_GUIDE.md`](docs/EXPORT_GUIDE.md). For benchmarks, DSP threshold rationale, and device test results, see [`docs/QUALITY_AUDIT.md`](docs/QUALITY_AUDIT.md), [`docs/adr/0001-dsp-thresholds.md`](docs/adr/0001-dsp-thresholds.md), and [`docs/DEVICE_UNDERRUN_MATRIX.md`](docs/DEVICE_UNDERRUN_MATRIX.md).
 
 ## Demo Video
 
@@ -274,11 +254,14 @@ Everything from file decode to final limiting runs in C++20 (`arbiter` namespace
 
 Minimum-phase diffuse-field equalization removes the `+16 dB` ear-canal resonance from raw dummy-head recordings while keeping interaural time and level cues intact. At `+90°` right (48 kHz), built-in MIT KEMAR measures `+729.2 µs` ITD and `+12.1 dB` ILD (`-0.7 dB` at `3 kHz`). The external 256-tap packs in `arbital-extensions` measure `729.2 µs / +17.17 dB` (FABIAN Torso), `791.7 µs / +14.78 dB` (B&K HATS), and `770.8 µs / +13.43 dB` (KU100 Full).
 
-Every commit runs 8 host-side C++20 CTest suites in `dsp_tests/` (22 core/hardening unit tests plus 7 quality-gate suites covering HRTF continuity, onset time-alignment, SRC aliasing, HRIR tap lengths, 200 Hz head tracking, zero-alloc worker publish paths, and acoustic polish) across three builds:
+Every commit runs **36 host-side C++20 CTest suites** in `dsp_tests/` via [GitHub Actions (`.github/workflows/ci.yml`)](.github/workflows/ci.yml) across four sanitizer/verification builds:
 
-1. **Release**: traps global `operator new` on the audio path to verify `0` heap allocations across the 5-node graph and off-thread worker publish path, plus bit-deterministic `dsp_bench` over 10,000 audio blocks (`130.9 µs` mean / `2.45%` of budget, `0` overruns) and Scenario A 360°/s orbit (`223.2 µs` p99.9 / `4.19%` of budget, `0` overruns). See [`docs/QUALITY_AUDIT.md`](docs/QUALITY_AUDIT.md) for full benchmark tables.
-2. **ASan + UBSan**: checks memory bounds and undefined behavior.
-3. **TSan**: stresses concurrent UI parameter writes, seek clears, and audio reads.
+1. **Release + Strict Warnings (`-Wall -Wextra -Wconversion -Werror`)**: runs all 36 suites (22 preserved core/hardening tests, Q0–Q8 quality/export gates, `test_rt_callback_audit`, `test_denormals`, `test_ring_buffer_property`, `test_determinism_hash`, `test_fft_convolver_fuzz`, and `test_fuzz_corpus`) plus pinned bit-deterministic `dsp_bench` (`0xb8ae2f2159019f1d`).
+2. **ASan + UBSan**: checks memory bounds, undefined behavior, and 1,700+ adversarial fuzz corpus inputs.
+3. **TSan**: stresses concurrent UI parameter writes, lock-free `RingAudioBuffer` seek clears, and audio reads.
+4. **RTSan / Audio-Callback Allocation Audit**: traps any forbidden heap allocation/free or blocking call on the audio callback (`test_rt_callback_audit`).
+
+> **Dependency Policy:** The host C++20 DSP library (`dsp_tests/`, `app/src/main/cpp/dsp/`, `export/`) uses pure C++20 STL + pthreads only. On Android, `app/src/main/cpp/CMakeLists.txt` links **Google Oboe (`com.google.oboe:oboe:1.11.2`, Apache-2.0)** via Prefab plus standard Android NDK libraries (`libmediandk`, `liblog`, `libandroid`). All Gradle dependencies are locked in [`app/gradle.lockfile`](app/gradle.lockfile) and SHA-256 verified in [`gradle/verification-metadata.xml`](gradle/verification-metadata.xml); see [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for full provenance.
 
 Most listening checks were done on Apple AirPods Pro 2 over Bluetooth AAC. Because ear shape varies a lot from person to person, running the Blind 5-Head Wizard or SONICOM/HUTUBS calibrators with your own headphones makes a noticeable difference over the default KEMAR head.
 
@@ -332,7 +315,7 @@ Created by **SniperOfTDM** ([`AUTHORS.md`](AUTHORS.md)) and licensed under **GNU
 <details>
 <summary>Gradle commands and prerequisites</summary>
 
-Requires JDK 17+, Android SDK, Android NDK, and CMake `3.22.1`.
+Requires JDK 17, Android SDK, pinned Android NDK `28.2.13676358`, and CMake `3.22.1` (or use the reproducible [`Dockerfile`](Dockerfile) / [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json)).
 
 ```bash
 git clone https://github.com/SniperOfTDM/ArbitalStar.git

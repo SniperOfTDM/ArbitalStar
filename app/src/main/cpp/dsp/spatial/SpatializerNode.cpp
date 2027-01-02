@@ -30,10 +30,12 @@
 namespace arbiter {
 
 namespace {
-constexpr float kBypassCrossfadeTimeMs = 50.0f;
-constexpr float kAngleThresholdDeg = 0.85f;
-constexpr float kWetGainBoost = 1.24f;
-constexpr float kStereoSideBlend = 0.24f;
+// Deliberate DSP thresholds — DO NOT alter casually; rationale & pinning CTests are documented
+// in docs/adr/0001-dsp-thresholds.md (verified by dsp_unit_tests & test_determinism_hash):
+constexpr float kBypassCrossfadeTimeMs = 50.0f; // Click-free Stereo<->HRTF fade (pinned: testRapidSpatialToggle50x)
+constexpr float kAngleThresholdDeg = 0.85f;     // Below ~1 deg MAA; avoids gyro-noise worker churn (pinned: test_hrtf_continuity)
+constexpr float kWetGainBoost = 1.24f;          // +1.87 dB DF-EQ loudness match vs stereo bypass (pinned: testSpatializerCrossfades)
+constexpr float kStereoSideBlend = 0.24f;       // Preserves side width without ITD smear (pinned: testDualSourceStereoSeparation)
 
 inline float wrap360(float deg) {
     float r = std::fmod(deg, 360.0f);
